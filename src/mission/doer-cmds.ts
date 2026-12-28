@@ -1,5 +1,5 @@
 import { pageText } from "./doer-cap.ts";
-import { ADOPT_USE, asked, doerSince, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, reviewerBranch, stopLine, siblingSlot, startRefusal, treeOf } from "../../shared/doer-slots.ts";
+import { ADOPT_USE, asked, bornAs, doerSince, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, reviewerBranch, stopLine, siblingSlot, startRefusal, treeOf } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -14,9 +14,10 @@ import { base, type CrewBook, crewBook, cutAdopts, doersIn, type Hand, holders, 
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
 import { BeforeCreate } from "../../shared/home-launch.ts";
+import { NO_MODE } from "../../shared/boxed-check.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { sameModel } from "../../shared/model-window.ts";
-import { DOER_MODES, doerMode, leadReviewsTool, providerFamily, REVIEWER_WORD, type DoerMode } from "../../shared/provider-mode.ts";
+import { DOER_MODES, doerMode, doerOnlyRefusal, guardSays, leadReviewsTool, providerFamily, REVIEWER_WORD, type DoerMode } from "../../shared/provider-mode.ts";
 import { doerWords } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -501,6 +502,8 @@ export const doerAdopt = operation({
       if (x === undefined) throw new Die(known.some((i) => i.startsWith(given)) ? `${given} ${away}` : `Paseo lists no agent ${given}`);
       const id = x.id.slice(0, 7);
       if (!far && P.localAgent && !await P.localAgent(x.id)) throw new Die(`${id} ${away}`);
+      const closed = x.provider !== undefined && d.cfg.doerOnly?.[x.provider] !== undefined && bornAs(x).runs !== x.provider;
+      if (closed) throw new Die(doerOnlyRefusal({ models: [], effort: "" }, { provider: x.provider ?? "", hand, named: false }));
       const born = bornElsewhere(x, key);
       if (born !== "") throw new Die(`${id} is of ${born} by its birth, whatever its labels say: only that mission may take or end it`);
       const is = judged(A, key, d.heldNow.run({ input: { m, A, far } }), x.id, known), had = holds(book.read(), x.id);
@@ -656,17 +659,22 @@ export const doerStart = operation({
     const word = d.cfg.reviewer;
     if (reads && f.model === undefined && word === undefined) throw new Die(`the config names no model for a reviewer (${REVIEWER_WORD}): add it, or give --model <provider/model>`);
     const provider = f.model ?? (reads ? await d.reviewerModel.run({ input: { P, model: word?.model ?? "", lead } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), cap = d.cfg.doerModes ?? DOER_MODES;
+    const only = d.cfg.doerOnly?.[provider.split("/")[0] ?? ""], shut = only ? doerOnlyRefusal(only, { provider, hand, named: f.model !== undefined, effort: f.effort, mode: f.mode }) : "";
+    if (shut !== "") throw new Die(shut);
+    if (only && far !== null) throw new Die(`${provider.split("/")[0]} starts only on this machine for now: the lead of ${key} runs on host ${far.name}`);
     // the config's own effort and mode of a doer (shared/role-defaults.ts): a reviewer has its word instead
     const own = reads ? undefined : await doerWords(d.cfg, provider, f, P, far === null ? undefined : await d.paseo.get().open());
     for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
-    const thinking = f.effort ?? own?.thinking ?? word?.effort ?? d.cfg.thinking, firstMode = own?.firstMode ?? word?.mode ?? cap[0] ?? "auto";
+    const thinking = only?.effort ?? f.effort ?? own?.thinking ?? word?.effort ?? d.cfg.thinking, firstMode = own?.firstMode ?? word?.mode ?? cap[0] ?? "auto";
     // the daemon that holds the mission's workspace, as mission start asks it (src/mission/lead-cmds.ts spawnLead): none yet, it is made at home
     const onDaemon = async (): Promise<string> => {
       if (far !== null || !P.workspaceHost) return far?.serverId ?? "home";
       try { const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } }); return w === "" ? "home" : await P.workspaceHost(w); } catch { return ""; }
     };
     // a model that is at its limit on that account: it would stop at its first turn
-    const hit = open ? undefined : d.modelOuts.run({ input: { host: await onDaemon(), now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
+    const onHost = await onDaemon();
+    if (only && onHost !== "home") throw new Die(`${provider.split("/")[0]} starts only on this machine for now: ${key} ${onHost === "" ? "does not say where its workspace is" : `works on host ${onHost}`}`);
+    const hit = open ? undefined : d.modelOuts.run({ input: { host: onHost, now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
     if (hit) throw new Die(`the account ${hit.id} is at its ${hit.model} limit until ${d.text.iso(hit.until)}: no ${hand} of ${key} starts on that model there. Name another with --model <provider/model>, or start it then`);
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const request: DoerMode = { provider, firstMode, explicit: f.mode, cap, key };
@@ -694,7 +702,11 @@ export const doerStart = operation({
       }
       w = tree?.id ?? there?.id ?? await d.ws.run({ input: m });
       if (live.some(a => a.workspaceId === w)) throw new Die(`a ${hand} already works in workspace ${w}`);
-      mode = tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
+      mode = only ? "" : tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
+      if (only) {
+        const dir = tree?.dir ?? there?.dir ?? (await P.workspaces("all")).find((x) => x.id === w)?.dir ?? "", no = guardSays(provider, await P.providerModels?.(provider.split("/")[0] ?? "", dir).catch(() => undefined));
+        if (no !== "") throw new Die(no);
+      }
       checkRegistration();
     } catch (e) {
       const s = book.read().find((y) => y.request === p.request)?.state;
@@ -703,7 +715,7 @@ export const doerStart = operation({
     }
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
     // the tag it has from birth: who.ts knows it by this (roles.md)
-    const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED } };
+    const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(only ? { runs: provider.split("/")[0] ?? "" } : {}) } };
     // a daemon that makes an agent once for a key gets the id and the key
     const once = far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.() ?? false);
     book.change(p.request, { state: "starting", workspaceId: w });
@@ -722,7 +734,7 @@ export const doerStart = operation({
     book.change(p.request, { agentId: id });
     const { ok } = await d.meta.run({ input: { kind: "tagAgent", id, metadata, ...(port !== undefined ? { port } : {}) } });
     if (!ok) h.err(`mission: could not tag ${id} as ${reads ? "the reviewer" : "a doer"} of ${key}\n`);
-    const what = `model ${provider}, effort ${thinking}, mode ${mode}`;
+    const what = `model ${provider}, effort ${thinking}, mode ${mode || NO_MODE}`;
     d.doerCame.run({ input: { m, hand, again: false, id, dir: tree?.dir ?? "", br: tree?.br ?? "", extra, label: place?.label ?? "", what, why } });
     book.change(p.request, { state: "live" });
     h.say(`${hand} ${id} of ${key}: ${what}${tree !== undefined ? `; its worktree: ${tree.dir} on ${tree.br} (${tree.how})` : ""}`);
@@ -872,7 +884,7 @@ export const doerStop = operation({
 /** doer set: the doer's model, effort or mode. */
 export const doerSet = operation({
   label: "doer.set",
-  depends: { host: host.required, paseo: paseo.required, pickHand, decided, farGone },
+  depends: { cfg, host: host.required, paseo: paseo.required, pickHand, decided, farGone },
   run: async (d, { input: { m, f, why, far, port } }: Operation.Ctx<{ m: Mission; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     if (f.model === undefined && f.effort === undefined && f.mode === undefined) throw new Die(`give --model, --effort or --mode: mission doer set ${key} --mode <mode>`);
@@ -882,6 +894,7 @@ export const doerSet = operation({
     const A = await P.agents("all").catch((e: unknown) => { throw far !== null ? new Die(d.farGone.run({ input: { key, name: far.name } })) : e; });
     const { x: doer, hand } = d.pickHand.run({ input: { A, m, id: f.id ?? "" } });
     if (!far && P.localAgent && !await P.localAgent(doer.id)) throw new Die(`manage a remote ${hand} on its own host`);
+    if (d.cfg.doerOnly?.[doer.provider ?? ""] !== undefined) throw new Die(`doer ${doer.id.slice(0, 7)} runs on ${doer.provider ?? ""}, which has one effort and no modes: nothing of it can be set. Stop it and start another`);
     if (P.setAgent === undefined) throw new Die("this link to Paseo cannot set a doer's model, effort or mode");
     await P.setAgent(doer.id, { ...(f.model !== undefined ? { model: f.model } : {}), ...(f.effort !== undefined ? { thinking: f.effort } : {}), ...(f.mode !== undefined ? { mode: f.mode } : {}) }).catch((e: unknown) => { throw new PaseoFail(e); });
     const now = `model ${f.model ?? doer.model ?? "?"}, effort ${f.effort ?? doer.thinking ?? "?"}, mode ${f.mode ?? doer.mode ?? "?"}`;

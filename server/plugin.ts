@@ -199,6 +199,12 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // Keep isolation errors outside the normal best-effort fallback. A failed
   // isolated open must never retry with the original personal context.
   const off = addHook("agent.open.before", async ({ request }, context) => {
+    // a provider for doers only opens for no one else, whoever asks Paseo for it: a lead, the project chat, a reviewer, Paseo's own titles
+    const closed = config().doerOnly?.[request.provider];
+    // and for a doer only when Mission started it there: its birth tag says so, which one that was moved by hand does not have
+    if (closed && request.labels.role !== "doer") throw new Error(`mission: ${request.provider} is for doers only (config doerOnly)`);
+    const born: unknown = closed ? request.metadata?.mission : null;
+    if (closed && (born === null || typeof born !== "object" || Reflect.get(born, "runs") !== request.provider)) throw new Error(`mission: ${request.provider} takes only a doer that mission doer start put there (config doerOnly)`);
     const root = env.MISSION_ISOLATED_ROOT;
     if (root && (request.labels.role !== "lead" || request.purpose !== "history")) mcp.archive(request.agentId);
     if (root && request.labels.role !== "lead") shim.archive(request.agentId);

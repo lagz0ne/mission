@@ -69,6 +69,93 @@ test("a config that puts another role on it, or a doer without its name, is refu
   expect(w.cfg().doerOnly).toEqual(ONLY);
 });
 
+test("doer start: only by its name, as a doer, on a model of the config, at its effort, with no mode, and with its guard; a refusal makes nothing", async () => {
+  const w = world(), start = (...more: string[]) => w.run("app", ["doer", "start", KEY, "the brief", ...more]);
+  const no: [string[], string][] = [
+    [["--model", "pi/" + GO, "--reviewer"], "pi is for doers only (config doerOnly): no reviewer runs there"],
+    [["--model", "pi/openai/gpt"], `pi runs only ${GO} or ${VC}, not openai/gpt`],
+    [["--model", "pi"], `pi runs only ${GO} or ${VC}, not a model of its own choice`],
+    [["--model", "pi/" + GO, "--effort", "medium"], "a doer on pi runs at effort high only, not medium"],
+    [["--model", "pi/" + GO, "--mode", "auto"], "pi has no modes: leave --mode out"]];
+  for (const [more, says] of no) { const r = await start(...more); expect([r.code === 0, r.out]).toEqual([false, `mission: ${says}\n`]); }
+  for (const model of [GO, VC]) for (const [listed, has] of [[[], "no model"], [undefined, "nothing for it"], [[{ id: GO, label: "DeepSeek" }, { id: VC, label: "DeepSeek" }], `${GO}, ${VC}`]] as const) {
+    w.listed = listed as typeof w.listed;
+    const r = await start("--model", "pi/" + model);
+    expect([r.code === 0, r.out]).toEqual([false, `mission: pi/${model} does not start here: its guard or its key is missing (Paseo lists ${has}). No doer was started\n`]);
+  }
+  expect([w.runs(), w.ledger()]).toEqual([[], [expect.objectContaining({ kind: "leg" })]]);
+});
+
+test("doer start by its name: no mode is sent, its birth says where it runs, and the ledger says mode none; nothing of it can be set", async () => {
+  for (const model of [GO, VC]) {
+    const w = world(), r = await w.run("app", ["doer", "start", KEY, "the brief", "--model", "pi/" + model]);
+    expect([r.code, r.out]).toEqual([0, expect.stringContaining(`model pi/${model}, effort high, mode none`)]);
+    expect(w.runs()).toEqual([expect.objectContaining({ provider: "pi/" + model, mode: "", thinking: "high", birth: expect.objectContaining({ metadata: { mission: expect.objectContaining({ role: "doer", runs: "pi" }) } }) })]);
+    expect(w.ledger().at(-1).text).toContain(`start: model pi/${model}, effort high, mode none`);
+    const id = w.agents().at(-1)!.id;
+    w.put((s) => { s.agents.at(-1)!.provider = "pi"; });
+    const set = await w.run("app", ["doer", "set", KEY, "--effort", "low"]);
+    expect([set.out, w.sets]).toEqual([`mission: doer ${id.slice(0, 7)} runs on pi, which has one effort and no modes: nothing of it can be set. Stop it and start another\n`, []]);
+  }
+  // with no name it is the usual model
+  const w = world();
+  expect((await w.run("app", ["doer", "start", KEY, "the brief"])).code).toBe(0);
+  expect(w.runs()[0]).toMatchObject({ provider: "claude/opus", mode: "auto", birth: { metadata: { mission: { role: "doer" } } } });
+  expect(w.runs()[0]!.birth.metadata.mission).not.toHaveProperty("runs");
+});
+
+test("on another host it does not start for now", async () => {
+  const w = world();
+  w.over = { workspaceHost: async () => "srv_far" };
+  expect((await w.run("app", ["doer", "start", KEY, "the brief", "--model", "pi/" + GO])).out).toBe("mission: pi starts only on this machine for now: p/x works on host srv_far\n");
+  w.over = { workspaceHost: async () => { throw new Error("away"); } };
+  expect((await w.run("app", ["doer", "start", KEY, "the brief", "--model", "pi/" + GO])).out).toBe("mission: pi starts only on this machine for now: p/x does not say where its workspace is\n");
+  expect(w.runs()).toEqual([]);
+});
+
+test("adopt: an agent that Mission did not start there gets no place", async () => {
+  const w = world();
+  w.put((s) => { s.agents.push(w.row(PI, "doer", { provider: "pi", mode: null, workspaceId: "ws2", metadata: {} }) as FakeState["agents"][number]); });
+  expect((await w.run("app", ["doer", "adopt", KEY, "it works already", "--id", "bbbbbbb"])).out).toBe("mission: pi is for doers only, and only when it is named: give --model pi/<model>\n");
+});
+
+test("the plugin opens it for a doer that Mission started there, and for nobody else", async () => {
+  const w = world(), hooks: Record<string, (p: any, c: any) => Promise<any>> = {};
+  const stop = startPlugin({ addHook: ((n: string, f: any) => { hooks[n] = f; return () => {}; }) as any, handle: (() => {}) as any }, { ...w.env, PASEO_HOME: join(w.dir, "ph"), MISSION_SOCKET: join(w.dir, "s") });
+  try {
+    const open = (labels: Record<string, string>, metadata: unknown, provider = "pi", reason = "create") => hooks["agent.open.before"]!({ request: { agentId: PI, workspaceId: "ws", provider, cwd: w.tree, reason, purpose: "interactive", title: null, background: false, labels, metadata, tools: [], env: {}, mcpServers: {} } }, {})
+      .then(() => "", (e: Error) => e.message);
+    const doer = { project: "p", mission: "x", role: "doer" }, born = { mission: { key: KEY, role: "doer", runs: "pi" } };
+    for (const reason of ["create", "resume", "refresh"]) expect(await open(doer, born, "pi", reason)).toBe("");
+    for (const labels of [{ ...doer, role: "lead" }, { ...doer, role: "reviewer" }, { ...doer, mission: "reporter", role: "lead" }, {}]) expect(await open(labels as Record<string, string>, born)).toBe("mission: pi is for doers only (config doerOnly)");
+    // moved there by hand: a doer that was born on another provider
+    for (const metadata of [{ mission: { key: KEY, role: "doer" } }, {}, undefined]) for (const reason of ["resume", "refresh", "import"]) expect(await open(doer, metadata, "pi", reason)).toBe("mission: pi takes only a doer that mission doer start put there (config doerOnly)");
+    expect(await open({ ...doer, role: "lead" }, {}, "claude")).toBe("");
+  } finally { await stop(); }
+});
+
+test("the first doer of a new mission: the same rule", async () => {
+  const cases: [string[], string][] = [
+    [["--model", "pi/" + GO], ""],
+    [["--model", "pi/openai/gpt"], `pi runs only ${GO} or ${VC}, not openai/gpt`],
+    [["--model", "pi/" + GO, "--effort", "low"], "a doer on pi runs at effort high only, not low"],
+    [["--model", "pi/" + GO, "--mode", "auto"], "pi has no modes: leave --mode out"]];
+  for (const [ask, no] of [...cases, [["--model", "pi/" + GO], "unguarded"] as [string[], string]]) {
+    const w = world(), key = "p/first";
+    if (no === "unguarded") w.listed = [];
+    const deps = { cfg: w.cfg(), agentId: "", tty: true, cwd: w.tree, now: () => NOW, paseo: async () => w.port(), check: async () => ({ rc: 0, out: "" }), controllerVersion: () => 1 };
+    const made = await runCli(["new", key, "make it", "--first-doer", "v1", ...ask.map((x) => x.replace(/^--(model|effort|mode)$/, "--doer-$1"))], deps);
+    expect([ask, made.code, made.stderr]).toEqual([ask, 0, expect.any(String)]);
+    await keepFirstDoers({ cfg: () => w.cfg(), ports: async () => ({ listed: true, ports: [{ name: "home", id: "home", port: w.port() }], close: async () => {} }), now: () => NOW, everyMs: 0 }).look();
+    const s = JSON.parse((await runCli(["doer", "status", key, "--json"], deps)).stdout), doers = w.runs().filter((r) => r.labels.role === "doer");
+    if (no === "") {
+      expect(doers).toEqual([expect.objectContaining({ provider: "pi/" + GO, mode: "", thinking: "high" })]);
+      expect(doers[0]!.birth.metadata.mission.runs).toBe("pi");
+      expect(readFileSync(join(w.dir, "led", "p", "first.jsonl"), "utf8")).toContain(`model pi/${GO}, effort high, mode none: asked by the human with the mission`);
+    } else expect([s.state, s.reason.message, doers]).toEqual(["blocked", no === "unguarded" ? `pi/${GO} does not start here: its guard or its key is missing (Paseo lists no model). No doer was started` : no, []]);
+  }
+});
+
 inBox("a check that such a doer wrote runs in its box, whoever asks; one of the lead, or of another doer, runs as before", async () => {
   for (const core of CORES) for (const [by, id, model, mode, outside] of [["paseo-bbbbbbb", PI, "pi/" + GO, "none", false], ["paseo-ccccccc", CLAUDE, "claude/opus", "auto", true], ["paseo-aaaaaaa", PI, "pi/" + GO, "none", true]] as const) {
     const w = world(), mark = join(w.dir, "mark"), inside = join(w.tree, "inside");
