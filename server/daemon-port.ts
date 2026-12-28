@@ -66,6 +66,7 @@ const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
   ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, thinking: a.thinkingOptionId ?? null } : {}),
+  ...(typeof a.runtimeInfo?.extra?.runtimeModel === "string" ? { runtimeModel: a.runtimeInfo.extra.runtimeModel } : {}),
   ...(typeof a.currentModeId === "string" || typeof a.provider === "string" ? { mode: a.currentModeId ?? null } : {}),
   ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
   ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),

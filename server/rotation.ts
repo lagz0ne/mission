@@ -298,7 +298,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         .filter((f) => every(c).includes(f.id) && !memory.worked(key).some((w) => w.id === f.id && !w.reads && w.at > f.at) && f.at + beatOutMs(REFUSED.test(f.why)) > now())
         .map((f) => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)), why: `heartbeat failed: ${f.why}` }));
       seen = await live.run(p.limits, { input: { agents, now: now() } });
-      const news = await memory.news(key, port, seen, (said) => live.run(p.reset, { input: said }));
+      const news = await memory.news(key, port, seen, (said) => live.run(p.reset, { input: said }), agents);
       const clean = await live.run(p.clean, { input: { agents } });
       memory.fine(key, clean.filter((t) => !t.runs));
       const codex = (id: string): boolean => providerFamily(id, bases) === "codex";

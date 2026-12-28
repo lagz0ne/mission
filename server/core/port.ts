@@ -18,6 +18,8 @@ export interface PortAgent {
   /** the provider it runs on (its account) and its model, as the daemon says; the last error of its turn */
   provider?: string;
   model?: string | null;
+  /** The provider runtime's own model, when reported separately from the setting. */
+  runtimeModel?: string;
   /** its permission mode and thinking now: a move keeps them (Paseo's switch drops what it is not given) */
   mode?: string | null;
   thinking?: string | null;

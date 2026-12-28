@@ -564,3 +564,74 @@ test("account memory counts a visible recent refusal on a gapped page", async ()
   await t.look();
   expect(t.memory.refused("home")).toHaveLength(1);
 });
+
+const OPUS_RESET = "You've hit your Opus limit · resets Dec 17, 12am (UTC)";
+const ACCOUNT_RESET = "You've hit your session limit · resets 11am (UTC)";
+
+test("the account roster distinguishes the runtime model from a model setting", async () => {
+  const entries = [undefined, "claude-haiku-5-5"].map(runtimeModel => ({ agent: {
+    provider: "claude", model: OPUS, runtimeInfo: { model: OPUS, extra: { runtimeModel } },
+  } }));
+  const port = portOn({ fetchAgents: async () => ({ entries }) });
+  expect((await port.agents("all")).map(a => a.runtimeModel)).toEqual([undefined, "claude-haiku-5-5"]);
+});
+
+test("a stated limit stops moving a lead once the profile answers a later prompt", async () => {
+  for (const limit of [ACCOUNT_RESET, OPUS_RESET]) for (const answered of [false, true]) {
+    const t = box(), old = t.add("old", "claude", "error", { labels: {} });
+    t.fail(old, NOW - HOUR, limit);
+    old.updatedAt = iso(NOW); // A rename after the reply cannot date the error.
+    t.add("lead", "claude", "running", { activeTurnId: "turn" });
+    if (answered) t.answer(t.add("good", "claude", "idle", { labels: {}, runtimeModel: OPUS }), NOW - MIN);
+    await t.look();
+    expect([limit, t.w.did]).toEqual([limit, answered ? [] : ["switch lead to claude-b"]]);
+  }
+});
+
+test("only a completed answer after the error, on the profile and limited family, supersedes a stated reset", async () => {
+  for (const why of ["earlier", "equal", "running", "busy", "profile", "model", "unknown model", "no error time", "no reply", "system error", "tool", "switch", "unread", "heartbeat", "account"]) {
+    const t = box(), old = t.add("old", "claude", "error", { labels: {} });
+    t.fail(old, NOW - MIN, why === "account" ? ACCOUNT_RESET : OPUS_RESET);
+    if (why === "no error time") t.w.items.old = [];
+    const a = t.add("good", why === "profile" ? "claude-b" : "claude", "idle", {
+      labels: why === "heartbeat" ? { role: "heartbeat", account: "claude" } : {},
+      runtimeModel: why === "unknown model" ? undefined : ["model", "account"].includes(why) ? "claude-haiku-5-5" : "claude-opus-5-5",
+    });
+    const error = NOW - MIN + 2000, prompt = error + (why === "earlier" ? -1 : why === "equal" ? 0 : 1);
+    t.answer(a, prompt);
+    if (why === "running") a.status = "running";
+    if (why === "busy") a.busy = true;
+    if (why === "no reply") t.w.items.good!.pop();
+    if (why === "system error") t.w.items.good![1]!.error = true;
+    if (why === "tool") t.w.items.good![1]!.type = "tool_call";
+    if (why === "switch") t.w.items.good!.splice(1, 0, { type: "provider_switch", at: iso(prompt + 1) });
+    if (why === "unread") {
+      const read = t.port.timeline;
+      t.port.timeline = async (id, n) => { if (id === a.id) throw new Error("offline"); return read(id, n); };
+    }
+    await t.look();
+    expect([why, t.memory.limits("home", [], ["claude"]).length]).toEqual([why, ["heartbeat", "account"].includes(why) ? 0 : 1]);
+  }
+});
+
+test("a reply after restart retires the old model error without clearing another error, guess or full window", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "stated-")), file = join(dir, "memory.json");
+  try {
+    const first = box(10, file), old = first.add("old", "claude", "error", { labels: {} });
+    first.fail(old, NOW - HOUR, OPUS_RESET);
+    first.memory.limits("home", [{ id: "claude", model: "opus", until: NOW + MIN }], ["claude"]);
+    await first.look();
+    const t = box(10, file);
+    const a = t.add("good", "claude", "idle", { labels: {}, runtimeModel: OPUS });
+    t.answer(a, NOW - MIN);
+    t.fail(t.add("new", "claude", "error", { labels: {} }), NOW - 5000, "You've hit your Opus limit · resets 11am (UTC)");
+    t.w.usage = [];
+    t.memory.full("home", [{ id: "claude", status: "available", error: "", windows: [{ id: "weekly", usedPct: 100, resetsAt: iso(NOW + HOUR) }] }], 95);
+    await t.look();
+    expect(t.memory.models("home")).toEqual([{ id: "claude", model: "opus", until: NOW + 2 * HOUR }]);
+    t.answer(a, NOW - 2000);
+    await t.look();
+    expect(t.memory.models("home")).toEqual([{ id: "claude", model: "opus", until: NOW + MIN }]);
+    expect(t.memory.full("home", null, 95)).toHaveLength(1);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

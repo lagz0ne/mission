@@ -1237,3 +1237,29 @@ test("a reading with room and another reset time frees no account for the watch 
     expect([min, second.moves().length > 0]).toEqual([min, goes]);
   }
 });
+
+test("both keepers remember a superseded stated reset after restart, without hiding a fresh error", async () => {
+  for (const by of ["rotation", "watch"] as const) {
+    const kept = keptMemory(() => NOW);
+    const t = keepers({ lead: { provider: "codex-b" }, memory: kept.memory, to: ["claude"], usage: [used("claude", 10), used("codex-b", 10)] });
+    const hit = agent("hit", { provider: "claude", status: "error", lastUserMessageAt: at(-50000), updatedAt: at(-40000),
+      lastError: "Claude AI usage limit reached|" + (NOW / 1000 + 86400) });
+    const good = agent("ok", { provider: "claude", lastUserMessageAt: at(-30000), updatedAt: at(-20000) });
+    t.h.agents.push(hit);
+    t.port.timeline = async id => ({ whole: true, entries: id === "hit" ? [{ type: "assistant_message", error: true, at: hit.updatedAt! }]
+      : [{ type: "user_message", at: good.lastUserMessageAt! }, { type: "assistant_message", at: at(-25000) }] });
+    const held = () => kept.memory.limits("home", [], ["claude"]).length;
+    await t[by]();
+    expect(held()).toBe(1);
+    t.h.agents.push(good);
+    await t[by]();
+    expect([by, held()]).toEqual([by, 0]);
+    t.h.agents.pop();
+    kept.restart();
+    await t[by === "watch" ? "rotation" : "watch"]();
+    expect(held()).toBe(0);
+    hit.lastUserMessageAt = at(-10000); hit.updatedAt = at(-5000);
+    await t[by]();
+    expect(held()).toBe(1);
+  }
+});

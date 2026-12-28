@@ -135,7 +135,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const failed = beats.filter((b) => b.ok === false && b.at + beatOutMs(REFUSED.test(b.why)) > at).map((b) => ({ id: b.id, until: b.at + beatOutMs(REFUSED.test(b.why)), why: `heartbeat failed: ${b.why}` }));
     // kept until the reset, with those the rotation saw: the agent that hit one moves away and its error goes
     const roomy = roomReadAt(live.run(p.roomy, { input: { usage, now: at, switchAt } }), usage, reported, at);
-    const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } }), (said) => live.run(p.reset, { input: said })), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
+    const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } }), (said) => live.run(p.reset, { input: said }), agents), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
       (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`),
       (id) => o.say?.(`codex watch: ${weekLine(id, key, agents, at)}`));
     const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed, ...memory.full(key, usage, switchAt, true, at)], ids, switchAt, model } });
