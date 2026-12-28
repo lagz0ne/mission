@@ -465,7 +465,7 @@ for (const failure of ["refused", "offline", "unread"]) test("personal mail retr
   const file = memoryFile(join(w.dir, "memory.json")), open = () => accountMemory(() => w.now, file, undefined, moveHolds(w.dir, () => w.now));
   const keeper = (m: ReturnType<typeof open>) => w.keeper({
     mail: m, takesOut: x => m.takesOut(x.place, x.agentId, x.requestId),
-    back: async (x, p) => { m.personStays(x.place, x.agentId); await m.behind(x.place, x.agentId, p.letGo); },
+    back: async (x, p) => { m.personStays(x.place, x.agentId); await m.behind(x.place, x.agentId, p.letGo, x.requestId); },
   });
   const m = open();
   m.person(s.place, w.agents[0]!, s.from, s.to, s.requestId);
@@ -488,4 +488,35 @@ for (const failure of ["refused", "offline", "unread"]) test("personal mail retr
   w.server = s.server; await k.look(); await k.look(); await keeper(open()).look();
   expect([reads, promoted]).toEqual([2, 1]);
   expect(w.calls).toEqual(["withdraw " + s.asked]);
+});
+
+for (const delay of [0, HOLD_MS + MIN]) test("mail outlives a lost withdrawal reply without changing the request, delay " + delay, async () => {
+  const w = world(), s = w.save({ state: "moving", code: "switch", sent: w.iso(), queued: true });
+  const file = memoryFile(join(w.dir, "memory.json")), open = () => accountMemory(() => w.now, file, undefined, moveHolds(w.dir, () => w.now));
+  const m = open(), a = w.agents[0]!;
+  m.person(s.place, a, s.from, s.to, s.requestId);
+  w.queue.push({ id: s.asked, to: s.to, failed: true });
+  w.port.withdrawQueued = async () => { w.queue = []; throw new Error("reply lost"); };
+  await w.keeper({ mail: m, takesOut: x => m.takesOut(x.place, x.agentId, x.requestId) }).look();
+  expect(w.says(s)).toBe("unknown reply_lost");
+  w.now += delay;
+  let queued = true, attempts = 0;
+  a.lastError = "the turn failed";
+  w.stands = "unread";
+  w.port.letGo = portOn({
+    listAgentQueue: async () => ({ items: [...(queued ? [{ id: s.asked, providerSwitch: { provider: s.to } }] : []), { id: "mail", held: true }] }),
+    promoteAgentQueueItem: async () => ({ promoted: ++attempts > 1 }),
+  }).letGo;
+  const again = open(), k = w.keeper({ mail: again });
+  await again.behind(s.place, a.id, w.port.letGo);
+  await k.look();
+  expect([attempts, again.awaiting(s.place, a.id, s.requestId)]).toEqual([0, true]);
+  queued = false;
+  if (delay) { a.provider = "other"; await k.look(); expect(attempts).toBe(0); }
+  a.provider = s.from;
+  const before = w.says(s);
+  await k.look(); await k.look(); await k.look();
+  expect([attempts, open().awaiting(s.place, a.id, s.requestId)]).toEqual([2, false]);
+  expect(w.says(s)).toBe(before);
+  expect(w.calls).toEqual([]);
 });

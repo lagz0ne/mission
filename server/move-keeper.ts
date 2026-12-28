@@ -242,7 +242,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
   const witnessed = new Map<string, number>();
   const lookOnce = async (): Promise<void> => {
     const all = list();
-    const retry = all.filter(s => s.state === "refused" && s.sent && o.mail?.awaiting(s.place, s.agentId, s.requestId));
+    const retry = all.filter(s => s.sent && o.mail?.awaiting(s.place, s.agentId, s.requestId));
     // the last request of an agent stays: the next one's check id holds its id, so that an old confirmation is never good again
     const ids = new Set(all.map(s => s.requestId));
     const latest = (s: Saved) => latestRequest(all.filter(x => s.place === x.place && s.agentId === x.agentId));
@@ -265,9 +265,11 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       await Promise.all([...new Set([...retry, ...mine].map((s) => s.place))].map(async (place) => {
         const one = got.ports.find((x) => "port" in x && (x.id ?? x.name) === place), port = one && "port" in one ? one.port : null;
         for (const s of retry.filter(x => x.place === place)) {
-          if (!port || closed || mine.some(x => x.place === place && x.agentId === s.agentId)) continue;
+          if (!port || closed) continue;
           try {
-            if (await original(s, port)) await within(o.mail?.behind(place, s.agentId, port.letGo));
+            const a = await original(s, port);
+            if (a && a.status !== "archived" && a.status !== "closed" && account(a.provider) === s.from)
+              await within(o.mail?.behind(place, s.agentId, port.letGo, s.requestId));
           } catch (e) { o.say?.("move: " + s.mission + ": " + err(e)); }
         }
         for (const x of mine.filter((s) => s.place === place)) {

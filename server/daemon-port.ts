@@ -450,9 +450,10 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     }),
     withdrawQueued: (id, item) => as("Failed to take a message out of the queue", async () => (await c.withdrawAgentQueueItem(id, item))?.withdrawn === true),
     // a promote releases the queue up to its item. "steer" cuts no turn: one that began meanwhile reads them (seen on 0.22.3)
-    letGo: (id) => as("Failed to set off the messages of the queue", async () => {
+    letGo: (id, after) => as("Failed to set off the messages of the queue", async () => {
       const items: any[] = (await c.listAgentQueue(id)).items;
-      if (!Array.isArray(items)) throw new Error("queue did not read");
+      if (!Array.isArray(items) || (after && items.some(i => typeof i?.id !== "string" || !i.id))) throw new Error("queue did not read");
+      if (after && items.some(i => i.id === after)) return { n: -1, went: false };
       const next = items.findIndex((i) => i?.providerSwitch != null), wait = next < 0 ? items : items.slice(0, next);
       if (!wait.some((i) => i?.held === true)) return { n: 0, went: false };
       return { n: wait.length, went: (await c.promoteAgentQueueItem?.(id, String(wait.at(-1).id), "steer"))?.promoted === true };

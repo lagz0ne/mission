@@ -104,7 +104,7 @@ export interface AccountMemory {
   awaiting(host: string, id: string, request: string): boolean;
   /** Lets go what waited behind a failed switch that is out, by letGo (server/daemon-port.ts); it is asked at each call until it says
    *  there are none or that it released them. null: nothing is left to let go; n -1: it did not say. */
-  behind(host: string, id: string, letGo: PaseoPort["letGo"]): Promise<{ n: number; went: boolean } | null>;
+  behind(host: string, id: string, letGo: PaseoPort["letGo"], request?: string): Promise<{ n: number; went: boolean } | null>;
   /** A move that failed inside the daemon and was taken out of the queue by another part (server/doer-heal.ts, server/interrupt.ts). */
   didNotGo(host: string, id: string, to: string): void;
   /** The accounts where the agent's last moves failed so: how often in a row, and until when it is not moved there again. */
@@ -505,13 +505,16 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     },
     didNotGo, broke, takesOut,
     awaiting: (host, id, request) => waits.get(keyOf(host, id)) === request,
-    behind: async (host, id, letGo) => {
-      const key = keyOf(host, id);
-      if (!waits.has(key) || promoting.has(key) || (persons?.agent(host, id) && !withdrawn.has(key))) return null;
+    behind: async (host, id, letGo, request) => {
+      const key = keyOf(host, id), reminder = waits.get(key);
+      if (reminder === undefined || promoting.has(key)) return null;
+      // A personal reminder belongs to its own request even after the six-hour hold.
+      if (typeof reminder === "string" ? request !== reminder : request || (persons?.agent(host, id) && !withdrawn.has(key))) return null;
       promoting.add(key);
       try {
-        const r = letGo ? await letGo(id).catch(() => null) : withdrawn.has(key) ? null : { n: 0, went: false };
-        if (!r || (withdrawn.has(key) && r.n !== 0 && !r.went)) return { n: -1, went: false };
+        const personal = request !== undefined || withdrawn.has(key);
+        const r = letGo ? await letGo(id, request && "account-" + request).catch(() => null) : personal ? null : { n: 0, went: false };
+        if (!r || waits.get(key) !== reminder || (personal && r.n !== 0 && !r.went)) return { n: -1, went: false };
         waits.delete(key);
         withdrawn.delete(key);
         keep();
