@@ -28,6 +28,7 @@ const finger = (type: "touchStart" | "touchMove" | "touchEnd" | "touchCancel", a
 
 const full = 844;
 const withKeyboard = 460;
+
 const keyboard = (up: boolean) =>
   document.documentElement.style.setProperty("--app-h", (up ? withKeyboard : full) + "px");
 
@@ -45,19 +46,19 @@ const middle = (button: Element): Point => {
 };
 
 /** A phone with the mission's chat open, the text written in the box and the keyboard up. */
-async function open(place: Place, text = "Ship it") {
+async function open(place: Place, text = "Ship it", far = false) {
   // a message to an agent at work goes with what to do about its turn: another call than one at rest
   const midTurn: string[] = [];
   const screen = await openMission("/m/mission/app", {
     calls: {
-      sendAgentMessage: ([agent, words, how]) => {
+      sendAgentMessage: ([agent, words, how], server) => {
         const turn = String(Reflect.get(Object(how), "activeTurnBehavior"));
-        midTurn.push(`${String(agent)} ${turn}: ${String(words)}`);
+        midTurn.push(`${String(agent)} ${turn}${server ? " " + server : ""}: ${String(words)}`);
         return true;
       },
     },
     missions: [mission("app", [leg("logo", "ask", "Which logo?")])],
-    leads: { app: place.status },
+    ...(far ? { farLeads: { app: place.status } } : { leads: { app: place.status } }),
     fill: true,
     store: memoryStore(),
   });
@@ -228,6 +229,25 @@ describe.each(places)("$name", (place) => {
     expect(field.value).toBe("Ship it");
   });
 
+  test("a finger that slides away and comes back, or that stays down long, sends nothing", async () => {
+    const { field, button, presses, sent } = await open(place);
+    const at = middle(button);
+
+    await finger("touchStart", [at]);
+    for (const by of [20, 59, 30, 0]) await finger("touchMove", [{ x: at.x, y: at.y - by }]);
+    await finger("touchEnd");
+    await until(400);
+    expect(presses).toEqual([]);
+
+    await finger("touchStart", [at]);
+    await until(1000);
+    await finger("touchEnd");
+    await until(400);
+    expect(presses).toEqual([]);
+    expect(sent()).toEqual([]);
+    expect(field.value).toBe("Ship it");
+  });
+
   test("a button that is off sends nothing", async () => {
     const { button, sent } = await open(place);
     const at = middle(button);
@@ -266,18 +286,34 @@ describe.each(places)("$name, with a mouse and a keyboard", (place) => {
   });
 });
 
-test("the turn ends under the finger on Send after this turn: the message goes now, once", async () => {
-  const place = places.find((each) => each.send.includes("after this turn"));
-  if (!place) throw new Error("no such place");
-  const { button, sent, leadsNow } = await open(place);
+describe.each([
+  { where: "here", far: false, to: "lead-app queue" },
+  { where: "on a linked host", far: true, to: "far-app queue srv-far" },
+])("the turn ends under the finger on Send after this turn, $where", ({ far, to }) => {
+  test.each([
+    { then: "no other turn starts", again: false },
+    { then: "another turn starts before the lift", again: true },
+  ])("$then: the message goes once, and never into a turn", async ({ again }) => {
+    const place = places.find((each) => each.send.includes("after this turn"));
+    if (!place) throw new Error("no such place");
+    const { element, field, button, sent, leadsNow, farNow } = await open(place, "Ship it", far);
+    const now = far ? farNow : leadsNow;
 
-  await finger("touchStart", [middle(button)]);
-  leadsNow({ app: "idle" });
-  await expect.poll(() => button.isConnected).toBe(false);
-  await finger("touchEnd");
-  await expect.poll(sent).toEqual(["lead-app home: Ship it"]);
-  await until(400);
-  expect(sent()).toHaveLength(1);
+    await finger("touchStart", [middle(button)]);
+    now({ app: "idle" });
+    await expect.poll(() => button.isConnected).toBe(false);
+    if (again) {
+      now({ app: "running" });
+      await expect.poll(() => element.querySelector(place.send)).not.toBeNull();
+    }
+    await finger("touchEnd");
+    await expect.poll(sent).toEqual([to + ": Ship it"]);
+    await until(400);
+    expect(sent()).toHaveLength(1);
+    expect(field.value).toBe("");
+    // the copy that sent it is gone
+    expect(field.form?.querySelectorAll("button[hidden]")).toHaveLength(0);
+  });
 });
 
 test("a second finger that came and went in the middle of the tap: it sends nothing", async () => {
@@ -306,8 +342,10 @@ async function draw(part: ReactNode) {
   host.style.cssText =
     "position:fixed;inset:0 0 auto;height:var(--app-h);display:flex;flex-direction:column-reverse";
   document.body.append(host);
+
   const root = createRoot(host);
   await act(async () => root.render(<ScopeProvider scope={scope}>{part}</ScopeProvider>));
+
   onTestFinished(async () => {
     await act(async () => root.unmount());
     host.remove();
@@ -323,12 +361,15 @@ async function doerForm() {
     store: memoryStore(),
   });
   onTestFinished(screen.close);
+
   const actions = () =>
     [...screen.element.querySelectorAll<HTMLElement>("[data-admin-spot] button")].find((each) =>
       each.textContent?.includes("Actions"),
     );
+
   await expect.poll(actions, { timeout: 10_000 }).toBeDefined();
   await click(actions());
+
   await expect.poll(() => named(document.body, "Start a doer"), { timeout: 10_000 }).toBeDefined();
   await click(named(document.body, "Start a doer"));
 }
@@ -393,8 +434,9 @@ test.each([
     text.blur();
     keyboard(false);
     // the doer's form stands in the middle of the window: there the window itself grows, as on Android
-    if (text.name === "brief")
+    if (text.name === "brief") {
       button.closest<HTMLElement>("[role=dialog]")?.style.setProperty("top", "75%");
+    }
     await expect.poll(() => button.getBoundingClientRect().top).toBeGreaterThan(at.y);
     await finger("touchEnd");
     await expect.poll(() => went).toEqual([action]);
