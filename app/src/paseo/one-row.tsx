@@ -129,6 +129,7 @@ export type RowLink =
       search: { path: string; host: string };
     }
   | { to: "/workspaces" | "/chats" | "/terminals" }
+  | { to: "/settings/role-prompts" }
   | { to: "/settings/plugins/$plugin/$screen"; params: { plugin: string; screen: string } }
   | { to: "/accounts/$login"; params: { login: string } }
   | { to: "/accounts/$project/$slug"; params: { project: string; slug: string } }

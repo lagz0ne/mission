@@ -49,6 +49,8 @@ import { moveRequest, type MoveReply } from "./move-contract";
 import { roleChange, type RoleBook } from "./roles-contract";
 import { updates } from "./updates";
 
+import type { RolePromptsRead } from "./role-prompts-contract";
+
 export type MissionUses = {
   project: string;
   missions: {
@@ -463,6 +465,7 @@ export const paseoApi = rpc({
   },
   "engines.read": { input: z.object({}), output: z.custom<EnginesRead>() },
   "roles.read": { input: z.object({}), output: z.custom<RoleBook | null>() },
+  "rolePrompts.read": { input: z.object({}), output: z.custom<RolePromptsRead>() },
   "roles.set": { input: roleChange, output: z.custom<EnginesSaved>() },
   "strategy.read": { input: z.object({}), output: z.custom<StrategyBook | null>() },
   "ready.read": {

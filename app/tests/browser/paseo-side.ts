@@ -40,6 +40,7 @@ import { paseoApi, type ProfileTokenSaved } from "@/paseo/contract";
 import type { GithubFrame, GithubLogin } from "@/paseo/github-contract";
 import { harnessRead, harnessSet } from "@/paseo/harness.server";
 import type { MoveReply, MoveRequest } from "@/paseo/move-contract";
+import type { RolePromptsRead } from "@/paseo/role-prompts-contract";
 import { pairAccount } from "@/paseo/pairing.server";
 import { profileSignIn, profilesRead, profileToken, usageRead } from "@/paseo/profiles.server";
 import type { RoleBook, RoleChange } from "@/paseo/roles-contract";
@@ -227,6 +228,21 @@ const rolesSaid = operation({
   run: async () => {
     await roleSide.wait;
     return roleSide.book;
+  },
+});
+
+export const rolePromptsNow: { wait?: Promise<void>; answer: RolePromptsRead; calls: number } = {
+  answer: { kind: "failed" },
+  calls: 0,
+};
+
+const rolePromptsSaid = operation({
+  label: "test.rolePrompts.read",
+  input: paseoApi["rolePrompts.read"].input,
+  run: async () => {
+    rolePromptsNow.calls += 1;
+    await rolePromptsNow.wait;
+    return rolePromptsNow.answer;
   },
 });
 
@@ -642,6 +658,7 @@ export function serverSide(fake: Link, env: Record<string, string | undefined> =
           "profiles.read": profilesRead,
           "engines.read": enginesSaid,
           "roles.read": rolesSaid,
+          "rolePrompts.read": rolePromptsSaid,
           "roles.set": rolesWrote,
           "strategy.read": strategySaid,
           "move.read": moveSaid,

@@ -59,6 +59,11 @@ const SettingsScreen = lazyRouteComponent(
   "SettingsScreen",
 );
 
+const RolePromptsScreen = lazyRouteComponent(
+  () => import("@/paseo/role-prompts").catch(() => Promise.reject(new PageMissing())),
+  "RolePromptsScreen",
+);
+
 const PluginSettingsScreen = lazyRouteComponent(
   () => import("@/paseo/screens").catch(() => Promise.reject(new PageMissing())),
   "PluginSettingsScreen",
@@ -746,6 +751,16 @@ const settings = createRoute({
   pendingComponent: () => <LoadingPlace name="Settings" />,
 });
 
+const rolePrompts = createRoute({
+  getParentRoute: () => root,
+  path: "/settings/role-prompts",
+  beforeLoad: () => RolePromptsScreen.preload?.(),
+  pendingMs: 150,
+  pendingMinMs: 0,
+  pendingComponent: () => <LoadingPlace name="Settings" />,
+  component: RolePromptsScreen,
+});
+
 const pluginSettings = createRoute({
   getParentRoute: () => root,
   path: "/settings/plugins/$plugin/$screen",
@@ -810,6 +825,7 @@ export const routeTree = root.addChildren([
     harnesses.addChildren([harnessesOne]),
   ]),
   settings,
+  rolePrompts,
   pluginSettings,
   pluginScreen,
   tinker,

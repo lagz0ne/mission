@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronRight,
   CodeXml,
+  FileText,
   Info,
   Moon,
   Puzzle,
@@ -405,6 +406,16 @@ export function SettingsScreen() {
               Update
             </Button>
           </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Roles">
+        <SettingsCard>
+          <Row link={{ to: "/settings/role-prompts" }} mark={<FileText className={icon} aria-hidden="true" />}>
+            <RowText
+              name="Role prompts"
+              detail="The text each role starts with, read only."
+            />
+          </Row>
         </SettingsCard>
       </SettingsSection>
       <HostsSection />

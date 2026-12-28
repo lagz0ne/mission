@@ -23,6 +23,7 @@ import {
 } from "./contract";
 import { hostOf } from "./ledgers.server";
 import { configOf, env } from "./page.server";
+import { rolePromptAnswer, type RolePromptsRead } from "@/paseo/role-prompts-contract";
 
 // A mission's lifecycle from the app: new, start, retire, worktree. The server runs the command line the human runs
 // (`mission`), so a lead starts, a mission retires and a worktree is made through the same core: the same locks, the
@@ -349,6 +350,32 @@ const jsonOf = operation({
   },
 });
 
+/** The four role prompts the command knows now, at its time limit: read, old command, or another failure. */
+export const readPrompts = operation({
+  label: "lifecycle.rolePrompts",
+  input: z.object({}),
+  depends: { programOf, runArgv, jsonOf },
+  run: async ({ programOf, runArgv, jsonOf }): Promise<RolePromptsRead> => {
+    const argv = [...programOf.run(), "rules", "--roles", "--json"];
+    const told = await runArgv.run({ input: { argv, command: "rules --roles" } });
+    if (told.kind === "failed") return { kind: "failed" };
+    if (told.code !== 0) {
+      // only an old command's usage or unknown option is "old"; another failure keeps Try again
+      const oldSay =
+        /^(?:mission: use <project>\/<slug>(?:,.*)?|mission: usage:.*|(?:mission|error): unknown (?:option|command|word|flag)(?: .*)?)$/i;
+      return oldSay.test(told.err.trim()) ? { kind: "old" } : { kind: "failed" };
+    }
+
+    const read = rolePromptAnswer.safeParse(jsonOf.run({ input: told.out }));
+    if (!read.success) return { kind: "failed" };
+    const roles = read.data.roles;
+    const have = new Set(roles.map((one) => one.role));
+    if (roles.length !== 4 || have.size !== 4) return { kind: "failed" };
+
+    return { kind: "read", command: read.data.command, roles };
+  },
+});
+
 /**
  * Who starts the first doer of a new mission, asked of the pinned command once, before `mission new`: Mission itself, when
  * the command and its controller both have contract v1; else this server, as before. "" when the command does not say.
@@ -665,5 +692,5 @@ export const runMission = operation({
 export const missionLife = capsule({
   label: "lifecycle",
   config: { cli: cli.required, host: host.required, env: env.required },
-  exports: { run: runMission, doer: runDoer, first: readFirst, move: moveFirst },
+  exports: { run: runMission, doer: runDoer, first: readFirst, move: moveFirst, prompts: readPrompts },
 });

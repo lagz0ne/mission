@@ -313,6 +313,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
           "profiles.read": profilesRead,
           "engines.read": enginesRead,
           "roles.read": rolesRead,
+          "rolePrompts.read": life.prompts,
           "roles.set": rolesSet,
           "strategy.read": strategyRead,
           "ready.read": readyRead,
