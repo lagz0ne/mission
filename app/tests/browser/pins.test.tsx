@@ -1728,7 +1728,7 @@ test("a mouse double-click after an ask Send keeps the chat draft", async () => 
   expect(chat.sends.filter((one) => one.endsWith(": Chat draft"))).toEqual([]);
 });
 
-async function penPressAt(x: number, y: number) {
+async function penPressAt(x: number, y: number, detail = 1) {
   const button = await boxButtonAt(x, y, "pen press");
   const init = {
     bubbles: true,
@@ -1742,7 +1742,7 @@ async function penPressAt(x: number, y: number) {
   await act(async () => {
     button.dispatchEvent(new PointerEvent("pointerdown", init));
     button.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail }));
   });
 }
 
@@ -1880,6 +1880,23 @@ for (const [width, height, name] of guardSizes) {
     send.click();
     await expect.poll(() => sendChat.sent.length).toBe(2);
     expect(sendChat.sent[1]?.slice(0, 2)).toEqual(["full-id", "Chat draft"]);
+  });
+}
+
+for (const button of ["Stop", "Send"] as const) {
+  test(`a slow second pen click after the guard is stopped at desktop for ${button}`, async () => {
+    const chat = await guardChat(1400, 900, button, 1_000, `sg-pen2-${button}`);
+    await mouseClickAt(chat.x, chat.y, 1);
+
+    const box = await boxButtonAt(chat.x, chat.y, `pen2 ${button}`);
+    expect(box.closest("[data-composer]")).toBeTruthy();
+
+    await new Promise((done) => setTimeout(done, 1_200));
+    await penPressAt(chat.x, chat.y, 2);
+    await expectGuarded(chat, button);
+
+    await penPressAt(chat.x, chat.y, 1);
+    await expectFresh(chat, button);
   });
 }
 

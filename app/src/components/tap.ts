@@ -60,22 +60,34 @@ export const tap = resource({
         event.stopPropagation();
       };
 
-      // A pen gives pointerdown, pointerup and click with no mousedown or touchstart. On a button
-      // at or after the end of the wait, that fresh press ends the guard. Before the end it does
-      // nothing; touchstart and click stop the rest. The mouse stays with mousedown.
+      let penFresh = false;
+
+      // A pen gives pointerdown, pointerup and click with no mousedown or touchstart. Each pen
+      // pointerdown on a button remembers whether it began at or after the end of the wait.
+      // The mouse stays with mousedown and touch with touchstart.
       const pointerDown = (event: Event) => {
-        if (!(event instanceof PointerEvent) || event.pointerType === "mouse") return;
+        if (!(event instanceof PointerEvent) || event.pointerType !== "pen") return;
         const target = event.target;
         if (!(target instanceof Element && target.closest("button"))) return;
-        if (event.timeStamp >= until) over.abort();
+        penFresh = event.timeStamp >= until;
       };
 
       // A click still reaching this guard has no fresh press before it: stop it. Keyboard and
-      // screen reader clicks (detail 0), and the tap's own click, pass.
+      // screen reader clicks (detail 0), and the tap's own click, pass. A pen's single click
+      // after the wait ends the guard and goes through; its second click of a double-click is
+      // stopped and the guard stands.
       const click = (event: Event) => {
         const target = event.target;
         if (!(event instanceof MouseEvent) || event.detail === 0) return;
         if (!(target instanceof Element && target.closest("button"))) return;
+        if (penFresh) {
+          penFresh = false;
+          if (event.detail === 1) {
+            over.abort();
+            return;
+          }
+        }
+
         event.preventDefault();
         event.stopPropagation();
       };
