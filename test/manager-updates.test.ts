@@ -16,10 +16,12 @@ function world() {
   const root = mkdtempSync(join(tmpdir(),"manager-updates-"));
   roots.push(root);
   const calls: { id: string; text: string; how: Parameters<PaseoPort["send"]>[2] }[] = [];
-  const w = { mode: "on", now: Date.parse("2026-12-23T00:00:00Z"), opens: 0, fail: false, agents: [manager("p"),manager("q")], own: undefined as PortAgent[] | undefined };
+  const w = { mode: "on", now: Date.parse("2026-12-23T00:00:00Z"), opens: 0, fail: false, agents: [manager("p"),manager("q")], own: undefined as PortAgent[] | undefined, refuse: () => "" };
   const send: PaseoPort["send"] = async (id,text,how) => {
     calls.push({id,text,how});
     if (w.fail) throw Error("lost reply");
+    const why = w.refuse();
+    if (why) throw Error("Failed to send message: " + why);
     return { messageId: how.messageId, deliveryStatus: "queued" };
   };
   const daemon = { agents: async () => w.own ?? w.agents, send } as unknown as PaseoPort;
@@ -54,6 +56,22 @@ test("no startup history, mail, manager echoes, baseline failure, chatter or qui
   expect(x.calls).toEqual([]);
 });
 
+test("news that Paseo already has from a controller before the sender's name counts as sent; any other failure is tried again", async()=>{
+  const x=world();
+  let why="agent_request_key_conflict";
+  x.w.refuse=()=>why;
+  x.leg("p/b","done"); await x.tick();
+  x.leg(); expect(await x.tick()).toBe(1);
+  await x.wait(5*60_000);
+  expect(x.calls).toHaveLength(1);
+  const y=world();
+  why="lost reply"; y.w.refuse=()=>why;
+  y.leg("p/b","done"); await y.tick();
+  y.leg(); expect(await y.tick()).toBe(0);
+  why=""; expect(await y.tick()).toBe(1);
+  expect(new Set(y.calls.map(c=>c.how.messageId)).size).toBe(1);
+});
+
 test("one bounded queue per project, no raw ledger input, no repeats across restarts or while unread", async()=>{
   const x=world();
   await x.tick();
@@ -62,7 +80,7 @@ test("one bounded queue per project, no raw ledger input, no repeats across rest
   expect(await x.tick()).toBe(2);
   expect(x.calls.map(c=>c.id).sort()).toEqual(["p-manager","q-manager"]);
   for (const {id,text,how} of x.calls) {
-    expect(how).toMatchObject({steer:false,from:""});
+    expect(how).toMatchObject({steer:false,from:"mission"});
     expect(how.interrupt).toBeFalsy();
     expect(how.messageId).toBeTruthy();
     expect(text).toContain("mission board "+id[0]);

@@ -43,6 +43,24 @@ test("the port names a behaviour on every send: queue unless steer is asked; nev
   ]);
 });
 
+test("a sender goes with its name, and the server of its daemon when that is another one; a host too old for it gets none", async () => {
+  const sent: Sent[] = [], both = { agentMessageProvenance: true, agentMessageBatching: true };
+  let features: Record<string, boolean> = both;
+  const P = portOn({ ...client(sent), getLastServerInfoMessage: () => ({ features }) });
+  const all = async () => {
+    sent.length = 0;
+    for (const how of [{ from: "" }, { from: "near" }, { from: "far", fromHost: "srv_b" }]) await P.send("a1", "x", { steer: false, ...how });
+    return sent.map((s) => [s.opts.sourceAgentId, s.opts.sourceAgentServerId, s.opts.activeTurnBehavior]);
+  };
+  const none = [undefined, undefined, "queue"];
+  expect(await all()).toEqual([none, ["near", undefined, "queue"], ["far", "srv_b", "queue"]]);
+  // knows a sender, but not one of another daemon: its bare id would read as an agent of this one
+  features = { agentMessageProvenance: true };
+  expect(await all()).toEqual([none, ["near", undefined, "queue"], none]);
+  features = {};
+  expect(await all()).toEqual([none, none, none]);
+});
+
 const NOW = Date.parse("2026-12-16T09:00:00Z");
 const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/claude-opus-5-5", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
   checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
@@ -98,9 +116,10 @@ test("mission send: a far lead, a home lead and a sender on a host queue; the hu
   expect(codes).toEqual([0, 0, 0, 0]);
   expect(said.err).toBe("");
   expect(sent.map((s) => [s.text, s.opts.activeTurnBehavior, s.opts.sourceAgentId ?? ""])).toEqual([
-    ["(from the lead of q/other, on another host) from far", "queue", ""], ["from home", "queue", "home-lead-1"],
+    ["(from the lead of q/other, on another host) from far", "queue", "far-lead-1"], ["from home", "queue", "home-lead-1"],
     ["From tick on host b: build done", "queue", ""], ["from the human", "steer", ""],
   ]);
+  expect(sent.map((s) => s.opts.sourceAgentServerId)).toEqual(["srv_b", undefined, undefined, undefined]);
 });
 
 test("mission send says queued only when the target runs; to an idle one it says what the bash CLI said", async () => {

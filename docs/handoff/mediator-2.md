@@ -560,6 +560,17 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
 
+## One word of the human counts once (12-28, leg trust-chain, branch trust-chain; not installed)
+
+The human, 12-28 03:53 UTC: "send in the system instruction that the doer must honor the project's communication just as the same as human". Built of it so far, words and senders only; Mission checks nothing by them yet:
+
+- `mission rules` for a lead and for a project chat, and the first words of a doer and a reviewer, hold the same text on a decision of the human (`shared/decisions.ts`), then the lines of their own part. The lead's agreed text (`docs/research/mediator-2/prompt-next.md`) has it too. An agent that runs keeps its old words until its rules are printed again.
+- The project manager helps to unblock questions (the human, 12-28 about 04:50 UTC): it answers what the human's words, the ledgers and the code settle, and brings the human the rest. Its own answers go with `--ask`, and that message still begins with "Question from the reporter", as today; other words there need the human's yes.
+- Three sends that named no sender name one now, so Paseo shows them as an agent's message and not as the human's: a verdict (the reviewer), a far lead's `mission send` (that lead, with the server id of its host), and the news to a project chat ("mission", as no agent sends it). The text of each message is as before. A Paseo too old for a sender gets the message with none.
+- Still with no sender, known by their first line: what the account keeper, the mediator (`Mailbox:`), the doer keeper and the first doer's notice send, a send of a plain process on a host (`From <name> on host <host>:`), and a far lead's send through the plugin's own core (`server/core/lead-cmds.ts`), which does not know the id of that host.
+
+The rest (the record of a decision, the check of a relayed word, once) waits for the human's yes to its texts.
+
 ## An account that was read full stays full until its reset (12-28, order 61)
 
 Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no reading (no open agent). "Nothing read" counted as "not out", and the rotation moved a lead there one second later.

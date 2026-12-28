@@ -1238,6 +1238,11 @@ test("the daemon port finds a resume by message id in the queue or the timeline,
   expect(await p.messageSeen!(id, "m1")).toBe(false);
   entries.push({ item: { type: "user_message", messageId: "m1" } });
   expect(await p.messageSeen!(id, "m1")).toBe(true);
+  // one that went with a sender is a call in the timeline
+  entries.push({ item: { type: "tool_call", callId: "other:m3" } });
+  expect(await p.messageSeen!(id, "m3")).toBe(false);
+  entries.push({ item: { type: "tool_call", callId: "paseo-agent-message:m3" } });
+  expect(await p.messageSeen!(id, "m3")).toBe(true);
 });
 
 for (const reset of ["epoch", "derived"]) test("a confirmed resume is not sent again for the same out episode when only updatedAt moves (" + reset + ")", async () => {

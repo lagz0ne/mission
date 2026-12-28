@@ -157,6 +157,11 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
   };
   /** the words the paseo CLI puts before the reason of a failure */
   const as = async <T>(what: string, call: () => Promise<T>): Promise<T> => { try { return await call(); } catch (err) { throw new Error(`${what}: ${(err as Error).message}`); } };
+  const sender = ({ from, fromHost }: { from: string; fromHost?: string }) => {
+    const f = c.getLastServerInfoMessage?.()?.features;
+    if (from === "" || (f && (f.agentMessageProvenance !== true || (fromHost && f.agentMessageBatching !== true)))) return {};
+    return { sourceAgentId: from, ...(fromHost ? { sourceAgentServerId: fromHost } : {}) };
+  };
   const moveRoster = () => {
     const seen = new Set<string>();
     let count = 0, total: number | undefined;
@@ -223,7 +228,9 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     // (server session.js handleSendAgentMessageRequest: send() with "interrupt", clearPendingPermissions true). "queue" waits for
     // the turn's end; a host below 0.18.2 refuses it with no sender (the client says "Update the Paseo host..."): that error
     // goes on to the caller, never a fall back to the interrupt.
-    send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { sourceAgentId: how.from || undefined, activeTurnBehavior: how.interrupt ? "interrupt" : how.steer ? "steer" : "queue", ...(how.messageId ? { messageId: how.messageId } : {}) })) ?? {}),
+    // The sender goes with it, so Paseo shows the message as that agent's and not as the human's. A host too old to take one
+    // gets the message with none (its head line says whose it is); the client would refuse it.
+    send: (id, text, how) => as("Failed to send message", async () => (await c.sendAgentMessage(id, text, { ...sender(how), activeTurnBehavior: how.interrupt ? "interrupt" : how.steer ? "steer" : "queue", ...(how.messageId ? { messageId: how.messageId } : {}) })) ?? {}),
     // a read: with no subscription the daemon only says what it has on disk of this creation
     creation: (key) => as("Failed to read the creation", async () => {
       // an older daemon surely keeps no record of one
@@ -422,7 +429,9 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
         let page = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
         for (const epoch = page.epoch; ;) {
           const entries: any[] = page.entries ?? [];
-          if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId))) return true;
+          if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId)
+            // with a sender it is shown as a call of its own (Paseo's agent-messages/envelope.js projectAgentMessage)
+            || e.item?.type === "tool_call" && e.item.callId === "paseo-agent-message:" + messageId)) return true;
           const oldest = Date.parse(entries[0]?.timestamp ?? "");
           if (!page.hasOlder || !page.startCursor || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return false;
           const cursor = page.startCursor;

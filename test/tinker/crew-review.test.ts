@@ -192,7 +192,7 @@ test("a verdict is a note on the leg with its commit; the leg stays, the lead he
   expect(said.out).toBe(`verdict proj/one: build return ${sha.slice(0, 12)}\nthe lead knows: end your turn with the full report\n`);
   const line = w.lines().at(-1)!;
   expect(line).toMatchObject({ by: `paseo-${id}`, kind: "note", leg: "build", text: `verdict: return ${sha.slice(0, 12)}: the test of x fails in y.ts:3`, verdict: "return", sha });
-  expect(w.sent).toEqual([{ to: LEAD, how: { steer: false, from: "", messageId: line.msg }, text: `Verdict on build of proj/one: return ${sha.slice(0, 12)}, by the reviewer ${id} (model claude/m0, effort high, mode auto): the test of x fails in y.ts:3\nThe leg has no "ready for check" yet.\nIt is a note on the leg. The leg stays as it is until you move it. The full report is the reviewer's last message.` }]);
+  expect(w.sent).toEqual([{ to: LEAD, how: { steer: false, from: r.id, messageId: line.msg }, text: `Verdict on build of proj/one: return ${sha.slice(0, 12)}, by the reviewer ${id} (model claude/m0, effort high, mode auto): the test of x fails in y.ts:3\nThe leg has no "ready for check" yet.\nIt is a note on the leg. The leg stays as it is until you move it. The full report is the reviewer's last message.` }]);
   // given again: no second line, no second message
   const n = w.lines().length;
   expect(well(await w.verdict(r.id, "return", sha)).out).toContain("(given before)");

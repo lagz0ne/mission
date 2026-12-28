@@ -198,7 +198,10 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
         if (!daemon || manager(await daemon.agents("all"), p) !== id) throw Error("cannot verify the manager on its daemon");
         const text = managerUpdate(p);
         attempted = true;
-        await daemon.send(id, text, { steer: false, from: "", messageId: s.pending });
+        // "mission": no agent sends it, and without a name Paseo shows it as the human's word. A controller from before the name can have
+        // sent this very news and stopped before it wrote that down: Paseo then has it, and refuses the same id with another sender
+        await daemon.send(id, text, { steer: false, from: "mission", messageId: s.pending })
+          .catch((e: unknown) => { if (!String(e).includes("agent_request_key_conflict")) throw e; });
         s.unreadSince = s.woke = now(); delete s.pending; delete s.later; delete s.since; delete s.urgent;
         retry.delete(p);
         sent++;

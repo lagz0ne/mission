@@ -87,7 +87,9 @@ export interface PaseoPort extends MoveRead {
   run(req: RunRequest): Promise<string>;
   /** sends a message and does not wait. steer: the agent gets it inside its running turn; interrupt: its running turn
    *  stops and the message starts the next (a Claude turn takes no steer). from: the agent that sends, or "". */
-  send(agentId: string, text: string, how: { steer: boolean; from: string; messageId?: string; interrupt?: boolean }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
+  /** from: the agent that sends it, "mission" for the controller itself, "" for the human (Paseo then shows it as the human's own). fromHost:
+   *  the server id of that agent's daemon when it is another one */
+  send(agentId: string, text: string, how: { steer: boolean; from: string; fromHost?: string; messageId?: string; interrupt?: boolean }): Promise<{ deliveryStatus?: string; guidance?: string; messageId?: string }>;
   updateAgent(agentId: string, change: { name?: string; labels?: Record<string, string> }): Promise<void>;
   setAgentMetadata(agentId: string, metadata: Record<string, any>): Promise<void>;
   /** gives the time of the archive */

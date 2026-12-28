@@ -1482,7 +1482,7 @@ export const cmdSend = operation({
       let r: Awaited<ReturnType<typeof P.send>>;
       try {
         const body = along.length > 0 ? `${msg}\n\n${d.mailBlock.run({ input: { members: along, now: at, to: `${m.p}/${m.s}` } })}` : msg;
-        r = await P.send(to, body, { steer: human, from: remote ? "" : agentId });
+        r = await P.send(to, body, { steer: human, from: agentId, ...(remote ? { fromHost: remote.host } : {}) });
         if (me.endsWith("/reporter")) {
           try {
             d.append.run({ input: { file: `${d.cfg.ledgerDir}/${me}.jsonl`, line: { t: t.iso(clock.currentTimeMillis()), by: d.actor.run(), kind: "sent", to: `${m.p}/${m.s}`, text: txt, ...(own ? { ask: true } : {}) } } });
