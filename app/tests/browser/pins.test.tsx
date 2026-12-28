@@ -1521,13 +1521,23 @@ async function sendButtonAt(panel: HTMLElement) {
   return { send, x: Math.round(x + width / 2), y: Math.round(y + height / 2) };
 }
 
-async function touchAt(x: number, y: number) {
-  const touchPoints = [{ x, y, id: 0 }];
-  await cdp().send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+async function touchStartAt(x: number, y: number) {
+  await cdp().send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y, id: 0 }],
+  });
+}
+
+async function touchEndAt() {
   await cdp().send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
-async function mouseClickAt(x: number, y: number, clickCount: number) {
+async function touchAt(x: number, y: number) {
+  await touchStartAt(x, y);
+  await touchEndAt();
+}
+
+async function mouseDownAt(x: number, y: number, clickCount = 1) {
   await cdp().send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
   await cdp().send("Input.dispatchMouseEvent", {
     type: "mousePressed",
@@ -1537,6 +1547,9 @@ async function mouseClickAt(x: number, y: number, clickCount: number) {
     buttons: 1,
     clickCount,
   });
+}
+
+async function mouseUpAt(x: number, y: number, clickCount = 1) {
   await cdp().send("Input.dispatchMouseEvent", {
     type: "mouseReleased",
     x,
@@ -1545,6 +1558,11 @@ async function mouseClickAt(x: number, y: number, clickCount: number) {
     buttons: 0,
     clickCount,
   });
+}
+
+async function mouseClickAt(x: number, y: number, clickCount: number) {
+  await mouseDownAt(x, y, clickCount);
+  await mouseUpAt(x, y, clickCount);
 }
 
 /** The message-box button that comes out at a fixed place; else what is really there, with the place. */
@@ -1708,28 +1726,153 @@ test("a mouse double-click after an ask Send keeps the chat draft", async () => 
   expect(chat.sends.filter((one) => one.endsWith(": Chat draft"))).toEqual([]);
 });
 
-test("after a short guard the message box takes Stop and Send again", async () => {
-  const chat = await pinSheetAt(1400, 900, "running", "", 120);
+const guardSizes = [
+  [320, 360, "320"],
+  [390, 420, "390"],
+  [1400, 900, "desktop"],
+] as const;
+
+async function guardChat(
+  width: number,
+  height: number,
+  button: "Stop" | "Send",
+  guard: number,
+  name: string,
+) {
+  const chat = await pinSheetAt(
+    width,
+    height,
+    "running",
+    button === "Send" ? "Chat draft" : "",
+    guard,
+  );
+  if (width < 1000) await aboveKeyboard(chat.element, chat.panel, name, width);
 
   const { x, y } = await sendButtonAt(chat.panel);
-  await mouseClickAt(x, y, 1);
+  return { ...chat, x, y };
+}
+
+async function expectGuarded(
+  chat: Awaited<ReturnType<typeof guardChat>>,
+  button: "Stop" | "Send",
+) {
   await expect.poll(() => chat.sent.length).toBe(1);
+  if (button === "Stop") expect(chat.stopped).toEqual([]);
+  else expect(chat.normal.value).toBe("Chat draft");
+}
 
-  await new Promise((done) => setTimeout(done, 300));
-  const stop = chat.element.querySelector<HTMLButtonElement>('[data-composer] [aria-label="Stop"]');
-  if (!stop) throw Error("Missing Stop after the guard");
-  await click(stop);
-  await expect.poll(() => chat.stopped).toEqual(["full-id"]);
+async function expectFresh(
+  chat: Awaited<ReturnType<typeof guardChat>>,
+  button: "Stop" | "Send",
+) {
+  if (button === "Stop") await expect.poll(() => chat.stopped).toEqual(["full-id"]);
+  else {
+    await expect.poll(() => chat.sent.length).toBe(2);
+    expect(chat.sent[1]?.slice(0, 2)).toEqual(["full-id", "Chat draft"]);
+    await expect.poll(() => chat.normal.value).toBe("");
+  }
+}
 
-  await userEvent.fill(chat.normal, "After the guard");
-  const send = chat.element.querySelector<HTMLButtonElement>('[data-composer] [aria-label="Send"]');
-  if (!send) throw Error("Missing Send after the guard");
-  await click(send);
+async function useTouch() {
+  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  onTestFinished(async () => {
+    await cdp()
+      .send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] })
+      .catch(() => undefined);
+    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  });
+}
 
-  await expect.poll(() => chat.sent.length).toBe(2);
-  expect(chat.sent[1]?.slice(0, 2)).toEqual(["full-id", "After the guard"]);
-  await expect.poll(() => chat.normal.value).toBe("");
-});
+for (const [width, height, name] of guardSizes) {
+  for (const button of ["Stop", "Send"] as const) {
+    test(`mouse press started inside the guard and released after it does not press ${button} at ${name}`, async () => {
+      const chat = await guardChat(width, height, button, 1_000, `sg-mouse-in-${name}-${button}`);
+      await mouseClickAt(chat.x, chat.y, 1);
+
+      const box = await boxButtonAt(chat.x, chat.y, `mouse inside ${name} ${button}`);
+      expect(box.closest("[data-composer]")).toBeTruthy();
+      if (button === "Stop") expect(box.getAttribute("aria-label")).toBe("Stop");
+      else expect(box.getAttribute("aria-label")).toMatch(/^Send/);
+
+      await mouseDownAt(chat.x, chat.y, 1);
+      await new Promise((done) => setTimeout(done, 1_200));
+      await mouseUpAt(chat.x, chat.y, 1);
+      await new Promise((done) => setTimeout(done, 100));
+      await expectGuarded(chat, button);
+
+      await mouseClickAt(chat.x, chat.y, 1);
+      await expectFresh(chat, button);
+    });
+  }
+}
+
+for (const [width, height, name] of guardSizes) {
+  for (const button of ["Stop", "Send"] as const) {
+    test(`a slow second click of a double-click after the guard does not press ${button} at ${name}`, async () => {
+      const chat = await guardChat(width, height, button, 200, `sg-slow-${name}-${button}`);
+      await mouseClickAt(chat.x, chat.y, 1);
+
+      const box = await boxButtonAt(chat.x, chat.y, `slow dbl ${name} ${button}`);
+      expect(box.closest("[data-composer]")).toBeTruthy();
+
+      await new Promise((done) => setTimeout(done, 500));
+      await mouseClickAt(chat.x, chat.y, 2);
+      await new Promise((done) => setTimeout(done, 100));
+      await expectGuarded(chat, button);
+
+      await mouseClickAt(chat.x, chat.y, 1);
+      await expectFresh(chat, button);
+    });
+  }
+}
+
+for (const [width, height, name] of guardSizes) {
+  for (const button of ["Stop", "Send"] as const) {
+    test(`a finger down inside the guard that lifts after it does not press ${button} at ${name}`, async () => {
+      await useTouch();
+      const chat = await guardChat(width, height, button, 1_000, `sg-touch-in-${name}-${button}`);
+      await touchAt(chat.x, chat.y);
+
+      const box = await boxButtonAt(chat.x, chat.y, `touch inside ${name} ${button}`);
+      expect(box.closest("[data-composer]")).toBeTruthy();
+      if (button === "Stop") expect(box.getAttribute("aria-label")).toBe("Stop");
+      else expect(box.getAttribute("aria-label")).toMatch(/^Send/);
+
+      await touchStartAt(chat.x, chat.y);
+      await new Promise((done) => setTimeout(done, 1_200));
+      await touchEndAt();
+      await new Promise((done) => setTimeout(done, 100));
+      await expectGuarded(chat, button);
+
+      await touchAt(chat.x, chat.y);
+      await expectFresh(chat, button);
+    });
+  }
+}
+
+for (const [width, height, name] of guardSizes) {
+  test(`keyboard and screen reader presses work during the guard at ${name}`, async () => {
+    const stopChat = await guardChat(width, height, "Stop", 3_000, `sg-key-${name}`);
+    await mouseClickAt(stopChat.x, stopChat.y, 1);
+    await expect.poll(() => stopChat.sent.length).toBe(1);
+
+    const stop = await boxButtonAt(stopChat.x, stopChat.y, `keyboard Stop ${name}`);
+    expect(stop.getAttribute("aria-label")).toBe("Stop");
+    stop.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => stopChat.stopped).toEqual(["full-id"]);
+
+    const sendChat = await guardChat(width, height, "Send", 3_000, `sg-sr-${name}`);
+    await mouseClickAt(sendChat.x, sendChat.y, 1);
+    await expect.poll(() => sendChat.sent.length).toBe(1);
+
+    const send = await boxButtonAt(sendChat.x, sendChat.y, `screen reader Send ${name}`);
+    expect(send.getAttribute("aria-label")).toMatch(/^Send/);
+    send.click();
+    await expect.poll(() => sendChat.sent.length).toBe(2);
+    expect(sendChat.sent[1]?.slice(0, 2)).toEqual(["full-id", "Chat draft"]);
+  });
+}
 
 test.each(["now", "next"] as const)(
   "a standing leg pin in %s replies in chat without answering an ask",

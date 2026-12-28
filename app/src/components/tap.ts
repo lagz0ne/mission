@@ -38,20 +38,41 @@ export const tap = resource({
       const composer = button.closest("[data-over-box]")?.nextElementSibling;
       if (!composer?.matches("[data-composer]")) return;
 
-      const stop = (event: Event) => {
-        if (event instanceof MouseEvent && event.detail === 0) return;
+      const over = new AbortController();
+      const until = performance.now() + tapWaits.guard;
+      const guard = { capture: true, passive: false, signal: over.signal };
+
+      // A press that starts in the wait, or the second click of a double-click, is kept back.
+      // A fresh single press ends this guard, so its own click goes through. A second Send
+      // while a guard stands lets both stand: the next fresh press ends both, and no map is kept.
+      const down = (event: Event) => {
         const target = event.target;
+        if (!(target instanceof Element && target.closest("button"))) return;
+
+        const early =
+          performance.now() < until || (event instanceof MouseEvent && event.detail > 1);
+        if (!early) {
+          over.abort();
+          return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+      };
+
+      // A click still reaching this guard has no fresh press before it: stop it. Keyboard and
+      // screen reader clicks (detail 0), and the tap's own click, pass.
+      const click = (event: Event) => {
+        const target = event.target;
+        if (!(event instanceof MouseEvent) || event.detail === 0) return;
         if (!(target instanceof Element && target.closest("button"))) return;
         event.preventDefault();
         event.stopPropagation();
       };
-      const guard = {
-        capture: true,
-        passive: false,
-        signal: AbortSignal.timeout(tapWaits.guard),
-      };
-      composer.addEventListener("touchstart", stop, guard);
-      composer.addEventListener("click", stop, guard);
+
+      composer.addEventListener("mousedown", down, guard);
+      composer.addEventListener("touchstart", down, guard);
+      composer.addEventListener("click", click, guard);
     };
     const clicked = (event: MouseEvent) => {
       if (event.isTrusted && event.detail === 0) return;
