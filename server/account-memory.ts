@@ -139,8 +139,8 @@ interface Payload { model: string | null; mode: string | null; thinking: string 
 /** The last switch asked for an agent, by its message id, until the agent is on its account: a turn can run for longer than an
  *  Ask is kept, and the switch fails at its end. out: that it failed is counted.
  *  pending: the exact generated handoff and settings of an unconfirmed dispatch. repeated: even after withdrawal,
- *  the original may still be preparing. */
-interface Sent { event: string; from: string; to: string; at: number; out?: true; pending?: Payload; repeated?: true }
+ *  the original may still be preparing. seen: the first host timestamp survives expiry of the six-hour ask. */
+interface Sent { event: string; seen?: string; from: string; to: string; at: number; out?: true; pending?: Payload; repeated?: true }
 /** Moves of an agent to one account that Paseo could not make: how many in a row, and the last one's time. */
 interface Fail { n: number; at: number }
 export interface Broke { to: string; n: number; until: number }
@@ -259,8 +259,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     }
     for (const [key, at] of pairs(get(kept, "scanned"))) if (past(at)) scanned.set(key, Math.min(now(), at));
     for (const [key, s] of pairs(get(kept, "sent"))) {
-      const event = get(s, "event"), from = get(s, "from"), to = get(s, "to"), at = protectedAt(get(s, "at"));
-      if (typeof event === "string" && typeof from === "string" && typeof to === "string" && at !== undefined) sent.set(key, { event, from, to, at, pending: payloadOf(get(s, "pending")), ...(get(s, "repeated") === true ? { repeated: true as const } : {}), ...(get(s, "out") === true ? { out: true as const } : {}) });
+      const event = get(s, "event"), seen = get(s, "seen"), from = get(s, "from"), to = get(s, "to"), at = protectedAt(get(s, "at"));
+      if (typeof event === "string" && typeof from === "string" && typeof to === "string" && at !== undefined) sent.set(key, { event, from, to, at, seen: typeof seen === "string" ? seen : undefined, pending: payloadOf(get(s, "pending")), ...(get(s, "repeated") === true ? { repeated: true as const } : {}), ...(get(s, "out") === true ? { out: true as const } : {}) });
     }
     for (const [key, f] of pairs(get(kept, "broke"))) {
       const n = get(f, "n"), at = get(f, "at");
@@ -514,7 +514,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const uncertain = prior && (prior.pending !== undefined ||
           (prior.out ? prior.repeated : previous?.failed && port.messageStands !== undefined));
         const queued = await port.switching?.(planned.id);
-        const since = previous?.seen;
+        const since = prior?.seen ?? previous?.seen;
         const full = !since || !Number.isFinite(Date.parse(since)), scan = scanned.get(key);
         let evidence: "seen" | "none" | "unread" = "unread";
         if (uncertain && prior && port.messageStands && (!full || scan === undefined || now() - scan >= SCAN_MS)) {
@@ -550,7 +550,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: replay ? since ?? "" : a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) };
         const history = asked(key);
         asks.set(key, [...(replay ? history.filter(x => x !== previous) : history), ask]);
-        const attempt: Sent = { event, from, to: goal, at: ask.at, ...(replay ? { pending: replay.pending, repeated: true as const } : {}) };
+        const attempt: Sent = { event, from, to: goal, at: ask.at, seen: ask.seen, ...(replay ? { pending: replay.pending, repeated: true as const } : {}) };
         sent.set(key, attempt);
         keep();
         try {

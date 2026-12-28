@@ -1408,6 +1408,10 @@ test("late rotation bounds a long chat by the first ask on the host clock", asyn
     w.now += 60_000; await w.look();
     expect(w.pages).toBe(4);
     expect(w.calls).toHaveLength(3);
+    w.now += 6 * 3_600_000; // The ask expires, but the saved dispatch can still be replayed.
+    await w.look();
+    expect(w.calls[3]).toEqual(w.calls[0]);
+    expect(w.pages).toBe(6);
   } finally { w.close(); }
 });
 
