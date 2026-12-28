@@ -735,11 +735,16 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     }
     return;
   }
+  // A label alone is read-only. Use the same birth record as mission start
+  // for the local probe. The linked probe is registered at home above.
+  if (host === "home") await client.setAgentMetadata(agent.id, {
+    mission: { key: MISSION, project: "ops", slug: "probe", gen: 1, prev: "", workspace: workspaceId },
+  });
   const checkFile = join(out, `check-${nonce}.txt`);
-  const check = linkedHost
+  const check = linkedHost && toolsOnly
     ? `if [ -f '${checkFile}' ]; then echo 'evidence: ${checkFile}'; mission road ${MISSION} >/dev/null; else printf '%s\\n' "$PASEO_HOME" "$PWD" "$MISSION_IN_CHECK" > '${checkFile}'; exit 1; fi`
     : `printf '%s\\n' "$PASEO_HOME" "$PWD" > '${checkFile}'; exit 1`;
-  const tools = await turn("tools", { mission: MISSION, nonce, check, linked: !!linkedHost });
+  const tools = await turn("tools", { mission: MISSION, nonce, check, linked: !!linkedHost && toolsOnly });
   note(`tools on ${H}`, tools ?? "none");
   if (research) {
     const ping = tools?.servers?.find((s: any) => s.name === GRANTED)?.tools?.includes(PING);
@@ -747,7 +752,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     if (!session?.probePath || !ping) throw new Error("probe launch failed");
     return;
   }
-  if (linkedHost) {
+  if (linkedHost && toolsOnly) {
     const granted = tools?.servers?.find((s: any) => s.name === GRANTED);
     if (granted?.calls?.[PING]?.text !== "pong") throw new Error("linked MCP ping failed: " + short(JSON.stringify(granted ?? "missing")));
     print("linked MCP: listed the granted tool and got pong from home");
@@ -859,7 +864,7 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
     print("home kept " + kept.length + " of B's linked calls by id, each with its result");
     return;
   }
-  if (route) {
+  if (route && !linkedHost) {
     const calls = tools?.servers?.find((s: any) => s.tools?.includes("mission_log"))?.calls;
     const central = ledgerText(ledgers.home), local = ledgerText(ledgers.b);
     const ran = existsSync(checkFile) ? readFileSync(checkFile, "utf8").split("\n") : [];
@@ -1188,10 +1193,12 @@ run: try {
   }
 
   // home's own lead, then B's lead through home's route
-  await lead("home", H.api);
+  await lead("home", H.api, H.c);
   const remote = await H.api.hosts.client(sid.b);
   cleanup.unshift(["close the route to B", () => remote.dispose()]);
-  await lead("b", remote);
+  const route = await routedClient(H.c, sid.b);
+  cleanup.unshift(["close the lead route", route.close]);
+  await lead("b", remote, route.c, sid.b);
 
   mark(7, "all", "skip", "needs two provider accounts and a usage limit; the probe has no account");
   await views();
