@@ -231,7 +231,7 @@ test("no box can be made: the check does not run and nothing is taken as its res
   for (const core of CORES) {
     const w = world({ plain: true }), mark = join(w.dir, "mark"), check = `echo x > ${mark}`;
     const why = "the box for this check cannot be made here (it works in a git worktree only): not run, and it does not run outside by itself. The lead may read it and take it as its own: ";
-    const says = (s: string) => why + `mission log p/x ${s} "<text>" --check "<command>"`, closed = (s: string) => why + `mission open p/x ${s} "<text>" --check "<command>" (and --baseline-ok "<why>" when it passes already)`;
+    const says = (s: string) => why + `mission log p/x ${s} "<text>" --check "<command>" (and --baseline-ok "<why>" when it passes already)`, closed = (s: string) => why + `mission open p/x ${s} "<text>" --check "<command>" (and --baseline-ok "<why>" when it passes already)`;
     w.lines(started(PI, "pi/" + GO, "none"), { by: "paseo-bbbbbbb", stream: "s", kind: "open", text: "s", check, leg: "a" });
     const verify = await w.run(core, ["ledger", KEY, "--verify"]);
     expect([core, verify.out.includes(`  s: ${says("s")} [`)]).toEqual([core, true]);
@@ -239,7 +239,11 @@ test("no box can be made: the check does not run and nothing is taken as its res
       const had = w.ledger().length, open = await w.run(core, ["open", KEY, "u", "u", "--check", check], { boxed: "pi" });
       expect([open.code, open.out, w.ledger().length]).toEqual([1, `mission: ${closed("u")}\n`, had]);
     }
-    await w.run(core, ["log", KEY, "s", "the lead read it", "--check", check]);
+    // it passes already, as nothing ran it: then the line's last words are needed
+    expect((await w.run(core, ["log", KEY, "s", "the lead read it", "--check", "true"])).code).toBe(1);
+    expect((await w.run(core, ["log", KEY, "s", "the lead read it", "--check", "true", "--baseline-ok", "it was done before"])).code).toBe(0);
+    w.lines({ by: "paseo-bbbbbbb", stream: "s", kind: "step", text: "mine", check });
+    await w.run(core, ["log", KEY, "s", "the lead read it", "--check", check, "--baseline-ok", "so"]);
     expect([core, existsSync(mark), w.ledger().some((l) => l.kind === "result")]).toEqual([core, false, false]);
     expect((await w.run(core, ["ledger", KEY, "--verify"])).out).toContain("  s: ok [");
     expect(existsSync(mark)).toBe(true);

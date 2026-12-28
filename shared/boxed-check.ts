@@ -20,4 +20,4 @@ export function boxedBy(lines: readonly Line[], x: { stream: string; caller: str
 
 /** The box cannot be made: the check does not run, and what the lead can do. open: the stream is open now; a closed one, and one that did not open, take no log. */
 export const noBox = (key: string, stream: string, why: string, open: boolean): string =>
-  `the box for this check cannot be made here (${why}): not run, and it does not run outside by itself. The lead may read it and take it as its own: mission ${open ? "log" : "open"} ${key} ${stream} "<text>" --check "<command>"${open ? "" : ' (and --baseline-ok "<why>" when it passes already)'}`;
+  `the box for this check cannot be made here (${why}): not run, and it does not run outside by itself. The lead may read it and take it as its own: mission ${open ? "log" : "open"} ${key} ${stream} "<text>" --check "<command>" (and --baseline-ok "<why>" when it passes already)`;
