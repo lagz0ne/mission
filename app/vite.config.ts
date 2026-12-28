@@ -217,9 +217,13 @@ export default defineConfig({
         // The page's modules, in a real Chromium, on what the page ships (Preact when onPreact).
         // The browser project inherits the React plugin from the root config.
         resolve: {
-          alias: onPreact
-            ? [{ find: /^react$/, replacement: at("tests/browser/react-on-preact.mjs") }, ...page]
-            : page,
+          alias: [
+            { find: /^node:crypto$/, replacement: at("tests/browser/no-crypto.ts") },
+            ...(onPreact
+              ? [{ find: /^react$/, replacement: at("tests/browser/react-on-preact.mjs") }]
+              : []),
+            ...page,
+          ],
         },
         // Found up front, so a first run does not reload the page mid-test.
         optimizeDeps: {
