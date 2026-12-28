@@ -40,6 +40,7 @@ test("an unclaimed turn has no nextTurnPending field", async () => {
 const installed = process.env.MISSION_TEST_PASEO_SERVER ?? join(homedir(), ".local/share/mission-daemon", "server-" + PIN);
 const server = join(installed, "node_modules/@getpaseo/server/dist/server/server");
 const haveWriters = existsSync(join(server, "session.js")) && existsSync(join(import.meta.dir, "../../app/node_modules/@tinkered/core"));
+// The child loads the real Paseo package from disk. On this box that took 1.2 s warm and over 30 s cold.
 test.skipIf(!haveWriters && process.env.MISSION_TEST_NEED_PASEO !== "1")(`move accepts Paseo ${PIN} live and stored lists with the app and controller files`, async () => {
   const dir = mkdtempSync(join(tmpdir(), "move-read-"));
   try {
@@ -64,7 +65,7 @@ test.skipIf(!haveWriters && process.env.MISSION_TEST_NEED_PASEO !== "1")(`move a
       expect(reply.reads.filter(x => x === "agents" || x === "queue")).toEqual(["agents", "queue", "agents"]);
     }
   } finally { rmSync(dir, { recursive: true, force: true }); }
-}, 30_000);
+}, 120_000);
 
 function linked() {
   const f = facts();
