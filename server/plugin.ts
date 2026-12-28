@@ -51,11 +51,11 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // while it runs, so who.ts finds the record of an agent of either daemon (the go-live blocker, 12-22)
   const config = (): Config => { const c = loadConfig(env); return { ...c, ...besideHomes(env, c.paseoHome) }; };
 
-  // Who is for doers only. A config that does not read closes no other provider: what it says of doers counts all the same, and what the last one that read said
+  // Who is for doers only. Only a config that is there and reads may take a provider off this list: one that is gone, or has a fault, adds what it says and forgets nothing
   let onlyDoers: Record<string, DoerOnly> = {};
   const forDoers = (): Record<string, DoerOnly> => {
-    try { onlyDoers = loadConfig(env).doerOnly ?? {}; return onlyDoers; } catch { /* below */ }
-    try { return { ...onlyDoers, ...doerOnlyOf(JSON.parse(readFileSync(configPath(env), "utf8")).doerOnly).doerOnly }; } catch { return onlyDoers; }
+    try { const raw = readFileSync(configPath(env), "utf8"); onlyDoers = { ...onlyDoers, ...doerOnlyOf(JSON.parse(raw).doerOnly).doerOnly }; onlyDoers = loadConfig(env).doerOnly ?? {}; } catch { /* as it was */ }
+    return onlyDoers;
   };
   forDoers();
 

@@ -160,6 +160,11 @@ test("a config that does not read holds back no other agent; what was for doers 
       expect([bad, await open("claude"), await open("codex", { role: "reviewer" }), await open("pi")]).toEqual([bad, "", "", no]);
       expect(await open("pi", { role: "doer" }, { mission: { runs: "pi" } })).toBe("");
     }
+    // the file is gone, such as while it is written anew: that is no word, now or later
+    rmSync(w.file);
+    expect([await open("pi"), await open("claude")]).toEqual([no, ""]);
+    writeFileSync(w.file, "{");
+    expect(await open("pi")).toBe(no);
     // taken out of a config that reads, it is a provider like any other
     writeFileSync(w.file, JSON.stringify({ projects: {} }));
     expect(await open("pi")).toBe("");
@@ -167,6 +172,10 @@ test("a config that does not read holds back no other agent; what was for doers 
     // started on a config that does not read: its word for doers is read all the same
     writeFileSync(w.file, both); stop = plugin();
     expect([await open("claude"), await open("pi")]).toEqual(["", no]);
+    // and is kept when the next read has not even that
+    for (const next of ["{", ""]) { writeFileSync(w.file, next); expect(await open("pi")).toBe(no); }
+    rmSync(w.file);
+    expect(await open("pi")).toBe(no);
   } finally { await stop(); }
 });
 
