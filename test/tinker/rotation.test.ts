@@ -1147,6 +1147,33 @@ test("a late probe raises a kept window in its place, so the one that came after
   } finally { rmSync(dir, { recursive: true }); }
 });
 
+test("a late probe that shows a kept window full with its own reset time ends its doubt; a clock set back before that probe does not hold up a new reading", () => {
+  const dir = mkdtempSync(join(tmpdir(), "late-doubt-")), path = join(dir, "memory.json"), MIN = 60_000, first = NOW + 82 * 3_600_000;
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path)), held = (m: ReturnType<typeof open>) => m.full("home", null, 95).map((l) => [l.until, l.why?.split(" %")[0]]);
+  try {
+    let m = open();
+    m.full("home", [week("claude", 97, 82)], 95);
+    clock = NOW + MIN;
+    m.full("home", [week("claude", 5, 160)], 95);
+    m = open();
+    clock = NOW + 8 * MIN;
+    m.full("home", [{ ...week("claude", 99, 82, "7d"), at: clock }], 95);
+    clock = NOW + 51 * MIN;
+    m.full("home", [week("claude", 10, 160)], 95);
+    expect(held(m)).toEqual([[first, "weekly was at 99"]]);
+    rmSync(path);
+    clock = NOW;
+    open().full("home", [week("claude", 97, 82)], 95);
+    m = open();
+    clock = NOW + 8 * MIN;
+    m.full("home", [{ ...week("claude", 98, 82, "7d"), at: clock }], 95);
+    clock = NOW + 3 * MIN;
+    m.full("home", [week("claude", 10, 82)], 95);
+    expect(held(m)).toEqual([]);
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
 test("the last reading has its time also when it showed room: an older one that comes after it puts nothing out; a clock set back does not hold up a new one", () => {
   const dir = mkdtempSync(join(tmpdir(), "room-reading-")), path = join(dir, "memory.json"), MIN = 60_000;
   let clock = NOW;

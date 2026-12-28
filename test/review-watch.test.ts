@@ -21,16 +21,17 @@ function world(old: (w: { lead: Edit; doer: Edit }) => void = () => {}) {
   const box = { now: Date.parse("2026-12-28T04:00:00Z") }, iso = () => new Date(box.now).toISOString().slice(0, 19) + "Z";
   const agent = (id: string, role: string): PortAgent => ({ id, status: "idle", title: "", cwd: "/", createdAt: "", updatedAt: iso(), background: false, workspaceId: "w",
     labels: { role, project: "p", mission: "s" }, metadata: { mission: { role, key: "p/s" } } });
-  const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), sent: string[] = [], asked: string[] = [], chat = new Set<string>(), said: string[] = [];
-  const f = { rows: [lead, doer], send: "ok" as "ok" | "lost" | "late", reads: 0, chat: true };
-  const port = { agents: async () => { f.reads++; return structuredClone(f.rows); },
+  const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), sent: string[] = [], asked: string[] = [], chat = new Set<string>(), said: string[] = [], from = new Set<string>();
+  const f = { rows: [lead, doer], send: "ok" as "ok" | "lost" | "late", reads: 0, chat: true, fault: 0 };
+  const port = { agents: async () => { f.reads++; if (f.fault > 0) { f.fault--; throw new Error("the daemon does not answer"); } return structuredClone(f.rows); },
     messageSeen: async (_: string, id: string) => { asked.push(id); if (!f.chat) throw new Error("Failed to look for the message"); return chat.has(id); },
-    send: async (id: string, text: string, how: { messageId: string }) => {
+    send: async (id: string, text: string, how: { messageId: string; from: string }) => {
+      from.add(how.from);
       if (f.send !== "lost") { chat.add(how.messageId); sent.push(id === LEAD ? "lead" : "doer"); }
       if (f.send !== "ok") throw new Error("Failed to send message: the daemon does not answer");
       return {};
     } } as unknown as PaseoPort;
-  const open = () => keepMail({ cfg: () => ({ mediator: "on" }), ledgerDir: dir, everyMs: 0, now: () => box.now, say: (l) => said.push(l),
+  const open = () => keepMail({ cfg: () => ({ mediator: "on" }), ledgerDir: dir, everyMs: 0, now: () => box.now, say: (l) => { said.push(l); },
     port: async () => ({ port, owner: () => "home", at: () => port, tokened: () => false, close: async () => {} }) });
   let k: ReturnType<typeof open> | undefined;
   /** a line as the commands write it, by the lead or the doer */
@@ -41,7 +42,7 @@ function world(old: (w: { lead: Edit; doer: Edit }) => void = () => {}) {
   };
   const edits = { lead: put(ME, "lead"), doer: put(HIS, "doer") };
   old(edits);
-  return { dir, file, box, sent, asked, chat, said, f, ...edits, stop: () => { k = undefined; },
+  return { dir, file, box, from, sent, asked, chat, said, f, ...edits, stop: () => { k = undefined; },
     look: async (min = 2) => { box.now += min * MIN; k ??= open(); await k.look(); },
     /** the doer took a turn that ends now */
     works: () => { doer.updatedAt = doer.lastUserMessageAt = new Date(box.now).toISOString(); }, changed: () => { doer.updatedAt = new Date(box.now).toISOString(); } };
@@ -100,6 +101,27 @@ test("a leg that waits, written by the lead, wakes it when another one ends what
   expect(w.sent).toEqual(["lead"]);
 });
 
+test("what another one wrote on a leg that is waited on is news when it came after the lead's own line, each time", async () => {
+  const w = world();
+  await w.look();
+  // done by the human before the lead wrote b: the lead knew
+  w.lead(leg("a", "next")); w.lead(leg("a", "done"), "human"); w.lead(leg("b", "next", "b", { waits: "a" }));
+  await w.look(); await w.look();
+  expect(w.sent).toEqual([]);
+  // opened again by the lead, and done by the human again
+  for (const n of [1, 2]) {
+    w.lead(leg("a", "next", "again " + n));
+    await w.look();
+    expect(w.sent).toHaveLength(n - 1);
+    w.lead(leg("a", "done"), "human");
+    await w.look(); await w.look();
+    expect(w.sent).toHaveLength(n);
+  }
+  w.lead(leg("a", "next", "a last time")); await w.look(); w.lead(leg("a", "done"));
+  await w.look(); await w.look();
+  expect(w.sent).toHaveLength(2);
+});
+
 test("a cut leg tells its doer to stop, whoever cut it, once", async () => {
   const w = world();
   await w.look();
@@ -109,6 +131,10 @@ test("a cut leg tells its doer to stop, whoever cut it, once", async () => {
   w.lead(leg("a", "cut"));
   await w.look(); await w.look();
   expect(w.sent).toEqual(["doer"]);
+  // both words are the controller's, not the human's
+  w.lead(leg("b", "next"), "human");
+  await w.look();
+  expect([w.sent, [...w.from]]).toEqual([["doer", "lead"], ["mission"]]);
 });
 
 test("the lead wrote on its doer's leg last: a doer that then works and rests, or goes, wakes it; one that was at rest or gone already, or that it stopped itself, does not", async () => {
@@ -121,7 +147,9 @@ test("the lead wrote on its doer's leg last: a doer that then works and rests, o
     ["worked after it, and is closed", (w) => { w.box.now += MIN; w.works(); w.f.rows[1]!.status = "closed"; }, 1],
     ["gone after it", async (w) => { await w.look(); w.f.rows.pop(); }, 1],
     ["gone after it, over a restart", async (w) => { await w.look(); w.stop(); w.f.rows.pop(); }, 1],
-    ["gone before it", (w) => { w.f.rows.pop(); }, 0],
+    ["gone before it: the watch cannot know when it went", (w) => { w.f.rows.pop(); }, 1],
+    ["not listed in one look, then there, at rest", async (w) => { const [doer] = w.f.rows.splice(1); await w.look(); w.f.rows.push(doer!); }, 0],
+    ["not listed in one look, then it worked and rests", async (w) => { const [doer] = w.f.rows.splice(1); await w.look(); w.f.rows.push(doer!); w.works(); }, 1],
     ["stopped by the lead", async (w) => { await w.look(); w.lead({ kind: "step", stream: "-", text: "decided: doer " + DOER + " stop: done here" }); w.f.rows.pop(); }, 0],
     ["returned its work, and was stopped by the lead then", async (w) => { w.doer(leg("a", "now", "ready for check deadbeef")); w.lead({ kind: "step", stream: "-", text: "decided: doer " + DOER + " stop: done here" }); w.f.rows.pop(); }, 1],
     ["stopped by the human", async (w) => { await w.look(); w.lead({ kind: "step", stream: "-", text: "decided: doer " + DOER + " stop: done here" }, "human"); w.f.rows.pop(); }, 1]];
@@ -135,7 +163,8 @@ test("the lead wrote on its doer's leg last: a doer that then works and rests, o
     w.box.now += MIN;
     w.lead(leg("a", "now", "half of it is good"));
     await then(w);
-    for (const _ of Array(8)) await w.look();
+    // twice ten minutes, and the looks between
+    for (const _ of Array(14)) await w.look();
     expect([what, w.sent.length]).toEqual([what, n]);
   }
 });
@@ -228,6 +257,67 @@ test("the first start of this version wakes nobody for a line from before it; wh
     await w.look(); await w.look();
     expect(w.sent).toEqual(["lead", "lead"]);
   }
+});
+
+test("a late word that a send arrived says nothing of a line that came after it", async () => {
+  const w = world();
+  await w.look();
+  w.lead(leg("a", "next", "one"), "human");
+  w.f.send = "late"; w.f.chat = false;
+  await w.look();
+  w.f.send = "ok";
+  w.lead(leg("a", "next", "two"), "human");
+  await w.look();
+  expect(w.sent).toEqual(["lead", "lead"]);
+  w.f.chat = true;
+  for (const _ of Array(10)) await w.look();
+  expect(w.sent).toEqual(["lead", "lead"]);
+});
+
+test("a damaged entry in the file of the watch is dropped, and the rest holds", async () => {
+  const w = world(), kept = join(w.dir, ".review-wakes.json"), out = { id: "x", key: "p/s", agent: LEAD, at: 1, cut: false, legs: [] };
+  await w.look();
+  w.lead(leg("a", "next"), "human");
+  await w.look();
+  const bad = [{ out: [null, 5, { key: "p/s" }, { ...out, at: "now" }, { ...out, at: 9e99 }, { ...out, legs: [null] }] }, { legs: { "p/s/x": null, "p/s/c": { told: 5 } } }];
+  for (const [i, more] of bad.entries()) {
+    w.stop();
+    const good = JSON.parse(readFileSync(kept, "utf8"));
+    writeFileSync(kept, JSON.stringify({ ...good, ...more, legs: { ...good.legs, ...more.legs } }));
+    await w.look(); await w.look();
+    expect(w.sent).toHaveLength(1 + i);
+    w.lead(leg("bc"[i]!, "next"), "human");
+    await w.look();
+    expect(w.sent).toHaveLength(2 + i);
+  }
+});
+
+test("a fault in the watch of one mission does not end the look for the next", async () => {
+  const w = world(), push = w.said.push.bind(w.said);
+  await w.look();
+  w.lead(leg("a", "next"), "human");
+  writeFileSync(join(w.dir, "p", "a.jsonl"), readFileSync(w.file));
+  w.f.fault = 1;
+  w.said.push = (l) => { if (l.startsWith("review watch for p/a")) throw new Error("no room for a line"); return push(l); };
+  await w.look();
+  expect([w.f.fault, w.sent]).toEqual([0, ["lead"]]);
+  expect(w.said).toEqual(["review watch: p/a: no room for a line; the other missions go on"]);
+});
+
+test("what a look saw and could not keep is written at the next look, also when nothing changed since", async () => {
+  const w = world(({ lead }) => lead(leg("z", "next"))), kept = join(w.dir, ".review-wakes.json"), tmp = kept + "." + process.pid + ".tmp";
+  await w.look();
+  w.lead(leg("a", "next")); w.doer(leg("a", "now", "build")); w.lead(leg("a", "now", "half of it is good"));
+  w.f.rows[1]!.status = "running";
+  mkdirSync(tmp);
+  await w.look();
+  expect(readFileSync(kept, "utf8")).not.toContain("ran");
+  rmSync(tmp, { recursive: true });
+  await w.look();
+  expect(readFileSync(kept, "utf8")).toContain("ran");
+  w.stop(); w.f.rows[1]!.status = "idle";
+  for (const _ of Array(6)) await w.look();
+  expect(w.sent).toEqual(["lead"]);
 });
 
 test("nothing is sent when it cannot be kept, and it goes when that is over", async () => {

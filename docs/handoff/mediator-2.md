@@ -564,15 +564,30 @@ A rotation of Claude accounts with no strategy never starts a Codex project chat
 
 Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three times in 8 minutes with nothing to recover: for its own leg line, again as the send got no answer though it had arrived, and once more after a restart of the controller.
 
+- The rule of the watch: in doubt one wake too many, never none.
 - A line that the lead of the mission wrote itself wakes it no more, nor does the end of a leg by it that another one waited for, a doer it stopped, or a correction of the human that it wrote down. Known by the writer in the ledger ("by").
-- On a leg whose last line is the lead's: its doer that works on after that line and then rests, or goes, wakes the lead once. A doer at rest there is looked at every 10 minutes. That it worked is seen at a look, or by the time of the last message to it; its
+- A wake on a leg is about its line and the lines of what it waits on. What another one wrote on a leg that is waited on is news when it came after the lead's own line, each time it does; from before that line the lead knew it.
+- On a leg whose last line is the lead's: its doer that works on after that line and then rests, or goes, wakes the lead once. A doer that one look does not list is looked for again 10 minutes later: missing then too, it is gone, and the lead hears it once. A doer at rest there is looked at every 10 minutes. That it worked is seen at a look, or by the time of the last message to it; its
   last change alone does not say so (a new title or a human who opens its chat makes one too).
 - All else is as it was: returned work ("ready for check"), a doer that rests or goes on its own line, a line of the human, a cut leg (its doer hears it).
 - A send with no answer: the chat (and the queue) is asked for its message id. There: sent. Not there: again after 30 minutes, under a new id; the word to a doer to stop, after 5. An error of the send counts as no answer, whatever it says.
-- What was sent is in `.review-wakes.json` beside the ledgers: for each leg a mark of its line, no words. It is written before the send. A controller that finds none (the first start of this version, a damaged file) takes each line from before its start as told; the
+- What was sent is in `.review-wakes.json` beside the ledgers: for each leg a mark of its line, no words. It is written before the send; a write that fails is tried again at the next look. A damaged entry in it is dropped and the rest holds. A controller that finds none (the first start of this version, a damaged file) takes each line from before its start as told; the
   doer of such a leg that works on and rests, or goes, still wakes the lead. An older controller does not read the file and wakes as it did.
 - Why the same message id did not stop the second one: the id was made of all legs of that wake, so one more leg made another id. That is the likely cause, read in the code; the log does not show the ids.
 - The first new line of a lead that takes over a parked mission: the lines of the lead before it count as another writer's.
+- Both words of the watch, the recovery and the one to stop, name "mission" as their sender (they named none, so they looked like the human's). A send through `server/many-port.ts` to an agent on another daemon names the sender's own daemon too.
+- Open, from Astra's review of 60ca48a6 (12-28):
+  - two ids of one mission with the same first 7 signs: the doer's line counts as the lead's;
+  - the clock set back by more than the time since the controller's start: a line written then counts as one from before it. A line in the second of the first start counts as after it;
+  - a ledger written again by hand in place, not shorter: the watch goes on with what it read before;
+  - two controllers at once on one folder each send (an install stops the old one first);
+  - two corrections of the human on one leg within one second are one line for it;
+  - a doer's `updatedAt` changes for a new title too, and at the first look after the lead's line that counts as work: one wake too many;
+  - an agent that kept its id and was given to another mission still counts as this one's doer;
+  - a project chat that is started in its project's folder gets the rules in its first message and as system text; so may a lead there and one that falls back on a host. By the code cea3e7ba does the same; not tried;
+  - a send that is asked for again goes up to 5 minutes after its 5 or 30 minutes;
+  - legs of a ledger that is gone stay in the file.
+- Open, for the step with the record of decisions: Mission's other own texts that name no sender: `crew-see.ts`, `doer-heal.ts`, `first-doer.ts`, `interrupt.ts`, `rotation.ts` and `mediator.ts`, all in `server/`. `/compact` and the heartbeat stay as they are.
 
 ## The default model is Opus 5.6 (12-28; the human's word of 12-24: all on Opus 5.5 to Opus 5.6)
 
@@ -617,7 +632,7 @@ Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no read
 - The time of the last reading goes on in memory at each look, also when it showed room, so a late older reading neither frees an account nor puts it out. The file has it up to 10 minutes older while nothing else changes, so who reads the
   file (a command, a controller that starts) takes a reading of the app as newer only when it is more than 10 minutes later. Until then it ends nothing, and what it shows full is kept beside the rest. What a look reads itself is always newer. Its time is when
   it was asked for, not when the look comes to it (a doer's second reading and the first doer's too): of two keepers that read seconds apart the later reading stands, whichever writes last.
-- A window that is listed with no percent but with its own old reset time is in doubt no more, also when the reading gives no other window; its percent stays.
+- A window that is listed with no percent but with its own old reset time is in doubt no more, also when the reading gives no other window; its percent stays. So is one that the app's probe shows full with its own reset time.
 - Open there: two changes of account within 50 minutes, with not one right reading between them, free the account 50 minutes after the first. Paseo reads Claude anew each 15 minutes, so that needs its usage page to refuse
   all that time, or no agent on the account to read it by. Left as it is for that reason.
 - Open there: an account with no kept full window (never read full, or by an older controller) is not guarded. An event that names no reset time would give the wrong use with the right time. The other way round, an account with room that

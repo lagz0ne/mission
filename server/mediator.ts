@@ -348,7 +348,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       for (const {key, file} of files) {
         const r = read.get(file);
         if (r) changes.set(key, r.changes);
-        if (mode === "on" && r && !r.rest) sent += await watch(key, file, r.off, r.ino, r.road, open);
+        // one mission's fault is not the next one's
+        if (mode === "on" && r && !r.rest) try { sent += await watch(key, file, r.off, r.ino, r.road, open); } catch (e) { o.say?.(`review watch: ${key}: ${why(e)}; the other missions go on`); }
       }
       sent += await updates(mode === "on", changes, open);
     } finally {
