@@ -176,3 +176,19 @@ test("a saved move of another chat that does not read: this one waits, and goes 
   writeFileSync(other, "{"); expect(await look()).toBe("pending host"); expect(w.switched).toEqual([]);
   rmSync(other); expect(await look()).toBe("moving switch"); expect(w.switched.length).toBe(1);
 });
+
+test("the final gate waits on changed profiles, birth roles, unreadable moves and expired readings", async () => {
+  for (const change of ["profile", "birth", "file", "age"]) {
+    const w = world(), s = await saved(w), modes = w.port.providerModes!;
+    w.usage.fetchedAt = new Date(now - 599_000).toISOString();
+    w.port.providerModes = async (...args) => {
+      if (change === "profile") w.f.config.sky.env.CLAUDE_CONFIG_DIR = "ink";
+      if (change === "birth") Object.assign(w.f.agent, { metadata: { mission: { role: "doer", key: "journal/index", workspace: "work" } } });
+      if (change === "file") writeFileSync(join(w.led, requestFile("move-1111111111111111")), "{");
+      if (change === "age") w.day.now += 2000;
+      return modes(...args);
+    };
+    expect([change, await keeper(w, s)()]).toEqual([change, "pending host"]);
+    expect(w.switched).toEqual([]);
+  }
+});

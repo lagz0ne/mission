@@ -9,6 +9,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { MoveRead, Review } from "mission-core/move-check.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem } from "mission-core/types.ts";
 import { age, hasWords, holds, isFollowed, isOpen, isSpent, readRequest, REQUEST_FILE, requestFile, requestText, type Saved, type State } from "../shared/move-request.ts";
+import { bornHand, doerSince, ordered } from "../shared/doer-slots.ts";
 import { tryFlock } from "./core/lock.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 
@@ -20,7 +21,7 @@ export const WAIT_MS = 60 * MIN, PROOF_MS = 10 * MIN;
 const KEEP_MS = 30 * 24 * 60 * MIN, LOOKED_MS = MIN, CALL_MS = MIN, TAIL = 200;
 export const GATE_MS = 4_000;
 
-export type MovePort = Pick<PaseoPort, "agents" | "switchProvider" | "switching" | "failedSwitch" | "withdrawQueued" | "letGo" | "messageStands" | "timeline" | "moveModels" | "providerModes" | "serverId"> & Pick<MoveRead, "moveAgents" | "moveQueueClear">;
+export type MovePort = Pick<PaseoPort, "agents" | "switchProvider" | "switching" | "failedSwitch" | "withdrawQueued" | "letGo" | "messageStands" | "timeline" | "moveModels" | "providerModes" | "serverId"> & Pick<MoveRead, "moveAgents" | "moveQueueClear" | "moveProfiles">;
 export interface KeepMoves {
   ledgerDir: string;
   /** the ports for one look, as the other keepers have them; asked for only while a request is open */
@@ -116,11 +117,31 @@ async function misfit(at: Agreement, port: MovePort): Promise<string> {
 }
 /** Reads the one last time what can change after the look: it is this machine, the agent stands as agreed and rests, nothing waits in its
  *  queue. Fails when one of these is not so, or does not read. Gives when the agent changed last, and whether another move is under way. */
-async function gate(at: Agreement, port: MovePort, other: KeepMoves["other"]): Promise<{ seen: string; others: () => boolean }> {
+async function gate(at: Agreement, port: MovePort, other: KeepMoves["other"], proof: NonNullable<Review["proof"]>, ports: Map<string, MovePort>): Promise<{ seen: string; others: () => boolean }> {
   if (!port.serverId || !port.moveAgents || !port.moveQueueClear || !port.switchProvider) throw new Error("this daemon cannot say it");
-  const [server, rows, clear, others] = await Promise.all([port.serverId(), port.moveAgents(), port.moveQueueClear(at.agentId), other?.(at.place, port) ?? (() => false)]);
+  const others = await other?.(at.place, port) ?? (() => false);
+  const team: PortAgent[] = [];
+  const add = (place: string, rows: PortAgent[]) => {
+    for (const a of rows) if (a.labels.project + "/" + a.labels.mission === at.mission &&
+      (a.status !== "closed" || (place === "home" && a.labels.role === "doer"))) team.push(a);
+  };
+  const target = await port.moveProfiles?.(at.from, at.to);
+  if (!target?.enabled || !target.separate || target.family !== proof.family) throw new Error("profile changed");
+  for (const place of proof.places) if (place !== at.place) {
+    const peer = ports.get(place);
+    if (!peer?.moveAgents || await peer.serverId?.() !== (place === "home" ? proof.home : place)) throw new Error("missing peer");
+    add(place, await peer.moveAgents());
+  }
+  const [server, rows, clear] = await Promise.all([port.serverId(), port.moveAgents(), port.moveQueueClear(at.agentId)]);
+  add(at.place, rows);
+  const leads = team.filter(x => x.labels.role === "lead" && !bornHand(x.metadata?.mission));
+  const hands = team.filter(x => x.labels.role === "doer");
+  const slot = at.part === "doer" ? 0 : Number(at.part.slice(5)) - 1;
+  if (at.part === "lead" ? leads.length !== 1 || leads[0]?.id !== at.agentId :
+    ordered(hands.map(x => ({ id: x.id, created: doerSince(x) })))[slot]?.id !== at.agentId)
+    throw new Error("assignment changed");
   const a = rows.find((x) => x.id === at.agentId), is = a && [a.labels.project + "/" + a.labels.mission, a.labels.role, a.labels.gen ?? "", a.createdAt, a.workspaceId, a.provider, a.model ?? null, a.mode ?? null, a.thinking ?? null];
-  if (server !== at.server || !clear || a?.status !== "idle" || a.busy !== false || a.asks?.length
+  if (!isDeepStrictEqual(proof.birth, a?.metadata?.mission) || server !== at.server || !clear || a?.status !== "idle" || a.busy !== false || a.asks?.length
     || !isDeepStrictEqual(is, [at.mission, at.part === "lead" ? "lead" : "doer", at.gen, at.born, at.workspace, at.from, at.model, at.mode, at.thinking])) throw new Error("it is not as it was looked at");
   return { seen: new Date(a.updatedAt ?? "").toISOString(), others };
 }
@@ -178,29 +199,36 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
       return stands === "seen" ? s : settle(s, stands === "none" ? { state: "refused", code: "declined", queued: false } : { state: "unknown", code: "reply_lost" }, port);
     }
   };
-  const start = async (s: Saved, port: MovePort | null, before: boolean): Promise<Saved> => {
+  const start = async (s: Saved, port: MovePort | null, before: boolean, ports: Map<string, MovePort>): Promise<Saved> => {
     const over = (): boolean => age(s.at, now()) >= WAIT_MS, says = (x: Step): Promise<Saved> => locked(s, () => save(s, x));
     if (over()) return says({ state: "refused", code: "waited" });
     if (before) return says({ state: "pending", code: "other_move" });
     if (!port) return says(AWAY);
-    let at: Review["at"];
+    let at: Review["at"], proof: Review["proof"];
     try {
       const r = await within(o.review(s));
       if (!r.canMove && !r.canWait) return await says(await waitsFor(s, r, port));
-      at = r.at;
+      at = r.at; proof = r.proof;
       // the request itself, each field of it, is what the person agreed to
       if (!at || r.checkId !== s.checkId || !isDeepStrictEqual({ ...s, ...at }, s)) return await says({ state: "refused", code: "check" });
       if (!r.canMove) return await says(await waitsFor(s, r, port));
       const no = await misfit(at, port);
       if (no !== "") return await says({ state: "refused", code: no });
     } catch { return says(AWAY); }
+    if (!proof) return says(AWAY);
     const agreed = at;
     let mine = false;
     const went = await locked(s, async () => {
-      const last = await within(gate(agreed, port, o.other), GATE_MS).catch(() => null);
+      const last = await within(gate(agreed, port, o.other, proof, ports), GATE_MS).catch(() => null);
       // from here to the file no wait: what a keeper starts in this program is before it, or sees it
       if (over()) return save(s, { state: "refused", code: "waited" });
-      if (!last) return save(s, AWAY);
+      if (!last || !(now() >= proof.since && now() < proof.until)) return save(s, AWAY);
+      try {
+        for (const name of readdirSync(o.ledgerDir)) {
+          const id = REQUEST_FILE.exec(name)?.[1];
+          if (id && !read(id)) return save(s, AWAY);
+        }
+      } catch { return save(s, AWAY); }
       if (last.others()) return save(s, { state: "pending", code: "other_move" });
       const next = save(s, { state: "moving", code: "switch", queued: true }, { sent: iso(), seen: last.seen });
       mine = true;
@@ -221,6 +249,8 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     if (!mine.length || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
     try {
+      const ports = new Map<string, MovePort>();
+      for (const x of got.ports) if ("port" in x) ports.set(x.id ?? x.name, x.port);
       // each Paseo on its own; on one of them one at a time
       await Promise.all([...new Set(mine.map((s) => s.place))].map(async (place) => {
         const one = got.ports.find((x) => "port" in x && (x.id ?? x.name) === place), port = one && "port" in one ? one.port : null;
@@ -230,7 +260,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
           try {
             const s = read(x.requestId);
             if (!s || !isOpen(s)) continue;
-            if (s.state === "pending") { before = holds(await start(s, port, before), now()) || before; continue; }
+            if (s.state === "pending") { before = holds(await start(s, port, before, ports), now()) || before; continue; }
             let step = await follow(s, port, now(), o.called?.(place, s.agentId) ?? 0, witnessed);
             if (step === "failed") {
               // left in the queue, the next message would try it again first, however old it is

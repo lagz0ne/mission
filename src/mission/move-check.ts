@@ -97,6 +97,8 @@ export const endOpenMoves = operation({
 
 /** What the review found. at: what the person agrees to, when it may go: now, or after this turn (canWait). */
 export interface Review {
+  /** Controller only. Which rosters to confirm again, and the lifetime of the readings. */
+  proof?: { places: string[]; home: string; family: string; since: number; until: number; birth: unknown };
   /** the agent that was looked at; null until it is confirmed that it is the one */
   agentId: string | null;
   from: string; to: string; checks: Check[]; stays: { kind: "workspace"; name: string; why: string }[]; canMove: boolean; canWait: boolean;
@@ -118,6 +120,8 @@ export const moveReview = operation({
     const h = d.host.get(), c = d.cfg, dir = c.ledgerDir, [project = "", slug = ""] = mission.split("/");
     const role = part === "lead" ? "lead" : "doer", the = "The " + role;
     const checks: Check[] = [];
+    const places = ["home"];
+    let proof: Review["proof"];
     let from = "", to = "", machine = "This machine", turn = false, agentId: Review["agentId"] = null, at: Review["at"];
     // with no words of its own it has those of a saved refusal (shared/move-request.ts)
     const finish = (code: string, message = sayOf("refused", code, from, requested, part), more: { open?: string; until?: string; ok?: true } = {}): Review => {
@@ -129,7 +133,7 @@ export const moveReview = operation({
       if (turn && !ok) from = to = "";
       const canMove = !turn && ok;
       const checkId = createHash("sha256").update(ok && at ? agreedText(at) : JSON.stringify([1, mission, part, from, to, rows])).digest("hex");
-      return { agentId, from, to, checks: rows, stays: [{ kind: "workspace", name: machine, why: WHY }], canMove, canWait, requestId: more.open ?? null, until: more.until ?? null, checkId, ...(ok && at ? { at } : {}) };
+      return { agentId, from, to, checks: rows, stays: [{ kind: "workspace", name: machine, why: WHY }], canMove, canWait, requestId: more.open ?? null, until: more.until ?? null, checkId, ...(ok && at ? { at } : {}), ...(proof ? { proof } : {}) };
     };
     const read = (file: string): unknown => JSON.parse(h.read(file, true) ?? "null");
     try {
@@ -157,7 +161,7 @@ export const moveReview = operation({
       const matchesDoer = (a: PortAgent) => a.labels.project === project && a.labels.mission === slug && a.labels.role === "doer";
       let p: PaseoPort & MoveRead = home, place = "home", agent: PortAgent | undefined, first: PortAgent | undefined;
       if (role === "lead") {
-        if (far) machine = "Linked machine";
+        if (far) { machine = "Linked machine"; places.push(far.serverId); }
         const owner = far ? await d.leadOnHost.run({ input: { port: { ...home, host: guarded }, far } }) : null;
         if (far && (!owner?.agent || await owner.port.serverId?.() !== far.serverId))
           return finish("host", "The linked machine did not confirm this lead.");
@@ -177,6 +181,7 @@ export const moveReview = operation({
         if (!h.doerHosts || !h.doerStands) return finish("doer", "This command cannot confirm a doer.");
         const ports: { id: string; port: PaseoPort & MoveRead }[] = [{ id: "home", port: { ...home, agents: home.moveAgents } }];
         for (const id of new Set([...(far ? [far.serverId] : []), ...h.doerHosts(mission)])) ports.push({ id, port: await guarded(id) });
+        places.push(...ports.slice(1).map(x => x.id));
         const team: (PortAgent & { at: string })[] = [];
         for (const x of ports) for (const a of (await x.port.moveAgents?.()) ?? []) if (matchesDoer(a) && (x.id === "home" || a.status !== "closed")) team.push({ ...a, at: x.id });
         const n = part === "doer" ? 0 : Number(part.slice(5)) - 1, id = ordered(team.map(a => ({ id: a.id, created: doerSince(a) })))[n]?.id;
@@ -262,8 +267,8 @@ export const moveReview = operation({
       const last = probes.safeParse(read(dir + "/" + PROBE_FILE)).data;
       // Rotation keys the book by server ID. The host on a probe is a display name.
       const proofs = last?.[place]?.shown.filter(x => x.id === to);
-      const proof = proofs?.length === 1 ? proofs[0] : undefined;
-      if (!proof?.ok || !fresh(proof.at)) return finish("probe");
+      const probe = proofs?.length === 1 ? proofs[0] : undefined;
+      if (!probe?.ok || !fresh(probe.at)) return finish("probe");
       const kept = memory.safeParse(read(dir + "/" + MEMORY_FILE)).data;
       if (!kept) return finish("controller");
       // The 6 hours of the keepers are not for a person. A switch that a keeper asked for a moment ago may not be in the queue yet.
@@ -273,7 +278,7 @@ export const moveReview = operation({
         return finish("pending", "Mission asked to move this " + role + " a moment ago. Check again at " + until.slice(11, 16) + " UTC.", { until });
       }
       if (kept.refused?.some(([id]) => id === place + "\n" + to) ||
-          agents.some(a => a.provider === to && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") > proof.at))
+          agents.some(a => a.provider === to && REFUSED.test(a.lastError ?? "") && Date.parse(a.updatedAt ?? "") > probe.at))
         return finish("refused");
       const limits = d.turnLimits.run({ input: { agents, now } });
       for (const [host, list] of kept.outs) if (host === place) for (const [id, x] of list) limits.push({ id, until: x.until });
@@ -289,6 +294,11 @@ export const moveReview = operation({
         // No answer about the room is no refusal of the account: the controller looks again. One window without a number counts as none
         // (seen live: the five hours read and the week did not, at 98 %).
         if (!shown.length || shown.some(w => w.usedPct === null) || !(age >= 0 && age < PROBE_OUT_MS) || windows.some(w => w.resetsAt && !(Date.parse(w.resetsAt) > when))) return finish("read", NO_ANSWER);
+        const stamp = when - age;
+        proof = { places, home: here, family: target.family, birth: lead.metadata?.mission,
+          since: Math.max(stamp, probe.at, Date.parse(local.at)),
+          until: Math.min(stamp + PROBE_OUT_MS, probe.at + PROBE_OUT_MS, Date.parse(local.at) + LIST_MS,
+            ...windows.filter(w => w.resetsAt).map(w => Date.parse(w.resetsAt))) };
         reading = [{ id: to, status: "available", error: "", at: when - age, windows: shown }];
       }
       // a window that the controller read full holds until its reset, when this reading says nothing newer of it

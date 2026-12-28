@@ -23,11 +23,11 @@ function world() {
     // what the one switch does: it goes, it is refused, its answer is lost
     does: "goes" as "goes" | "lost" | "refused" | "nothing", up: true, withdraws: true, clear: true, other: false, called: 0, said: [] as string[], sent: [] as string[],
     agreed: {} as Partial<Saved>, models: [{ id: "sonnet", names: [] as string[], efforts: ["high"] }] as { id: string; names: string[]; efforts: string[] }[] | null, modes: ["auto"],
-    look: { code: "account", ok: true, message: "ok" }, canMove: true, canWait: false, checkId: "", reviewed: 0, during: () => {}, server: "local", slow: async () => {}, gate: async () => {},
+    look: { code: "account", ok: true, message: "ok" }, canMove: true, canWait: false, checkId: "", reviewed: 0, during: () => {}, server: "local", proof: true, slow: async () => {}, gate: async () => {},
     iso: (ms = 0) => new Date(w.now + ms).toISOString(),
   };
   const port = {
-    serverId: async () => w.server, moveAgents: async () => { await w.gate(); return structuredClone(w.agents); }, letGo: async () => { w.calls.push("let go"); return { n: 1, went: true }; },
+    moveProfiles: async () => ({ family: "claude", separate: true, enabled: true }), serverId: async () => w.server, moveAgents: async () => { await w.gate(); return structuredClone(w.agents); }, letGo: async () => { w.calls.push("let go"); return { n: 1, went: true }; },
     agents: async () => structuredClone(w.agents),
     switchProvider: async (id: string, to: { provider: string }, text: string, message: string) => {
       w.calls.push([id, to.provider, message].join(" ")); w.during();
@@ -45,7 +45,7 @@ function world() {
   const keeper = (more: Partial<KeepMoves> = {}) => keepMoves({ ledgerDir: dir, everyMs: 0, now: () => w.now, say: (l) => { w.said.push(l); },
     ports: async () => ({ ports: w.up ? [{ name: "home", id: "home", port }] : [{ name: "home", error: "away" }], close: async () => {} }),
     review: async (s) => { w.reviewed++; await w.slow(); const { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } = { ...s, ...w.agreed };
-      return { agentId, from, to, checks: [w.look], stays: [], canMove: w.canMove, canWait: w.canWait, requestId: null, until: null, checkId: w.checkId || s.checkId, ...(w.canMove || w.canWait ? { at: { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } } : {}) } satisfies Review; },
+      return { ...(w.proof ? { proof: { places: [place], home: server, family: "claude", since: w.now, until: w.now + 10 * MIN, birth: undefined } } : {}), agentId, from, to, checks: [w.look], stays: [], canMove: w.canMove, canWait: w.canWait, requestId: null, until: null, checkId: w.checkId || s.checkId, ...(w.canMove || w.canWait ? { at: { mission, part, from, to, logins, server, place, agentId, born, gen, workspace, model, mode, thinking, last } } : {}) } satisfies Review; },
     other: async () => { const was = w.other; return () => was || w.other; }, sent: (s) => { w.sent.push(s.requestId); }, called: () => w.called, ...more });
   const save = (more: Partial<Saved> = {}, digit = "a"): Saved => {
     const checkId = digit.repeat(64), id = requestIdOf(checkId), at = w.iso();
@@ -65,6 +65,13 @@ function world() {
 }
 
 describe("before the switch", () => {
+  test("canMove without review proof waits for the host", async () => {
+    const w = world(), s = w.save();
+    w.proof = false;
+    await w.keeper().look();
+    expect(w.says(s)).toBe("pending host");
+    expect(w.calls).toEqual([]);
+  });
   test("a request at rest: one switch, on disk before it goes, then moved on all four proofs", async () => {
     const w = world(), s = w.save(), k = w.keeper();
     w.during = () => { expect(w.says(s)).toBe("moving switch"); expect(w.got(s).sent).toBe(w.iso()); expect(w.sent).toEqual([s.requestId]); };
@@ -277,8 +284,23 @@ describe("the files", () => {
     const w = world(), s = w.save(), other = join(w.dir, requestFile(requestIdOf("c".repeat(64)))); renameSync(join(w.dir, requestFile(s.requestId)), other);
     await w.keeper().look(); expect(w.said.some((l) => l.includes("does not read"))).toBe(true); expect(w.calls).toEqual([]); expect(moveHolds(w.dir, () => w.now).agent("home", "one")).toBe(false);
   });
-  test("one that does not read is said once and stays, and the others go on", async () => {
+  test("one that does not read is said once and stays, and the others wait", async () => {
     const w = world(), bad = join(w.dir, ".account-move-" + "c".repeat(16) + ".json"), s = w.save(), k = w.keeper(); writeFileSync(bad, "{"); await k.look(); await k.look();
-    expect(w.said.filter((l) => l.includes("does not read")).length).toBe(1); expect(readFileSync(bad, "utf8")).toBe("{"); expect(w.says(s)).toBe("moving switch");
+    expect(w.said.filter((l) => l.includes("does not read")).length).toBe(1); expect(readFileSync(bad, "utf8")).toBe("{"); expect(w.says(s)).toBe("pending host");
   });
+});
+
+test("the competing search finishes before the final roster and queue", async () => {
+  for (const change of ["mode", "second lead", "queue"]) {
+    const w = world(), s = w.save();
+    await w.keeper({ other: async () => {
+      await Bun.sleep(10);
+      if (change === "mode") w.agents[0]!.mode = "plan";
+      if (change === "second lead") w.agents.push(agent("other"));
+      if (change === "queue") w.clear = false;
+      return () => false;
+    } }).look();
+    expect(w.says(s)).toBe("pending host");
+    expect(w.calls).toEqual([]);
+  }
 });
