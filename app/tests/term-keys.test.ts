@@ -3,6 +3,7 @@ import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
 
 import { encodeKey, heldData, holdTerminal, routeKey, terminalHeld } from "@/paseo/term-keys";
+import { pastedText } from "@/paseo/term-send";
 
 // A terminal's keys, as Paseo's terminal routes them: the bytes a key sends, where a key press goes on a Mac and off
 // one, and Ctrl or Alt held from the phone's key bar for the next key, typed or tapped.
@@ -131,4 +132,12 @@ test("a terminal's key bar holds Ctrl and Alt on its own, again lets go, and let
   expect(await hold("t1", "ctrl")).toEqual({ ctrl: false, alt: true });
   expect(await hold("t1", "clear")).toEqual({ ctrl: false, alt: false });
   expect((await scope.resolve(terminalHeld)).t1).toEqual({ ctrl: false, alt: false });
+});
+
+test("a paste of line ends alone sends nothing to a password prompt, and all of it to a shell that asks for brackets", async () => {
+  const paste = (brackets: boolean) =>
+    scope.run(pastedText, { input: { text: "\r\n\n", brackets } });
+
+  expect(await paste(false)).toEqual({ kind: "none" });
+  expect(await paste(true)).toMatchObject({ kind: "text", data: "\x1b[200~\r\r\x1b[201~" });
 });
