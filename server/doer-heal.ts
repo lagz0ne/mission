@@ -26,6 +26,8 @@ const keyOf = (a: PortAgent) => a.labels.project + "/" + a.labels.mission;
 const tagOf = (a?: PortAgent) => a?.metadata?.mission as Record<string, unknown> | undefined;
 /** Why a doer stays where it is for this look, in words: the keeper says each once (server/rotation.ts). */
 export class Stays extends Error {}
+/** The same, of one whose move is asked for already: it is on its way. */
+export class Asked extends Stays {}
 const blocked = (why: string): never => { throw new Stays(why); };
 const locked = () => blocked("its mission is being changed now");
 const short = (id: string) => id.slice(0, 7);
@@ -267,11 +269,70 @@ export async function observeRecovery(c: Config, host: string, port: PaseoPort, 
   return true;
 }
 
+/** Takes a switch of this keeper that failed inside the daemon out of its queue, and gives the account it was for; "" when none stands there.
+ *  The receipt says that it was sent, and the doer rests on its old account: left there, any later message would try the old
+ *  switch again first, and wait while it fails. Only the very one of the receipt, by its message id. Fails when it stands
+ *  there and does not come out. The receipt says so, and the doer is planned again: failed
+ *  hears it once, before it is taken out, and keeps when (server/account-memory.ts). */
+export async function takeBack(c: Config, host: string, port: PaseoPort, a: PortAgent, now: number, failed: (to: string) => void): Promise<string> {
+  const rests = (x: PortAgent) => x.status !== "running" && x.status !== "initializing";
+  if (!named(a) || !born(a) || !rests(a) || !port.failedSwitch || !port.withdrawQueued) return "";
+  const marker = receiptPath(c, a), text = launchStore.read(marker);
+  if (text === null || !text.startsWith("{")) return "";
+  const receipt = JSON.parse(text), left = (x: PortAgent) => rests(x) && born(x) && binding(x, host) === receipt.binding && x.provider !== receipt.target;
+  const stands = async () => (await port.failedSwitch!(a.id))?.id === receipt.event;
+  if (receipt.version !== 1 || !receipt.target || !receipt.event || !left(a) || !await stands()) return "";
+  const release = await flock(c.ledgerDir + "/" + a.labels.project + "/." + a.labels.mission + ".lock", 0, locked);
+  try {
+    const rows = (await port.agents("all")).filter(r => r.id === a.id);
+    if (launchStore.read(marker) !== text || launchStore.read(marker + ".tmp") !== null || rows.length !== 1 || !left(rows[0]!) || !await stands()) return "";
+    // before the call: a controller that stops between the two finds it in the queue again, and takes it out then
+    if (!receipt.taken) failed(receipt.target);
+    launchStore.replace(marker, JSON.stringify({ ...receipt, taken: new Date(now).toISOString() }));
+    if (!await port.withdrawQueued(a.id, receipt.event)) throw Error("Paseo says that it is not there");
+    return receipt.target;
+  } finally { await release(); }
+}
+
+/** A move that stopped the doer's turn (server/interrupt.ts) failed inside the daemon: its receipt says so, as after takeBack. */
+export function didNotGo(c: Config, host: string, a: PortAgent, x: { event: string; to: string; mode: string | null }, now: number) {
+  const at = new Date(now).toISOString();
+  launchStore.replace(receiptPath(c, a), JSON.stringify({ version: 1, event: x.event, binding: binding(a, host), at, target: x.to, mode: x.mode, taken: at }));
+}
+
+/** Why a doer whose turn this controller stopped may not be moved or told to go on now; "" when it may: its place may have been
+ *  taken from it since (server/interrupt.ts asks at each later look). */
+export async function standing(c: Config, routes: Route[], host: string, id: string): Promise<string> {
+  const { all, a } = await everywhere(routes, host, id);
+  if (!a || !named(a)) return "it is no doer that is listed there";
+  // its turn ran when it was stopped: that was its work, also when no leg names it
+  const me: Seen = { ...a, status: "running" }, proof = assignment(c, me, all.map(r => r === a ? me : r), linesOf(c, a));
+  return "no" in proof ? proof.no : "";
+}
+
 function born(a: PortAgent) {
   const tag = tagOf(a);
   return a.labels.role === "doer" && tag?.role === "doer" && tag.key === keyOf(a) &&
     !!a.workspaceId && tag.workspace === a.workspaceId;
 }
+
+/** Every host must answer: one that does not may have another agent in the doer's place. */
+function allThere(routes: Route[], host: string) {
+  const dead = routes.find(r => !("port" in r));
+  if (dead) return blocked("host " + dead.name + " does not answer, so nobody can say that no other agent has its place");
+  if (!host || !routes.some(r => "port" in r && r.id === "home") || routes.some(r => !("port" in r) || !r.id)
+    || new Set(routes.map(r => "id" in r && r.id)).size !== routes.length) return blocked("the hosts are not all known");
+}
+const rowsOf = async (routes: Route[]): Promise<Seen[]> => (await Promise.all(routes.map(async r => {
+  if (!("port" in r) || !r.id) return blocked("the hosts are not all known");
+  return (await r.port.agents("all")).map(a => ({ ...a, host: r.id! }));
+}))).flat();
+const everywhere = async (routes: Route[], host: string, id: string) => {
+  allThere(routes, host);
+  const all = await rowsOf(routes);
+  return { all, a: all.find(r => r.id === id && r.host === host) };
+};
+const linesOf = (c: Config, a: PortAgent) => readFileSync(c.ledgerDir + "/" + keyOf(a) + ".jsonl", "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l) as Line);
 
 /** Moves the doer, or tells it to go on. It gives the plan that was sent; Stays when nothing was, with the reason.
  *  shares: the one of these that works in its checkout (server/same-tree.ts). */
@@ -279,17 +340,11 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   proposal: Plan, refresh: (rows: Seen[]) => Promise<Plan>, current: () => boolean,
   now: () => number, againMs: number, shares: (a: PortAgent, others: readonly PortAgent[]) => Promise<PortAgent | undefined>, stop?: (a: PortAgent, plan: Move, event: string) => Promise<string>): Promise<Plan> {
   if (!candidate(original)) return blocked(resting(original));
-  const dead = routes.find(r => !("port" in r));
-  if (dead) return blocked("host " + dead.name + " does not answer, so nobody can say that no other agent has its place");
-  if (!host || !routes.some(r => "port" in r && r.id === "home") || routes.some(r => !("port" in r) || !r.id)
-    || new Set(routes.map(r => "id" in r && r.id)).size !== routes.length) return blocked("the hosts are not all known");
+  allThere(routes, host);
   const key = keyOf(original), base = c.ledgerDir + "/" + key, id = original.id;
   const file = base + ".jsonl", marker = receiptPath(c, original);
-  const snapshot = async () => (await Promise.all(routes.map(async r => {
-    if (!("port" in r) || !r.id) return blocked("the hosts are not all known");
-    return (await r.port.agents("all")).map(a => ({ ...a, host: r.id! }));
-  }))).flat();
-  const read = () => readFileSync(file, "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l) as Line);
+  const snapshot = () => rowsOf(routes);
+  const read = () => linesOf(c, original);
   // Token counts and update times can change on every running turn.
   const identity = (r: PortAgent) => hash([r.id, r.createdAt, r.workspaceId, r.cwd, r.status, r.labels, tagOf(r),
     r.provider, r.mode, r.model, r.thinking, turn(r), r.status === "running" ? null : [r.lastError, r.updatedAt]]);
@@ -316,8 +371,10 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     if (/^[0-9a-f]{64}$/.test(receipt)) return receipt === event ? blocked("its move was asked for before, in this same turn") : undefined;
     const prior = JSON.parse(receipt);
     if (prior.version !== 1 || !prior.event) return blocked("the receipt of its last move does not read");
+    // it was taken out of the queue (takeBack), so it was never made: the same turn may ask again. Where it failed is not proposed for a while
+    if (prior.taken) return;
     const at = Date.parse(prior.at), asked = prior.target ? "its move to " + prior.target + " was asked for at " + minute(at) : "it was told to go on at " + minute(at);
-    if (prior.event === event) return blocked(asked + (a.status !== "running" ? ", and no turn of it ran since" : prior.target ? ": it goes when its turn ends" : ", in this same turn"));
+    if (prior.event === event) throw new Asked(asked + (a.status !== "running" ? ", and no turn of it ran since" : prior.target ? ": it goes when its turn ends" : ", in this same turn"));
     // Each resume is itself a message, so a turn that fails at once looks like a new episode. The receipt's time
     // holds the next resume back, over a restart too. A move waits as long after another move: when both accounts fail
     // at once, with no reset time, the doer went to and fro at each look. It does not wait after a resume.

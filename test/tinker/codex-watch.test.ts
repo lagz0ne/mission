@@ -660,7 +660,7 @@ test("a lead that one keeper moved and whose turn then failed there may be moved
 function keptMemory(now: () => number) {
   const file = join(mkdtempSync(join(tmpdir(), "account-memory-")), "memory.json"), open = () => accountMemory(now, memoryFile(file));
   const box = { m: open() };
-  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), models: (...a) => box.m.models(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a) };
+  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), models: (...a) => box.m.models(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a), failed: (...a) => box.m.failed(...a), didNotGo: (...a) => box.m.didNotGo(...a), broke: (...a) => box.m.broke(...a), came: (...a) => box.m.came(...a) };
   return { file, memory, restart: () => { box.m = open(); } };
 }
 
@@ -890,6 +890,22 @@ test("a lead whose limit has reset gets a go-on or a handoff, not both within te
     t.clock.now += 600_000;
     await t.watch();
     expect(t.been.at(-1)).toBe("claude");
+  }
+});
+
+test("a move of the watch has a message id where the daemon takes one: the rotation takes it out when it failed there", async () => {
+  for (const known of [true, false]) {
+    const u = keepers({ lead: { provider: "codex-b" }, to: ["claude"], accounts: ["codex-b", "claude"], rotationAt: 95, usage: [used("claude", 50), used("codex-b", 0)] });
+    const ids: unknown[] = [], out: string[] = [];
+    let stands: { id: string; to: string } | null = null;
+    Object.assign(u.h.port, { movesOnce: async () => known, switchProvider: async (...x: unknown[]) => { ids.push(x[3]); stands = { id: String(x[3] ?? "the daemon's"), to: "claude" }; },
+      switching: async () => stands !== null, failedSwitch: async () => stands, withdrawQueued: async (_: string, id: string) => { out.push(id); stands = null; return true; } });
+    await u.watch();
+    expect(ids).toEqual([known ? expect.any(String) : undefined]);
+    u.clock.now += 120_000;
+    await u.rotation("idle"); await u.rotation("idle");
+    expect(out).toEqual(known ? ids.map(String) : []);
+    expect(u.said.filter((l) => (known ? /still: Paseo could not open it on claude/ : /has no message id that is known here/).test(l))).toHaveLength(1);
   }
 });
 

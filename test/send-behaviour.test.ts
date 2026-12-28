@@ -22,6 +22,7 @@ import type { Config, Host, PaseoPort, PortAgent, PortUsage } from "../src/missi
 type Sent = { id: string; text: string; opts: Record<string, unknown> };
 /** a daemon client that keeps each sendAgentMessage */
 const client = (sent: Sent[], running: (id: string) => boolean = () => true) => ({
+  listAgentQueue: async () => ({ items: [], held: false }),
   sendAgentMessage: async (id: string, text: string, opts: Record<string, unknown> = {}) => {
     sent.push({ id, text, opts });
     if (opts.activeTurnBehavior !== "queue") return {};

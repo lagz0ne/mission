@@ -142,6 +142,13 @@ export interface PaseoPort extends MoveRead {
   queued?(agentId: string): Promise<boolean>;
   /** whether a move to another provider waits in an agent's queue (an item of listAgentQueue with a providerSwitch) */
   switching?(agentId: string): Promise<boolean>;
+  /** the switch that stands first in an agent's held queue, as Paseo leaves one it could not do; null: there is none */
+  failedSwitch?(agentId: string): Promise<{ id: string; to: string } | null>;
+  /** takes one item out of an agent's queue by its message id; false: it is not there, or runs already */
+  withdrawQueued?(agentId: string, messageId: string): Promise<boolean>;
+  /** sets off the messages that are held in an agent's queue, up to the next switch, with no turn cut: how many wait there, and
+   *  whether they went */
+  letGo?(agentId: string): Promise<{ n: number; went: boolean }>;
   /** whether the daemon moves an agent under a message id, so that a call repeated after a lost answer moves it once */
   movesOnce?(): Promise<boolean>;
   /** whether a message with this id is in the agent's queue or the tail of its timeline (a resume's evidence) */

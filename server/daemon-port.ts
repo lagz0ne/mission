@@ -393,6 +393,21 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       const q = await c.listAgentQueue(id);
       return Array.isArray(q.items) && q.items.some((i: any) => i?.providerSwitch != null);
     }),
+    // a switch whose new account opens no session stays first in the queue, held: each next message tries it again, however
+    // old it is, and is not delivered while it fails (seen on 0.22.3). One that waits for a turn's end is not held
+    failedSwitch: (id) => as("Failed to list the agent queue", async () => {
+      const info = c.getLastServerInfoMessage?.();
+      if (info && info.features?.agentMessageQueue !== true) return null;
+      const i: any = (await c.listAgentQueue(id)).items?.[0];
+      return i?.providerSwitch != null && i.held === true && i.state === "queued" ? { id: String(i.id), to: String(i.providerSwitch.provider ?? "") } : null;
+    }),
+    withdrawQueued: (id, item) => as("Failed to take a message out of the queue", async () => (await c.withdrawAgentQueueItem(id, item))?.withdrawn === true),
+    // a promote releases the queue up to its item. "steer" cuts no turn: one that began meanwhile reads them (seen on 0.22.3)
+    letGo: (id) => as("Failed to set off the messages of the queue", async () => {
+      const items: any[] = (await c.listAgentQueue(id)).items ?? [], next = items.findIndex((i) => i?.providerSwitch != null), wait = next < 0 ? items : items.slice(0, next);
+      if (!wait.some((i) => i?.held === true)) return { n: 0, went: false };
+      return { n: wait.length, went: (await c.promoteAgentQueueItem?.(id, String(wait.at(-1).id), "steer"))?.promoted === true };
+    }),
     // a queued item's id is its messageId (withdraw and promote take it); a delivered one is a user_message in the timeline.
     // Not found proves nothing: the caller keeps holding.
     // The queue and the timeline are read independently: either one proves it; a miss in one that read is not proof.
