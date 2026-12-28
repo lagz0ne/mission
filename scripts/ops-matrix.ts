@@ -173,7 +173,8 @@ const gitEnv = { PATH: env.PATH ?? "", HOME: fakeHome, GIT_CONFIG_NOSYSTEM: "1",
 const git = (cwd: string, ...a: string[]) => spawnSync("git", ["-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", ...a], { cwd, encoding: "utf8", env: gitEnv });
 /** the mission command as home runs it: home's config, nothing of this machine. The scratch is the human's own script
  *  (MISSION_HUMAN=1, no agent id: cmds/mission.ts), so it may seed the scratch ledger's road. */
-const missionAt = (...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), encoding: "utf8", timeout: 60_000, env: { PATH: hostPath, HOME: fakeHome, MISSION_CONFIG: cfgOf("home"), MISSION_HUMAN: "1" } });
+const missionWith = (ledgerDir: string, ...a: string[]) => spawnSync(BIN, a, { cwd: wsOf("home"), encoding: "utf8", timeout: 60_000, env: { PATH: hostPath, HOME: fakeHome, MISSION_CONFIG: cfgOf("home"), MISSION_LEDGER_DIR: ledgerDir, MISSION_HUMAN: "1" } });
+const missionAt = (...a: string[]) => missionWith(ledgers.home, ...a);
 
 // ---- the scratch world, made anew each run ----
 for (const n of names) { daemon(n, "stop"); rmSync(join(homes[n], "hosts.json"), { force: true }); }
@@ -894,16 +895,25 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   const servers: any[] = tools?.servers ?? [];
   const withTools = servers.find((s) => (s.tools ?? []).includes("mission_log"));
   const homeLed = ledgerText(ledgers.home), bLed = ledgerText(ledgers.b);
+  // Replay the same CLI inputs in an independent ledger. Give the check its
+  // own file so that the reference cannot supply the probe's evidence.
+  const reference = join(base, "reference", host);
+  const logged = missionWith(reference, "log", MISSION, "-", "probe note " + nonce);
+  const opened = missionWith(reference, "open", MISSION, "s-" + nonce, "probe check " + nonce, "--check",
+    check.replace(checkFile, checkFile + ".control"));
+  const matches = (call: any, ref: typeof logged) => call?.isError === false &&
+    ref.status === 0 && call.text === ref.stdout + ref.stderr;
   if (tools === null) mark(2, H, "FAIL", "the tools turn wrote nothing");
   else if (!withTools) mark(2, H, "FAIL", `no mission_* tool on the probe's MCP servers [${servers.map((s) => `${s.name}: ${s.error ? short(s.error, 80) : (s.tools ?? []).length + " tools"}`).join(", ") || "none"}]${pluginWhy(H)}`);
-  else if (homeLed.includes(`probe note ${nonce}`)) mark(2, H, "pass");
+  else if (!matches(withTools.calls.mission_log, logged)) mark(2, H, "FAIL", "log reply differs from the home command");
+  else if (homeLed.includes(`probe note ${nonce}`) && !bLed.includes(nonce)) mark(2, H, "pass", "log bytes match home");
   else if (bLed.includes(`probe note ${nonce}`)) mark(2, H, "FAIL", `the tool exists (server "${withTools.name}"), but its write landed in B's own ledger, not home's`);
   else mark(2, H, "FAIL", `the tool exists, its write is in no ledger: ${short(JSON.stringify(withTools.calls?.mission_log ?? {}))}`);
 
   // row 3
   if (shim === null) mark(3, H, "FAIL", "the shim turn wrote nothing");
   else if (!shim.which) mark(3, H, "FAIL", `mission is not on the probe's PATH (exit ${shim.code})${plugin[H] === "running" ? "; the plugin sets no PATH" : pluginWhy(H)}`);
-  else if (shim.stdout === ref.stdout && shim.code === ref.status) mark(3, H, "pass");
+  else if (shim.stdout === ref.stdout && shim.stderr === ref.stderr && shim.code === 0 && ref.status === 0) mark(3, H, "pass", "road bytes match home");
   else mark(3, H, "FAIL", `output differs from home's: ${short(shim.stdout + shim.stderr, 100)}`);
 
   // row 4: where the check ran, and whose ledger holds its result
@@ -914,7 +924,8 @@ async function lead(host: "home" | "b", api: Api, client?: any, linkedHost?: str
   else {
     const where = ran[0] === homes[host] ? `PASEO_HOME of ${H}` : ran[0] === "" ? "no PASEO_HOME" : `PASEO_HOME ${ran[0]}`;
     const inWs = ran[1] === ws || ran[1] === realpathSync(ws);
-    if (ran[0] === homes[host] && inWs && opened4(homeLed)) mark(4, H, "pass");
+    if (!matches(withTools.calls.mission_open, opened)) mark(4, H, "FAIL", "open reply differs from the home command");
+    else if (ran[0] === homes[host] && inWs && opened4(homeLed) && !opened4(bLed)) mark(4, H, "pass", "open bytes match home");
     else mark(4, H, "FAIL", `the check ran with ${where}${inWs ? " in the lead's folder" : ` in ${ran[1]}`}; its result is ${opened4(homeLed) ? "in home's ledger" : opened4(bLed) ? "in B's own ledger, not home's" : "in no ledger"}`);
   }
 
