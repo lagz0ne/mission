@@ -1,7 +1,7 @@
 # Contract: move one agent to another account (`mission move`)
 
-Against main 0a591147. No code yet, and none before the human's yes for the new words. **Gap** marks what today's code
-cannot give, with the smallest way. First version: one lead or doer, same tool, same machine; model, effort and
+Written against main 0a591147, before the code. The human's yes for the new words came on 2026-12-28 (Q59), and the code is on the branch
+move-account; it is not live before the human's yes to its install. **Gap** marks what the code of then could not give, with the smallest way. First version: one lead or doer, same tool, same machine; model, effort and
 permission stay.
 
 ## 1. The words and the answers
@@ -31,7 +31,19 @@ another phone, finds it so. A tap whose answer was lost is found the same way, a
 | moving: the one switch may be out | no | `switch`, `tools` (on the new account, proof not complete) |
 | moved | yes | `done` |
 | refused: it is on its old account | yes | before a request is saved (`requestId` null, but for `other`): the codes of `--check`, `check` (not what was reviewed), `busy`, `other` (one is open). After: the codes of `--check`, `check`, `model`, `declined`, `not_taken`, `waited`, `ended` |
-| unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `other_account`, `gone`; `no_request` for an id with no file |
+| unknown: being checked, never sent again | no | `reply_lost`, `no_reply`, `no_tools`, `other_account`, `gone`; `no_request` for an id with no file; `unreadable` for a file that does not read |
+
+`unreadable` is the answer of `--status` and of a tap whose own file does not read; nothing is written then. `part`, `from` and `to` are empty,
+as nothing of the file is believed. A file that reads and is of another mission stays `no_request`.
+
+```json
+{"version":1,"requestId":"move-3f9a0c2b7d1e4a58","revision":0,"mission":"journal/print","part":"","from":"","to":"",
+ "state":"unknown","reason":{"code":"unreadable","message":"The saved move could not be read. Mission does not move this chat until the file is right."},
+ "canRetry":false,"canUndo":false,"since":"2026-12-27T22:00:00.000Z","stale":false}
+```
+
+One such file stops more than its own chat: `--check` reads every saved move of the machine, so it says `read` for each mission there, a tap is refused
+with `read`, and an open request waits as `host` until its hour is over. It does not hold the keepers of section 3 back: it does not say whom.
 
 `model` comes from the look just before the switch: the new account cannot take the chat as it is, and the message says which: "The models of
 the new account could not be read.", "The new account does not have this model.", "The new account does not have this effort for this
@@ -47,9 +59,19 @@ again to move it." The old check id does not work again.
 cannot, nothing is saved and the answer is `refused`, code `busy`, `requestId` null, `canRetry` true. A tap that was cut off has saved the
 whole request or none (section 2), and no switch goes out from the command itself.
 
-**What stays**: `--check` with its words, codes and JSON fields (`canWait`, `requestId` and `until` are added); with none of the three
+**What stays**: `--check` with its words, codes and JSON fields (`agentId`, `canWait`, `requestId` and `until` are added); with none of the three
 words still "Moving is not available yet, only the check.", exit 2 (move-check.ts:74); the usage line (:78) to the letter, as the
 app reads it.
+
+**`agentId`** of `--check --json` is the full id of the agent that was looked at, or null; it is always there. It is set once the one lead or the one
+doer is confirmed, and stays in each answer after that: refused, in a turn, `other`, `read`. The text without `--json` does not have it.
+
+```json
+{"version":1,"mission":"journal/print","part":"lead","agentId":"5b1c9d3e-0f2a-4c67-8e14-a9d27b60f3c5","from":"","to":"",
+ "checks":[{"code":"other","ok":false,"message":"A move of this lead is open already."}],
+ "stays":[{"kind":"workspace","name":"This machine","why":"Files, services and container data stay on the same machine."}],
+ "canMove":false,"canWait":false,"requestId":"move-3f9a0c2b7d1e4a58","until":null,"checkId":"<64 hex>","since":"2026-12-27T22:00:00.000Z"}
+```
 
 - **Gap, the check id** (:93, :222) holds room and probe times, so each refresh makes another and most confirmations
   would fail. Way: hash only what the person agreed to (mission, part, accounts and logins, server, agent, generation,

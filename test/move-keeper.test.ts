@@ -42,7 +42,7 @@ function world() {
   } as unknown as MovePort;
   const keeper = (more: Partial<KeepMoves> = {}) => keepMoves({ ledgerDir: dir, everyMs: 0, now: () => w.now, say: (l) => { w.said.push(l); },
     ports: async () => ({ ports: w.up ? [{ name: "home", id: "home", port }] : [{ name: "home", error: "away" }], close: async () => {} }),
-    review: async (s) => { w.reviewed++; return { from: "ink", to: "sky", checks: [w.look], stays: [], canMove: w.canMove, canWait: w.canWait, requestId: null, until: null, checkId: w.checkId || s.checkId } satisfies Review; },
+    review: async (s) => { w.reviewed++; return { agentId: s.agentId, from: "ink", to: "sky", checks: [w.look], stays: [], canMove: w.canMove, canWait: w.canWait, requestId: null, until: null, checkId: w.checkId || s.checkId } satisfies Review; },
     other: async () => w.other, sent: (s) => { w.sent.push(s.requestId); }, called: () => w.called, ...more });
   const save = (more: Partial<Saved> = {}, digit = "a"): Saved => {
     const checkId = digit.repeat(64), id = requestIdOf(checkId), at = w.iso();

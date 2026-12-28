@@ -18,7 +18,7 @@ test("move checks the exact idle lead without writing and prints the v1 review",
   expect(reply.code).toBe(0);
   expect(reply.err).toBe("");
   const result = JSON.parse(reply.out);
-  expect(result).toEqual({ version: 1, mission: "journal/index", part: "lead", from: "ink", to: "sky",
+  expect(result).toEqual({ version: 1, mission: "journal/index", part: "lead", agentId: "one", from: "ink", to: "sky",
     checks: [ { code: "agent", ok: true, message: expect.any(String) },
       { code: "model", ok: true, message: recentModel }, { code: "account", ok: true, message: expect.stringContaining("60%") } ],
     stays: [{ kind: "workspace", name: expect.any(String), why: expect.any(String) }], canMove: true, canWait: false, requestId: null, until: null, checkId: expect.stringMatching(/^[0-9a-f]{64}$/), since: at });

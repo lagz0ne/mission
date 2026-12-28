@@ -93,6 +93,8 @@ export const endOpenMoves = operation({
 
 /** What the review found. at: what the person agrees to, when it may go: now, or after this turn (canWait). */
 export interface Review {
+  /** the agent that was looked at; null until it is confirmed that it is the one */
+  agentId: string | null;
   from: string; to: string; checks: Check[]; stays: { kind: "workspace"; name: string; why: string }[]; canMove: boolean; canWait: boolean;
   requestId: string | null; until: string | null; checkId: string; at?: Agreed & { place: string; born: string };
 }
@@ -112,7 +114,7 @@ export const moveReview = operation({
     const h = d.host.get(), c = d.cfg, dir = c.ledgerDir, [project = "", slug = ""] = mission.split("/");
     const role = part === "lead" ? "lead" : "doer", the = "The " + role;
     const checks: Check[] = [];
-    let from = "", to = "", machine = "This machine", turn = false, at: Review["at"];
+    let from = "", to = "", machine = "This machine", turn = false, agentId: Review["agentId"] = null, at: Review["at"];
     const finish = (code: string, message: string, more: { open?: string; until?: string; ok?: true } = {}): Review => {
       const ok = more.ok === true;
       checks.push({ code, ok, message });
@@ -122,7 +124,7 @@ export const moveReview = operation({
       if (turn && !ok) from = to = "";
       const canMove = !turn && ok;
       const checkId = createHash("sha256").update(ok && at ? agreedText(at) : JSON.stringify([1, mission, part, from, to, rows])).digest("hex");
-      return { from, to, checks: rows, stays: [{ kind: "workspace", name: machine, why: WHY }], canMove, canWait, requestId: more.open ?? null, until: more.until ?? null, checkId, ...(ok && at ? { at } : {}) };
+      return { agentId, from, to, checks: rows, stays: [{ kind: "workspace", name: machine, why: WHY }], canMove, canWait, requestId: more.open ?? null, until: more.until ?? null, checkId, ...(ok && at ? { at } : {}) };
     };
     const read = (file: string): unknown => JSON.parse(h.read(file, true) ?? "null");
     try {
@@ -182,6 +184,7 @@ export const moveReview = operation({
         const no = h.leftBehind(dir, agent.id) ? "it was left behind by a retire" : await h.doerStands(ports, place, agent.id);
         if (no !== "" || !agent.workspaceId) return finish("doer", "This doer could not be confirmed" + (no === "" ? "." : ": " + no + "."));
       }
+      agentId = agent.id;
       // its birth time is one of the proofs after the move
       if (!agent.createdAt) return finish("read", NO_ANSWER);
       const lead = agent, server = place === "home" ? here : place;
@@ -303,7 +306,7 @@ export const cmdMove = operation({
     if ("no" in w) return refuse(w.no);
     if (w.kind === "check") {
       const since = new Date(clock.currentTimeMillis()).toISOString(), r = await d.moveReview.run({ input: { mission: w.mission, part: w.part, to: w.to, bookFile } });
-      if (w.json) h.say(JSON.stringify({ version: 1, mission: w.mission, part: w.part, from: r.from, to: r.to, checks: r.checks, stays: r.stays, canMove: r.canMove, canWait: r.canWait, requestId: r.requestId, until: r.until, checkId: r.checkId, since }));
+      if (w.json) h.say(JSON.stringify({ version: 1, mission: w.mission, part: w.part, agentId: r.agentId, from: r.from, to: r.to, checks: r.checks, stays: r.stays, canMove: r.canMove, canWait: r.canWait, requestId: r.requestId, until: r.until, checkId: r.checkId, since }));
       else if (!r.canMove) h.say(r.checks.at(-1)?.message ?? "");
       else {
         for (const row of r.checks) h.say(row.message);
@@ -314,15 +317,17 @@ export const cmdMove = operation({
     // The app calls as a person. A lead, a doer, a sender, a tool and a host's command do not move an account.
     if (who.agentId || who.remote || who.sender || who.tool || who.farDoer) return refuse(ONLY_A_PERSON);
     const say = (a: Answer) => { h.say(w.json ? JSON.stringify(a) : a.reason.message); return 0; }, now = () => clock.currentTimeMillis();
-    const find = (id: string) => readRequest(h.exists(dir + "/" + requestFile(id)) ? h.read(dir + "/" + requestFile(id), true) : null);
+    const find = (id: string): Saved | "unreadable" | null => { try { return readRequest(h.exists(dir + "/" + requestFile(id)) ? h.read(dir + "/" + requestFile(id), true) : null); } catch { return "unreadable"; } };
+    // one that is there and does not read may be open: it is never taken for none, and never written over
+    const told = (id: string, s: Saved | "unreadable") => say(s === "unreadable" ? bare({ mission: w.mission, state: "unknown", code: s, open: id }, now()) : answerOf(s, now()));
     if (w.kind === "status") {
       const s = find(w.request);
-      return say(s && s.mission === w.mission ? answerOf(s, now()) : bare({ mission: w.mission, state: "unknown", code: "no_request" }, now()));
+      return s === "unreadable" || s?.mission === w.mission ? told(w.request, s) : say(bare({ mission: w.mission, state: "unknown", code: "no_request" }, now()));
     }
     const id = requestIdOf(w.checkId), began = now(), late = () => now() - began >= ANSWER_MS;
     const no = (code: string, more: { from?: string; message?: string; open?: string } = {}) => say(bare({ mission: w.mission, part: w.part, to: w.to, state: "refused", code, ...more }, now()));
     const had = find(id);
-    if (had) return say(answerOf(had, now()));
+    if (had) return told(id, had);
     const [project = "", slug = ""] = w.mission.split("/");
     if (!h.isDir(dir + "/" + project)) return no("mission", { message: "The mission could not be found." });
     const free = await h.flock(`${dir}/${project}/.${slug}.lock`, LOCK_S);
@@ -330,7 +335,7 @@ export const cmdMove = operation({
     try {
       // the first of two taps may have saved it while this one waited
       const theirs = find(id);
-      if (theirs) return say(answerOf(theirs, now()));
+      if (theirs) return told(id, theirs);
       let ring: ReturnType<typeof setTimeout> | undefined;
       const r = await Promise.race([d.moveReview.run({ input: { mission: w.mission, part: w.part, to: w.to, bookFile } }), new Promise<null>(done => { ring = setTimeout(done, ANSWER_MS - (now() - began), null); })]);
       clearTimeout(ring);
@@ -342,7 +347,7 @@ export const cmdMove = operation({
       const { last: _, ...facts } = r.at, stamp = new Date(now()).toISOString();
       const s: Saved = { version: 1, requestId: id, checkId: w.checkId, ...facts, state: "pending", code: r.canWait ? "turn" : "queued", revision: 1, at: stamp, since: stamp, looked: stamp, asked: "account-" + id };
       const mine = h.once?.(dir + "/" + requestFile(id), requestText(s)) ?? false, kept = mine ? s : find(id);
-      return kept ? say(answerOf(kept, now())) : no("busy");
+      return kept ? told(id, kept) : no("busy");
     } finally { await free(); }
   },
 });

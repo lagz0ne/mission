@@ -103,6 +103,36 @@ test("a saved move that does not read holds the agent back, and is never taken f
   expect(JSON.parse((await tap(f, checkId)).out)).toMatchObject({ state: "refused", reason: { code: "read" }, requestId: null });
 });
 
+test("a saved move that does not read has an answer of its own, for its status and for its own tap, and nothing is written", async () => {
+  const { checkId } = await check(facts()), id = requestIdOf(checkId), file = requestFile(id);
+  for (const text of ["{", "{}", "null", JSON.stringify({ version: 1, requestId: id, mission: "journal/index" })]) {
+    const f = facts(); f.saves[file] = text;
+    const said = { version: 1, requestId: id, revision: 0, mission: "journal/index", part: "", from: "", to: "", state: "unknown", reason: { code: "unreadable", message: "The saved move could not be read. Mission does not move this chat until the file is right." }, canRetry: false, canUndo: false, since: at, stale: false };
+    for (const args of [["--status", id], ["--part", "lead", "--to", "sky", "--check-id", checkId]]) {
+      const r = await run(f, ["move", "journal/index", ...args, "--json"]);
+      expect([r.code, r.err]).toEqual([0, ""]); expect(JSON.parse(r.out)).toEqual(said);
+      expect((await run(f, ["move", "journal/index", ...args])).out).toBe(said.reason.message + "\n");
+    }
+    expect(f.saves).toEqual({ [file]: text });
+  }
+});
+
+test("--check names the agent it looked at from the moment that it is confirmed, and null before", async () => {
+  const id = async (change: (f: Facts) => void, part = "lead") => { const f = facts(); doers(f, 1); change(f); const a = await check(f, part); return [a.checks.at(-1).code, a.agentId]; };
+  expect(await id(() => {})).toEqual(["account", "one"]); expect(await id(() => {}, "doer")).toEqual(["account", "doer-a"]);
+  expect(await id((f) => { f.agent.status = "running"; })).toEqual(["running", "one"]);
+  expect(await id((f) => { f.probe.ok = false; })).toEqual(["probe", "one"]);
+  expect(await id((f) => { f.fail = "config"; })).toEqual(["read", "one"]);
+  // one saved move that does not read stops the check of every mission on that machine
+  expect(await id((f) => { f.saves[requestFile("move-" + "1".repeat(16))] = "{"; })).toEqual(["read", "one"]);
+  const open = facts(), { checkId } = await check(open); await tap(open, checkId); expect(await check(open)).toMatchObject({ requestId: requestIdOf(checkId), agentId: "one" });
+  expect(await id((f) => { f.agent.labels.gen = "x"; })).toEqual(["lead", null]); expect(await id((f) => { f.fail = "agents"; })).toEqual(["read", null]);
+  expect(await id((f) => { f.doerNo = "no"; }, "doer")).toEqual(["doer", null]); expect(await id(() => {}, "doer-2")).toEqual(["doer", null]);
+  const gone = JSON.parse((await run(facts(), argv.map((x) => (x === "journal/index" ? "journal/none" : x)).concat("--json"))).out); expect(gone.agentId).toBe(null);
+  // the text form is what it was
+  expect((await run(facts(), argv)).out).not.toContain("one\n");
+});
+
 test("an id with no file is unknown, also one of another mission", async () => {
   const f = facts(), no = { state: "unknown", requestId: null, reason: { code: "no_request", message: "There is no saved move with this id." } };
   expect(await status(f, "move-" + "0".repeat(16))).toMatchObject(no);

@@ -680,12 +680,16 @@ From the guard: `mission guard: no doer` · `mission guard: no doer: Paseo names
 ## A person moves one agent to another account (12-28, leg move-account, branch move-account; not installed)
 
 The human's yes: 12-28 07:56 UTC. The contract is `docs/research/move-account.md`; here is only what a person or an agent sees that is new.
-`--check` keeps its words, codes and fields, and `canWait`, `requestId` and `until` are added.
+`--check` keeps its words, codes and fields, and `agentId`, `canWait`, `requestId` and `until` are added.
+`agentId` (the full id of the agent that was looked at, or null) was asked for by mission/app after that yes, whose words are "Q59 move an agent to another account: A, build the
+new mission move words." So it is a new field in the output of `--check`, which is live today without it. It goes live only with the human's yes to the install of move-account; the
+lead names it in that question.
 
 | Command | Before | Now |
 |---|---|---|
 | `mission move <key> --part lead\|doer\|doer-2..5 --to <account> --check-id <id> [--json]` | "Moving is not available yet, only the check.", exit 2 | Saves what the person agreed to and says how it stands. It sends nothing itself: the controller does |
 | `mission move <key> --status <request> [--json]` | The same | How a saved move stands. It only reads the file |
+| The same two, when the file of that move does not read | – | "The saved move could not be read. Mission does not move this chat until the file is right.", code `unreadable`, exit 0. While it is there, `--check` says "A required check did not answer. Check again." for every mission on the machine |
 | `mission move … --part doer --check` | Refused for each doer | Checks that doer, with the three rows of a lead |
 | Each of them from an agent, a sender or a far caller | The same line as for a person | "Only a person can move an account.", exit 2 |
 | `mission start`, `migrate`, `retire` with a move that did not start | – | The move is taken back, code `ended`; the command goes on |

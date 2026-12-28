@@ -76,6 +76,7 @@ const SAYS: Record<State, Record<string, (from: string, to: string) => string>> 
     other_account: () => "The chat is on another account than the one you asked for. Mission keeps looking.",
     gone: () => "The chat is not listed any more. Mission keeps looking.",
     no_request: () => "There is no saved move with this id.",
+    unreadable: () => "The saved move could not be read. Mission does not move this chat until the file is right.",
   },
 };
 export const sayOf = (state: State, code: string, from: string, to: string): string => SAYS[state][code]?.(from, to) ?? "";
@@ -135,7 +136,7 @@ export function answerOf(s: Saved, now: number): Answer {
   return { version: 1, requestId: s.requestId, revision: s.revision, mission: s.mission, part: s.part, from: s.from, to: s.to, state: s.state, reason: { code: s.code, message: s.message ?? sayOf(s.state, s.code, s.from, s.to) },
     canRetry: s.state === "refused" || (isOpen(s) && !holds(s, now)), canUndo: false, since: s.since, stale: isSpent(s, now) || (isOpen(s) && now - Date.parse(s.looked) >= STALE_MS) };
 }
-/** An answer with no request behind it: refused before one was saved, or asked for by an id that has no file. open: the request that stands in the way. */
+/** An answer with no request behind it: refused before one was saved, or asked for by an id that has no file. open: the request that stands in the way, or whose file does not read. */
 export function bare(x: { mission: string; part?: string; from?: string; to?: string; state: "refused" | "unknown"; code: string; message?: string; open?: string }, now: number): Answer {
   return { version: 1, requestId: x.open ?? null, revision: 0, mission: x.mission, part: x.part ?? "", from: x.from ?? "", to: x.to ?? "", state: x.state, reason: { code: x.code, message: x.message ?? sayOf(x.state, x.code, x.from ?? "", x.to ?? "") },
     canRetry: x.open === undefined, canUndo: false, since: new Date(now).toISOString(), stale: false };
