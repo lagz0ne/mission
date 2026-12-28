@@ -23,10 +23,12 @@ export interface MoveIntent {
   step: "stop" | "switch" | "stay"; tries: number; before: GitState | null; after: GitState | null;
   /** its turn was asked to stop and went on: the move waits for its end */
   late?: true;
+  /** its switch failed inside the daemon: it is taken out of the queue, if it still stands there, and not asked again */
+  broke?: true;
 }
 /** How a move under way stands. wait: at a later look; left: it is over with no move (the agent went, or moved otherwise);
  *  stayed: the daemon did not take the move, and the agent was told to go on where it is. */
-export interface Stand { kind: "moved" | "sent" | "wait" | "left" | "stayed"; why: string }
+export interface Stand { kind: "moved" | "sent" | "wait" | "left" | "stayed"; why: string; /** the switch failed inside the daemon */ failed?: true }
 
 const STOP_MS = 10_000, LOCK_MS = 3000, TRIES = 5, SHOWN = 12;
 /** How many looks a stop may fail at before the move goes after the turn, as with no strategy. */
@@ -115,7 +117,8 @@ export interface Interrupter {
    *  error: how far it came is on disk, and settle goes on from there. */
   stop(port: PaseoPort, host: string, a: PortAgent, move: Pick<Move, "from" | "to" | "model" | "mode" | "thinking">, event?: string): Promise<string>;
   /** Takes each move of a host that is under way one step on; every look, before the agents are planned. */
-  settle(port: PaseoPort, host: string, hear: (x: MoveIntent, s: Stand) => void): Promise<void>;
+  /** may: why a doer may not go on now, "" when it may: its place may have been taken from it since its turn was stopped. */
+  settle(port: PaseoPort, host: string, hear: (x: MoveIntent, s: Stand) => void, may?: (x: MoveIntent) => Promise<string>): Promise<void>;
   /** The agents of a host whose move is under way. */
   under(host: string): string[];
   any(): boolean;
@@ -134,7 +137,7 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
   const put = (x: MoveIntent): void => { try { store.put(x); } catch (e) { if (!tired(x.event)) throw e; } };
   const find = async (port: PaseoPort, id: string): Promise<PortAgent | undefined> => (await port.agents("all")).find((a) => a.id === id);
   // sending: hears that a call that changes the agent is about to go; until then nothing has reached the daemon
-  const advance = async (port: PaseoPort, x: MoveIntent, first: boolean, sending?: () => void): Promise<Stand> => {
+  const advance = async (port: PaseoPort, x: MoveIntent, first: boolean, sending?: () => void, may?: (x: MoveIntent) => Promise<string>): Promise<Stand> => {
     let a = await find(port, x.id);
     const over = (kind: Stand["kind"], why: string): Stand => { store.drop(x); fails.delete(x.event); return { kind, why }; };
     if (!a || a.status === "closed" || a.status === "archived") return over("left", "it is gone");
@@ -160,7 +163,15 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       x.step = "switch";
       put(x);
     }
+    // It failed inside the daemon and stands first in the queue: out with it, or the word to go on would set it off again
+    if (!running(a) && x.tries > 0 && port.withdrawQueued && (await port.failedSwitch?.(x.id))?.id === x.event) {
+      // on disk first: a controller that stops after it is out would ask the same move again at once
+      if (!x.broke) { x.broke = true; x.step = "stay"; put(x); }
+      if (!await port.withdrawQueued(x.id, x.event)) return { kind: "wait", why: "its switch failed, and Paseo says that it is not there when it is taken out: nothing is sent to it in this look" };
+    }
     if (await port.switching?.(x.id)) return { kind: "wait", why: running(a) || now() - Date.parse(x.at) < START_MS ? "" : "a switch waits in its queue and no turn runs" };
+    const no = x.role === "doer" ? await may?.(x) ?? "" : "";
+    if (no) return { kind: "wait", why: "nothing is sent to it: " + no };
     if (x.step === "switch" && x.tries < TRIES) {
       x.tries++;
       put(x);
@@ -175,7 +186,7 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
     put(x);
     if (!running(a)) await port.send(x.id, moveText(x), { steer: false, from: "", messageId: x.event + "-stay" });
     stayed.set(x.host + "\n" + x.id, now());
-    return over("stayed", `the daemon did not take the move to ${x.to}`);
+    return x.broke ? { ...over("stayed", `Paseo could not open it on ${x.to}`), failed: true } : over("stayed", `the daemon did not take the move to ${x.to}`);
   };
   return {
     stop: async (port, host, a, move, event) => {
@@ -214,10 +225,10 @@ export function interrupter(store: MoveStore, now: () => number = Date.now, wait
       if (s.kind === "sent" || s.kind === "moved") return "";
       throw s.kind === "stayed" || s.kind === "left" ? new RecoveryRefused(s.why) : new Error(s.why || "its move is under way");
     },
-    settle: async (port, host, hear) => {
+    settle: async (port, host, hear, may) => {
       for (const x of store.list().filter((i) => i.host === host)) {
         let s: Stand;
-        try { s = await advance(port, x, false); } catch (e) { s = { kind: "wait", why: e instanceof Error ? e.message : String(e) }; }
+        try { s = await advance(port, x, false, undefined, may); } catch (e) { s = { kind: "wait", why: e instanceof Error ? e.message : String(e) }; }
         if (s.kind === "wait" && s.why) again(x.event);
         hear(x, s);
       }

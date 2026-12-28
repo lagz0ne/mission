@@ -15,7 +15,7 @@ import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, spaceAt, spacesHere, wsFind } from "./agents.ts";
 import { activeClaims, holdClaims } from "./claims.ts";
-import { heartbeatAnswers, heartbeatOuts, LIMIT, MODEL_LIMIT, modelOuts, refusalOuts, startAccount, turnLimits } from "./accounts.ts";
+import { heartbeatAnswers, heartbeatOuts, LIMIT, MODEL_LIMIT, fullOuts, modelOuts, refusalOuts, startAccount, turnLimits } from "./accounts.ts";
 import { endOwned } from "./terms.ts";
 import { callerMission, actor, agentIndex, agentRecords, checkoutOf, hostNote, lfile, type Mission, split, worktreeMade, worktreeSetup } from "./ctx.ts";
 import { caller, cfg, host, ids, paseo } from "./deps.ts";
@@ -269,7 +269,7 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, first, noteHome },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts, first, noteHome },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -297,8 +297,8 @@ export const spawnLead = operation({
     // and the accounts the controller's heartbeats found out on that daemon: "home", a host by its serverId; another
     // daemon of this machine is not checked ("" gives none), nor one whose owner cannot be read
     const probed = c.rotation && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
-    const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } })] : [];
     const usage = c.rotation && h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
+    const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } }), ...d.fullOuts.run({ input: { host: probed, now, usage } })] : [];
     // a strategy that asks for the same harness, a fallback and a chat with words of its own read what each profile is built on
     const bases = c.rotation && (c.rotationStrategy?.fallback || c.rotation.fallback?.length || leadStart(c, m.s).own.length > 0) ? await T.providerBases?.().catch(() => undefined) : undefined;
     const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
@@ -618,7 +618,7 @@ type HostLaunch = { m: Mission; name: string; placed?: (at: Placed) => void; fre
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, farTree, onBranch, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts },
+  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, farTree, onBranch, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts },
   run: async (d, { input, clock }: Operation.Ctx<HostLaunch & { attempt?: () => void; moved?: { from: string; branch: string; sha: string } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`, own = leadStart(c, m.s);
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
@@ -723,8 +723,8 @@ export const hostStart = operation({
         if (miss.length > 0) h.err(`mission: could not read ${miss.join(", ")} on host ${name}${!T || miss.includes("its accounts") ? `: the lead starts on ${own.provider}` : ": the account is picked without it"}\n`);
         if (T && have?.length) {
           // and the accounts the controller's heartbeats found out there (by its serverId)
-          const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } }), ...d.modelOuts.run({ input: { host: plan.serverId, now } }), ...d.refusalOuts.run({ input: { host: plan.serverId, now } })];
           const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
+          const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } }), ...d.modelOuts.run({ input: { host: plan.serverId, now } }), ...d.refusalOuts.run({ input: { host: plan.serverId, now } }), ...d.fullOuts.run({ input: { host: plan.serverId, now, usage } })];
           const bases = c.rotationStrategy?.fallback || c.rotation.fallback?.length || own.own.length > 0 ? await T.providerBases?.().catch(() => undefined) : undefined;
           const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: plan.serverId, now } }) } });
           for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);

@@ -26,9 +26,9 @@ export const launchStore: LaunchStore = {
     flushDir(path);
   },
   // Only under the mission lock, so a .tmp a crash left is nobody's.
-  replace(path, text) {
-    flushed(path + ".tmp", text, "w");
-    renameSync(path + ".tmp", path);
+  replace(path, text, by = path + ".tmp") {
+    flushed(by, text, "w");
+    renameSync(by, path);
     flushDir(path);
   },
   remove: unlinkSync,

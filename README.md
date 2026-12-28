@@ -92,6 +92,10 @@ or later and npm.
    not refused since. If nothing does, the next account in `fallback` is tried; with none the lead stays and the controller's log
    says why, once. A new lead's start goes by the same rule (it knows the heartbeats, not the turns) and says why itself.
 
+   An account can stop giving a usage reading, as when no agent is open on it. A window that its last reading showed at
+   `switchAt` or more then counts as full until its own reset. A newer reading always counts, one with room too; a window
+   whose reading gave no reset time is not kept. When that is why a lead stays, the controller's log says it once.
+
    A limit of one model ("You've reached your Fable limit for this week") holds only for agents on that model. They move to
    another account, or wait and are told to go on after the reset; agents on other models stay and notice nothing. No new agent
    of Mission starts on that model there before the reset. A model's weekly window in Paseo's usage reading counts the same way.

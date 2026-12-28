@@ -147,6 +147,14 @@ the doer makes the mission meet its goal (builds, commits, ships). Text: docs/re
 
 The account keeper resumes a doer at most once in ten minutes, as it does a lead (`TOLD_MS`, `server/rotation.ts`). The time is in the doer's receipt beside its ledger, so a controller restart keeps it. A move to another account waits as long after another move of that doer (both accounts can fail at once), and the log says it once; it does not wait after a resume. Known limits, neither reachable on Paseo 0.22.4:
 
+- A switch that fails inside Paseo stays first in the agent's held queue, and each later message tries it again and waits. Mission takes its own failed switch out, known by its message id, while the agent rests on its old account (`server/account-memory.ts` failed, `server/doer-heal.ts` takeBack, `server/interrupt.ts` for a stopped turn). What waited behind it then goes out in one turn (Paseo's promote with "steer", which cuts no turn; tried on 0.22.3). It is asked again at each look until Paseo says how many messages there are, also after a restart ("behind" in `.account-memory.json`).
+- That account is not tried again for ten minutes, then an hour, then six hours; another one with room is taken at once. One line for each try after the first.
+- When it does not come out, or has no id that Mission knows (a move of before this, a person's), the agent is held and gets nothing; it is said once. A person ends it: take the switch out of the queue in Paseo.
+- Paseo takes a message id once. A doer's move has the account and the try in its id, so another account in the same turn, or a later try, is a message of its own.
+- Open: a second switch (a person's) behind the failed one. The first comes out; the second stands first then, and what waits behind it stays held.
+- Open: a helper with no labels that the Codex watch moved, and whose switch failed: the rotation looks at leads and doers only. The watch is a dry run today.
+- Open: a controller that stops between the count of a doer's failed try and its receipt counts that try twice, so the next one comes later.
+- Open: the Codex watch's own switch is taken out by the rotation's look only, so not while the config has no rotation; the watch itself asks again after its own `RETRY_MS`. A doer's switch whose answer was lost stays "unconfirmed" until a person looks.
 - A doer record with no `lastUserMessageAt` is known by its error text alone, so a later stop with the same text is not resumed (`server/doer-heal.ts`).
 - Open: a doer that is left on the old host after its lead moved holds back the new doers of that mission: each stays, and the controller's log names the one that has no place. The way out: the lead stops it (`mission doer stop <key> --id <id>`).
 - A daemon clock more than an hour behind can end the search for a resume's message too early; the doer then stays held, and nothing is sent twice (`server/daemon-port.ts`).
@@ -551,6 +559,18 @@ Without them every lead, doer and reviewer starts as before; one start of a proj
 | A project chat started on a linked host, **with none of the four words** (a change of behaviour) | effort by `thinking` | effort by `reporterThinking`, as at home |
 
 A rotation of Claude accounts with no strategy never starts a Codex project chat: it goes by the lead's words. The app shows no shared choice there.
+
+## An account that was read full stays full until its reset (12-28, order 61)
+
+Seen live on 12-28 at 00:06 UTC: claude read 98 % of its week, then gave no reading (no open agent). "Nothing read" counted as "not out", and the rotation moved a lead there one second later.
+
+- Kept: the windows of an account's last reading at `switchAt` or more, with their own reset times, by host and account, in `.account-memory.json` ("full"; an older controller ignores and drops it). The rules are in `shared/full-window.ts`.
+- They count only where this look read nothing newer: for leads, doers, new leads (`mission new`, `start`), the first doer of a mission and the Codex watch. A model's own window counts for that model only. An app reading that is older than the kept one does not count.
+- A reading with an error, or one that gives no used percent, is no reading. While the profiles of a host do not read, it is open whose login a reading is of: it ends nothing and starts nothing.
+- The log, once by each controller: "accounts: claude on <host> takes no lead until <time>: weekly was at 98 % when it was last read, and nothing newer reads. So <id> (<project>/<mission>) stays on claude-b".
+- Open: the same login under another name or on another host. The app writes that to `account-logins.json`; the controller does not read it. Each name and host keeps its own last reading. (Two names with one long-term token do share the app's reading of it.)
+- Open: a profile that is signed in with another login keeps the old one's full window until its next reading.
+- Open: the app's Engines view (`app/src/paseo/engines.server.ts`) and `mission move --check` do not look at the kept windows. For the view, `fullOuts` beside `modelOuts` is enough.
 
 ## A lead goes only to a Codex that is known to work (12-27, leg lead-known-room; live on smith since 12-27 22:01 UTC)
 

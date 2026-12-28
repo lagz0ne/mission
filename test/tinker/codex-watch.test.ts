@@ -660,7 +660,7 @@ test("a lead that one keeper moved and whose turn then failed there may be moved
 function keptMemory(now: () => number) {
   const file = join(mkdtempSync(join(tmpdir(), "account-memory-")), "memory.json"), open = () => accountMemory(now, memoryFile(file));
   const box = { m: open() };
-  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), models: (...a) => box.m.models(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a) };
+  const memory: AccountMemory = { limits: (...a) => box.m.limits(...a), news: (...a) => box.m.news(...a), refused: (...a) => box.m.refused(...a), models: (...a) => box.m.models(...a), full: (...a) => box.m.full(...a), takesOut: (...a) => box.m.takesOut(...a), behind: (...a) => box.m.behind(...a), worked: (...a) => box.m.worked(...a), held: (...a) => box.m.held(...a), move: (...a) => box.m.move(...a), tell: (...a) => box.m.tell(...a), fine: (...a) => box.m.fine(...a), failed: (...a) => box.m.failed(...a), didNotGo: (...a) => box.m.didNotGo(...a), broke: (...a) => box.m.broke(...a), came: (...a) => box.m.came(...a) };
   return { file, memory, restart: () => { box.m = open(); } };
 }
 
@@ -890,6 +890,22 @@ test("a lead whose limit has reset gets a go-on or a handoff, not both within te
     t.clock.now += 600_000;
     await t.watch();
     expect(t.been.at(-1)).toBe("claude");
+  }
+});
+
+test("a move of the watch has a message id where the daemon takes one: the rotation takes it out when it failed there", async () => {
+  for (const known of [true, false]) {
+    const u = keepers({ lead: { provider: "codex-b" }, to: ["claude"], accounts: ["codex-b", "claude"], rotationAt: 95, usage: [used("claude", 50), used("codex-b", 0)] });
+    const ids: unknown[] = [], out: string[] = [];
+    let stands: { id: string; to: string } | null = null;
+    Object.assign(u.h.port, { movesOnce: async () => known, switchProvider: async (...x: unknown[]) => { ids.push(x[3]); stands = { id: String(x[3] ?? "the daemon's"), to: "claude" }; },
+      switching: async () => stands !== null, failedSwitch: async () => stands, withdrawQueued: async (_: string, id: string) => { out.push(id); stands = null; return true; } });
+    await u.watch();
+    expect(ids).toEqual([known ? expect.any(String) : undefined]);
+    u.clock.now += 120_000;
+    await u.rotation("idle"); await u.rotation("idle");
+    expect(out).toEqual(known ? ids.map(String) : []);
+    expect(u.said.filter((l) => (known ? /still: Paseo could not open it on claude/ : /has no message id that is known here/).test(l))).toHaveLength(1);
   }
 });
 
@@ -1182,4 +1198,25 @@ test("the plan: the most free places first, a read account before one that only 
     const proofs: Proof[] = [{ id: "works", state: "works", places: 1, why: "" }, { id: "one", state: "room", places: 1, why: "" }, { id: "two", state: "room", places: 2, why: "" }, { id: "out", state: "out", places: 0, why: "" }];
     expect(live.run(p.assign, { input: { agents: ["a", "b", "c", "d", "e"], proofs } })).toEqual({ a: "two", b: "one", c: "two", d: "works", e: null });
   });
+});
+
+test("an account that was read full, and is read no more, takes no agent of the watch, also when its heartbeat is answered; the rotation's reading counts for it, over a restart too", async () => {
+  for (const by of ["watch", "rotation"] as const) {
+    const clock = { now: NOW }, kept = keptMemory(() => clock.now), usage = [used("claude", 98), used("codex-b", 10)];
+    const t = keepers({ lead: { provider: "codex-b" }, memory: kept.memory, usage, to: ["claude"], rotationAt: 95, word: { from: ["codex-b"] } });
+    // the first look moves nobody
+    if (by === "watch") await t.watch(); else await t.rotation("idle");
+    usage.splice(0, 1);
+    kept.restart();
+    const second = twoAccounts(usage, { config: CLAUDE_LEAD, memory: kept.memory, probes: [beat("claude", true)], word: { to: { home: ["claude"] } } });
+    second.box.now = clock.now += 60_000;
+    await second.w.look();
+    expect([by, second.moves()]).toEqual([by, []]);
+    expect(second.box.said.some((l) => l.includes("claude out, weekly was at 98 % when it was last read"))).toBe(true);
+    // a reading with room: they go
+    usage.push(used("claude", 20));
+    second.box.now = clock.now += 60_000;
+    await second.w.look();
+    expect([by, second.moves().length > 0]).toEqual([by, true]);
+  }
 });

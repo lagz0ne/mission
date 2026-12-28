@@ -1,10 +1,11 @@
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { type AccountMemory, accountMemory, memoryFile } from "../server/account-memory.ts";
 import { LOOKS, moveFiles, type MoveStore } from "../server/interrupt.ts";
+import { launchStore } from "../server/core/launch-store.ts";
 import { type CodexWatchPort, keepCodexWatch } from "../server/codex-watch.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import { doerCredentials } from "../server/remote-doer.ts";
@@ -579,6 +580,398 @@ test("a move that was asked for and waits for its turn's end is said once, and o
   expect(v.logs.filter((l) => l.includes("unconfirmed"))).toHaveLength(1);
 });
 
+/** A daemon that takes a doer's switch and cannot do it: the switch stays held in the queue, as Paseo 0.22.3 leaves it. */
+function broken(host = "home") {
+  const w = world(host), port = (host === "home" ? w.local : w.linked) as any, queue: any[] = [], asked: string[] = [], out: string[] = [];
+  port.switchProvider = async (_to: string, opts: any, _text: string, event: string) => { asked.push(event); queue.push({ id: event, to: opts.provider }); };
+  port.queued = async () => queue.length > 0;
+  port.failedSwitch = async () => (queue[0] && w.a.status !== "running" ? queue[0] : null);
+  port.withdrawQueued = async (_id: string, item: string) => { out.push(item); const i = queue.findIndex((x) => x.id === item); if (i >= 0) queue.splice(i, 1); return i >= 0; };
+  const rest = (lastError?: string) => Object.assign(w.a, { status: "idle", busy: false, lastError });
+  const run = (turn: string) => Object.assign(w.a, { status: "running", busy: true, lastError: undefined, activeTurnId: turn });
+  run("t1");
+  // the memory is a file, as the controller's is: each keeper is a restart
+  const keeper = () => w.keeper(accountMemory(() => w.clock.now, memoryFile(join(w.dir, "memory.json"))));
+  return { ...w, port, queue, asked, out, rest, run, keeper };
+}
+
+for (const host of ["home", "srv"]) test("a doer's switch that failed inside Paseo is taken out of the queue, said once, and asked again after ten minutes " + host, async () => {
+  const w = broken(host), k = w.keeper();
+  await k.look(); await k.look();
+  expect([w.asked.length, w.out]).toEqual([1, []]); // it waits for the turn's end
+  w.rest();
+  await k.look(); await k.look();
+  expect(w.out).toEqual([w.asked[0]!]);
+  expect(w.logs.filter((l) => l.includes("is on claude still: Paseo could not open it on other: other is not tried again before 2026-12-24T08:10Z"))).toHaveLength(1);
+  w.clock.now += 60_000; w.run("t2");
+  await k.look(); await w.keeper().look();
+  expect(w.asked).toHaveLength(1);
+  // it is asked, it waits for the turn's end, it failed
+  expect(w.logs.filter((l) => l.includes("other"))).toHaveLength(3);
+  w.clock.now += 10 * 60_000;
+  await w.keeper().look(); await w.keeper().look();
+  expect(w.asked).toHaveLength(2);
+  expect(w.a.provider).toBe("claude");
+});
+
+test("a doer that stopped on the limit, whose switch failed at once, is asked again in the same episode", async () => {
+  const w = broken(), k = w.keeper();
+  w.rest("usage limit reached|" + (now / 1000 + 6 * 3600));
+  await k.look(); await k.look();
+  expect([w.asked.length, w.out.length]).toEqual([1, 1]);
+  w.clock.now += 11 * 60_000;
+  await k.look();
+  expect(w.asked).toHaveLength(2);
+  // Paseo takes an id once: each try has its own
+  expect(w.asked[1]).not.toBe(w.asked[0]!);
+});
+
+test("only the doer's own failed switch is taken out, by its id, while it rests on its old account", async () => {
+  const cases: [string, (w: ReturnType<typeof broken>) => void][] = [
+    ["a person's switch", (w) => { w.queue[0].id = "by-a-person"; }],
+    ["on the new account already", (w) => { w.a.provider = "other"; }],
+    ["another workspace", (w) => { w.a.workspaceId = "w9"; (w.a.metadata.mission as any).workspace = "w9"; }],
+    ["a turn that runs again at the second read", (w) => { const read = w.port.agents; let n = 0; w.port.agents = async (v: any) => { if (++n > 1) w.run("t2"); return read(v); }; }],
+    ["a daemon with no such call", (w) => { delete w.port.withdrawQueued; }],
+  ];
+  for (const [why, change] of cases) {
+    const w = broken(), k = w.keeper();
+    await k.look();
+    w.rest(); change(w);
+    await k.look();
+    expect([why, w.out, w.queue.length]).toEqual([why, [], 1]);
+  }
+  // a withdraw that fails is said, and tried at the next look
+  const w = broken(), k = w.keeper(), take = w.port.withdrawQueued;
+  await k.look(); w.rest();
+  w.port.withdrawQueued = async () => { throw new Error("no answer"); };
+  await k.look(); await k.look();
+  expect(w.logs.filter((l) => l.includes("nothing is sent to it, as its next message would try that move again: no answer"))).toHaveLength(1);
+  w.port.withdrawQueued = take;
+  await k.look();
+  expect(w.queue).toEqual([]);
+});
+
+test("where a doer's switch failed is left out for ten minutes: another account with room takes it at once", async () => {
+  const w = broken(), k = w.keeper();
+  w.cfg.rotation = { accounts: ["claude", "other", "third"], switchAt: 95 };
+  w.f.installed = ["claude", "other", "third"];
+  w.local.providerBases = async () => ({ other: "codex", third: "codex" });
+  w.local.providerModes = async () => ({ other: ["auto-review"], third: ["auto-review"], claude: ["auto"] });
+  w.local.usage = async () => Object.entries({ claude: 97, other: 5, third: 50 }).map(([account, usedPct]) => ({ id: account, status: "available", error: "", windows: [{ id: "5h", usedPct, resetsAt: "" }] }));
+  const went: string[] = [], swap = w.port.switchProvider;
+  w.port.switchProvider = async (...x: any[]) => { went.push(x[1].provider); return swap(...x); };
+  await k.look(); w.rest();
+  await k.look();
+  w.clock.now += 60_000; w.run("t2");
+  await k.look();
+  expect(went).toEqual(["other", "third"]);
+});
+
+test("a move that was asked for is not called recovered", async () => {
+  const w = broken();
+  await w.keeper().look();
+  expect(w.logs).toEqual(["accounts: doer aaaaaaa on home is asked to move from claude to other"]);
+});
+
+/** The lead of the world on its account that is out, on a daemon that takes its switch and cannot do it. */
+function brokenLead() {
+  const w = world(), port = w.local as any, queue: any[] = [], asked: (string | undefined)[] = [], out: string[] = [], sent: string[] = [];
+  w.home.pop();
+  port.movesOnce = async () => true;
+  port.switchProvider = async (_to: string, opts: any, _text: string, event?: string) => { asked.push(event); queue.push({ id: event ?? "of-the-daemon", to: opts.provider }); };
+  port.switching = async () => queue.length > 0;
+  port.queued = port.switching;
+  port.failedSwitch = async () => (queue[0] && w.lead.status !== "running" ? queue[0] : null);
+  port.withdrawQueued = async (_id: string, item: string) => { out.push(item); const i = queue.findIndex((x) => x.id === item); if (i >= 0) queue.splice(i, 1); return i >= 0; };
+  port.send = async (_to: string, text: string) => { sent.push(text); return {}; };
+  const run = () => Object.assign(w.lead, { status: "running", busy: true, lastError: undefined }), rest = (lastError?: string) => Object.assign(w.lead, { status: "idle", busy: false, lastError });
+  run();
+  const memory = () => accountMemory(() => w.clock.now, memoryFile(join(w.dir, "memory.json")));
+  return { ...w, port, queue, asked, out, sent, run, rest, memory };
+}
+
+test("a lead's switch that failed inside Paseo is taken out of its queue, said once, and asked again after ten minutes, over a restart too", async () => {
+  const w = brokenLead();
+  await w.keeper(w.memory()).look();
+  expect(w.asked).toHaveLength(1);
+  w.rest();
+  await w.keeper(w.memory()).look(); await w.keeper(w.memory()).look();
+  expect(w.out).toEqual([w.asked[0]!]);
+  expect(w.logs.filter((l) => l.includes("lead bbbbbbb (p/m) on home is on claude still: Paseo could not open it on other"))).toHaveLength(1);
+  w.clock.now += 60_000; w.run();
+  await w.keeper(w.memory()).look();
+  expect(w.asked).toHaveLength(1);
+  w.clock.now += 10 * 60_000;
+  await w.keeper(w.memory()).look();
+  expect(w.asked).toHaveLength(2);
+  expect(w.asked[1]).not.toBe(w.asked[0]!);
+});
+
+test("a lead's failed switch that does not come out holds the lead: it is said once and nothing is sent; another's switch is not touched", async () => {
+  for (const [how, take] of [["no answer", async () => { throw new Error("no answer"); }], ["Paseo says that it is not there", async () => false]] as const) {
+    const w = brokenLead(), k = w.keeper(w.memory());
+    await k.look();
+    // its account has room again: it would be told to go on
+    w.rest("usage limit reached|" + (now / 1000 - 5)); w.f.full = false; w.f.target = 100; w.clock.now += 11 * 60_000;
+    w.port.withdrawQueued = take;
+    await k.look(); await k.look(); await k.look();
+    expect([how, w.asked.length, w.sent, w.queue.length]).toEqual([how, 1, [], 1]);
+    expect(w.logs.filter((l) => l.includes("lead bbbbbbb on home has a move in its queue that failed and could not be taken out") && l.endsWith(how))).toHaveLength(1);
+  }
+  // a queue that does not read is not said to hold one that failed
+  const dark = brokenLead(), look = dark.keeper(dark.memory());
+  await look.look(); dark.rest();
+  dark.port.failedSwitch = async () => { throw new Error("Failed to list the agent queue: no answer"); };
+  await look.look(); await look.look();
+  expect(dark.logs.filter((l) => l.includes("lead bbbbbbb on home is held: its queue does not read, and a move that failed may stand there"))).toHaveLength(1);
+  expect([dark.asked.length, dark.sent]).toEqual([1, []]);
+  // one that a person asked for, or that is of before the ids: said once, left there, and nothing is sent
+  for (const old of [false, true]) {
+    const w = brokenLead();
+    await w.keeper(w.memory()).look(); w.rest("usage limit reached|" + (now / 1000 - 5)); w.f.full = false; w.f.target = 100; w.clock.now += 11 * 60_000;
+    if (old) { const file = join(w.dir, "memory.json"), kept = JSON.parse(readFileSync(file, "utf8")); delete kept.sent; writeFileSync(file, JSON.stringify(kept)); }
+    else w.queue[0].id = "by-a-person";
+    const k = w.keeper(w.memory());
+    await k.look(); await k.look();
+    expect([old, w.out, w.queue.length, w.sent]).toEqual([old, [], 1, []]);
+    expect(w.logs.filter((l) => l.includes("lead bbbbbbb") && l.includes("it is to other and has no message id that is known here"))).toHaveLength(1);
+  }
+  // a daemon that takes no id gets the switch as before
+  const old = brokenLead(); old.port.movesOnce = async () => false;
+  await old.keeper(old.memory()).look();
+  expect(old.asked).toEqual([undefined]);
+});
+
+test("an account that does not open is tried again after ten minutes, an hour, and then six hours, with one line for each try, over a restart too; once it opens that is over", async () => {
+  for (const role of ["lead", "doer"]) {
+    const w = role === "lead" ? brokenLead() : broken(), a = role === "lead" ? w.lead : w.a, look = () => (role === "lead" ? w.keeper((w as any).memory()) : (w as any).keeper()).look();
+    const tries: number[] = [], lines: number[] = [];
+    let turn = 0;
+    for (let i = 0; i < 24 * 12; i++) {
+      const before = w.asked.length, said = w.logs.length;
+      Object.assign(a, { status: "running", busy: true, activeTurnId: "t" + turn });
+      await look();
+      if (w.asked.length > before) {
+        tries.push((w.clock.now - now) / 60_000); turn++;
+        // its turn runs on for a look
+        await look();
+        Object.assign(a, { status: "idle", busy: false });
+        await look();
+        lines.push(w.logs.slice(said).filter((l) => l.includes("other")).length);
+      }
+      w.clock.now += 5 * 60_000;
+    }
+    expect([role, tries]).toEqual([role, [0, 10, 70, 430, 790, 1150]]);
+    // the first one is said when it is asked and, of a doer, while it waits for the turn's end, as before; and when it failed
+    expect([role, lines]).toEqual([role, [role === "lead" ? 2 : 3, 1, 1, 1, 1, 1]]);
+    expect(w.logs.findLast((l) => l.includes("other"))).toContain("Paseo could not open it on other (6 times in a row): other is not tried again before");
+    a.provider = "other"; w.f.full = false;
+    await look(); await look();
+    expect(w.logs.filter((l) => l.includes("is on other now: Paseo opened it there after 6 failed tries"))).toHaveLength(1);
+  }
+});
+
+test("a lead's switch that waited for longer than a move is remembered, and failed then, is taken out too", async () => {
+  const w = brokenLead();
+  await w.keeper(w.memory()).look();
+  w.clock.now += 9 * 3_600_000; w.rest();
+  await w.keeper(w.memory()).look();
+  expect(w.out).toHaveLength(1);
+  expect(w.out).toEqual([w.asked[0]!]);
+});
+
+test("a switch that Paseo says is not there when it is taken out: nothing goes out in that look, and the next one plans again", async () => {
+  for (const role of ["lead", "doer"]) {
+    const w = role === "lead" ? brokenLead() : broken(), k = role === "lead" ? w.keeper((w as any).memory()) : (w as any).keeper();
+    w.cfg.rotation = { accounts: ["claude", "other", "third"], switchAt: 95 }; w.f.installed = ["claude", "other", "third"];
+    w.local.providerBases = async () => ({ other: "codex", third: "codex" }); w.local.providerModes = async () => ({ other: ["auto-review"], third: ["auto-review"], claude: ["auto"] });
+    w.local.usage = async () => Object.entries({ claude: 97, other: 5, third: 50 }).map(([account, usedPct]) => ({ id: account, status: "available", error: "", windows: [{ id: "5h", usedPct, resetsAt: "" }] }));
+    await k.look(); w.rest("usage limit reached|" + (now / 1000 + 6 * 3600));
+    w.port.withdrawQueued = async () => { w.queue.length = 0; return false; };
+    await k.look();
+    expect([role, w.asked.length]).toEqual([role, 1]);
+    expect(w.logs.filter((l) => l.includes("Paseo says that it is not there"))).toHaveLength(1);
+    await k.look();
+    expect([role, w.asked.length, w.queue.map((x: any) => x.to)]).toEqual([role, 2, ["third"]]);
+  }
+});
+
+test("what waited behind a failed switch goes on when it is out, or is said to wait; the agent is not planned in that look", async () => {
+  for (const role of ["lead", "doer"]) for (const [went, words] of [[true, "; 2 messages that waited behind it went to it"], [false, "; 2 messages that waited behind it stay held until the next one comes"], [null, "; whether messages wait in its queue does not read"]] as const) {
+    const w = role === "lead" ? brokenLead() : broken(), k = role === "lead" ? w.keeper((w as any).memory()) : (w as any).keeper(), let_: string[] = [];
+    await k.look(); w.rest();
+    w.port.letGo = async (x: string) => { let_.push(x); expect(w.queue).toEqual([]); if (went === null) throw new Error("no answer"); return { n: 2, went }; };
+    await k.look();
+    expect([role, went, let_.length, w.asked.length]).toEqual([role, went, 1, 1]);
+    expect(w.logs.filter((l) => l.endsWith(words))).toHaveLength(1);
+  }
+});
+
+for (const role of ["doer", "lead"]) test("a " + role + " that was stopped for its move, whose switch failed, is told to go on where it is, and is not moved there again at once", async () => {
+  const w = role === "doer" ? broken() : brokenLead(), a = role === "doer" ? w.a : w.lead, k = w.keeper(role === "lead" ? (w as any).memory() : undefined), sent: string[] = [];
+  w.cfg.rotationStrategy = { running: "interrupt" };
+  w.port.movesOnce = async () => true;
+  a.activeTurnId = "t1";
+  w.port.switching = async () => w.queue.length > 0;
+  w.port.failedSwitch = async () => (w.queue[0] && a.status !== "running" ? w.queue[0] : null);
+  w.port.cancelAgent = async () => { Object.assign(a, { status: "idle", busy: false, activeTurnId: undefined }); };
+  w.port.send = async (_to: string, text: string) => { sent.push(text); Object.assign(a, { status: "running", busy: true, activeTurnId: "t2" }); return {}; };
+  await k.look();
+  expect(w.asked).toHaveLength(1);
+  w.clock.now += 60_000;
+  await k.look();
+  expect([w.out, w.queue]).toEqual([[w.asked[0]], []]);
+  expect(sent.length).toBe(1);
+  expect(sent[0]).toContain("the move did not go: you are still on claude");
+  expect(w.logs.filter((l) => l.includes(" goes on on claude: Paseo could not open it on other: other is not tried again before 2026-12-24T08:11Z"))).toHaveLength(1);
+  w.clock.now += 60_000;
+  await k.look();
+  expect(w.asked).toHaveLength(1);
+});
+
+/** A controller that stops right after the switch is out of the queue: its call never comes back. */
+const stopsAfterIt = (w: { port: any; out: string[] }) => { const take = w.port.withdrawQueued; w.port.withdrawQueued = async (...x: unknown[]) => { await take(...x); w.port.withdrawQueued = take; return new Promise(() => {}); }; };
+const seenOut = async (w: { out: string[] }) => { while (w.out.length === 0) await Bun.sleep(1); };
+
+test("what waited behind a failed switch goes on at a later look when the controller stopped in between, or its queue did not read: asked until it says how many there are", async () => {
+  for (const role of ["lead", "doer"]) for (const how of ["stopped", "unread"]) {
+    const w = role === "lead" ? brokenLead() : broken(), look = () => (role === "lead" ? w.keeper((w as any).memory()) : (w as any).keeper()).look(), let_: string[] = [];
+    await look(); w.rest();
+    let dark = how === "unread";
+    w.port.letGo = async (x: string) => { let_.push(x); if (dark) throw new Error("no answer"); return { n: 2, went: true }; };
+    if (how === "stopped") { stopsAfterIt(w); void look(); await seenOut(w); }
+    else { await look(); await look(); }
+    expect([role, how, let_.length]).toEqual([role, how, how === "stopped" ? 0 : 2]);
+    dark = false; let_.length = 0;
+    await look(); await look();
+    expect([role, how, let_.length, w.out.length, w.asked.length]).toEqual([role, how, 1, 1, 1]);
+    expect(w.logs.filter((l) => l.includes(" is on claude still: 2 messages that waited behind its failed switch went to it"))).toHaveLength(1);
+  }
+});
+
+test("a controller that stops while it writes that a doer's switch was taken out leaves no dispatch that may have gone out", async () => {
+  const w = broken(), real = launchStore.replace;
+  await w.keeper().look(); w.rest();
+  const spy = spyOn(launchStore, "replace").mockImplementationOnce((path, text, by = path + ".tmp") => { writeFileSync(by, text); throw new Error("stopped"); });
+  try { await w.keeper().look(); } finally { spy.mockRestore(); }
+  expect(launchStore.replace).toBe(real);
+  expect(w.out).toEqual([]);
+  await w.keeper().look();
+  expect(w.logs.filter((l) => l.includes("unconfirmed"))).toEqual([]);
+  expect(w.out).toEqual([w.asked[0]!]);
+  // the look that stopped may count as a try of its own: the next one comes after an hour at the latest
+  w.clock.now += 61 * 60_000; w.run("t2");
+  await w.keeper().look();
+  expect(w.asked).toHaveLength(2);
+});
+
+test("each account and each try of a doer's move has a message id of its own, also in one turn: Paseo takes an id once", async () => {
+  const w = broken(), went: string[] = [], swap = w.port.switchProvider;
+  w.cfg.rotation = { accounts: ["claude", "other", "third"], switchAt: 95 }; w.f.installed = ["claude", "other", "third"];
+  w.local.providerBases = async () => ({ other: "codex", third: "codex" }); w.local.providerModes = async () => ({ other: ["auto-review"], third: ["auto-review"], claude: ["auto"] });
+  w.local.usage = async () => Object.entries({ claude: 97, other: 5, third: 50 }).map(([account, usedPct]) => ({ id: account, status: "available", error: "", windows: [{ id: "5h", usedPct, resetsAt: "" }] }));
+  w.port.switchProvider = async (...x: any[]) => { went.push(x[1].provider); return swap(...x); };
+  // the same last message all the time: no turn takes one
+  const stop = () => { w.rest("usage limit reached|" + (now / 1000 + 6 * 3600)); };
+  stop(); w.ledger({ kind: "leg", leg: "task", state: "now", review: "building", owner: "paseo-aaaaaaa", worker: id });
+  for (let i = 0; i < 3; i++) { await w.keeper().look(); await w.keeper().look(); w.clock.now += 11 * 60_000; }
+  expect(went).toEqual(["other", "third", "other", "third"]);
+  expect(new Set(w.asked).size).toBe(w.asked.length);
+});
+
+test("a doer's old switch is left in the queue when the doer is no longer on the account it was to leave", async () => {
+  const w = broken();
+  await w.keeper().look();
+  w.rest(); w.a.provider = "third";
+  await w.keeper().look();
+  expect([w.out, w.queue.length]).toEqual([[], 1]);
+  w.a.provider = "claude";
+  await w.keeper().look();
+  expect(w.out).toEqual([w.asked[0]!]);
+});
+
+for (const role of ["doer", "lead"]) test("a " + role + " whose turn was stopped and whose switch failed is not moved there at once by a controller that stopped right after it took the switch out, nor by one that stopped before", async () => {
+  for (const when of ["before", "after"]) {
+    const w = role === "doer" ? broken() : brokenLead(), a = role === "doer" ? w.a : w.lead, look = () => w.keeper(role === "lead" ? (w as any).memory() : undefined).look(), sent: string[] = [];
+    w.cfg.rotationStrategy = { running: "interrupt" };
+    Object.assign(w.port, { movesOnce: async () => true, switching: async () => w.queue.length > 0, failedSwitch: async () => (w.queue[0] && a.status !== "running" ? w.queue[0] : null),
+      cancelAgent: async () => { Object.assign(a, { status: "idle", busy: false, activeTurnId: undefined }); },
+      send: async (_to: string, text: string) => { sent.push(text); Object.assign(a, { status: "running", busy: true, activeTurnId: "t2" }); return {}; } });
+    a.activeTurnId = "t1";
+    await look();
+    expect(w.asked).toHaveLength(1);
+    w.clock.now += 60_000;
+    const take = w.port.withdrawQueued;
+    let called = false;
+    w.port.withdrawQueued = async (...x: unknown[]) => { if (when === "after") await take(...x); called = true; w.port.withdrawQueued = take; return new Promise(() => {}); };
+    void look(); while (!called) await Bun.sleep(1);
+    w.clock.now += 60_000;
+    await look();
+    expect([role, when, w.asked.length, w.queue.length, sent.length]).toEqual([role, when, 1, 0, 1]);
+    expect(sent[0]).toContain("the move did not go: you are still on claude");
+    expect(w.logs.filter((l) => l.includes(" goes on on claude: Paseo could not open it on other"))).toHaveLength(1);
+  }
+});
+
+test("a lead that waits for a word to go on, while its queue does not read, is said once, and gets the word when it reads", async () => {
+  const w = brokenLead(), k = w.keeper(w.memory());
+  w.rest("usage limit reached|" + (now / 1000 - 5)); w.f.full = false; w.f.target = 100;
+  let n = 0;
+  w.port.switching = async () => { throw new Error("Failed to list the agent queue: no answer " + ++n); };
+  await k.look(); await k.look(); await k.look();
+  expect(w.sent).toEqual([]);
+  expect(w.logs.filter((l) => l.includes("told to go on"))).toEqual(["accounts: lead bbbbbbb on home is not told to go on: its queue does not read: Failed to list the agent queue: no answer 1"]);
+  w.port.switching = async () => false;
+  await k.look();
+  expect(w.sent).toHaveLength(1);
+});
+
+test("a doer that lost its place after its turn was stopped is not moved and not told to go on", async () => {
+  const w = world(), sent: string[] = [];
+  w.cfg.rotationStrategy = { running: "interrupt" };
+  w.local.movesOnce = async () => true;
+  w.a.activeTurnId = "t1";
+  book(w.dir, { agentId: id, serverId: "" });
+  w.local.send = async (_to, text) => { sent.push(text); return {}; };
+  let lose = true;
+  w.local.cancelAgent = async () => { Object.assign(w.a, { status: "idle", busy: false, activeTurnId: undefined }); if (lose) { lose = false; throw new Error("no answer"); } };
+  const k = w.keeper();
+  await k.look();
+  book(w.dir);
+  for (let i = 0; i < 3; i++) { w.clock.now += 60_000; await k.look(); }
+  expect([w.events, sent]).toEqual([[], []]);
+  expect(w.logs.filter((l) => l.includes("it has no place in the book of p/m's doers"))).toHaveLength(1);
+  // with its place the same move goes on
+  book(w.dir, { agentId: id, serverId: "" });
+  w.clock.now += 60_000; await k.look();
+  expect(w.events.map((e) => e.opts.provider)).toEqual(["other"]);
+});
+
+test("the daemon port gives a switch that failed: held, not one that waits or runs; and takes one item out", async () => {
+  const { portOn } = await import("../server/daemon-port.ts");
+  const sw = { id: "e1", held: true, state: "queued", providerSwitch: { provider: "other" } };
+  for (const [items, want] of [[[sw, { id: "m", held: true, state: "queued" }], { id: "e1", to: "other" }], [[{ ...sw, held: false }], null], [[{ ...sw, state: "dispatching" }], null], [[{ id: "m", held: true, state: "queued" }], null], [[], null]] as const) {
+    expect(await portOn({ listAgentQueue: async () => ({ held: true, items }) }).failedSwitch!(id)).toEqual(want);
+  }
+  // a daemon with no queue has none that failed; one that does not answer may have one
+  const on = (features: Record<string, boolean>) => portOn({ getLastServerInfoMessage: () => ({ features }), listAgentQueue: async () => { throw new Error("no answer"); } }).failedSwitch!(id);
+  expect(await on({})).toBe(null);
+  await expect(on({ agentMessageQueue: true })).rejects.toThrow("no answer");
+  const calls: unknown[] = [];
+  const p = portOn({ withdrawAgentQueueItem: async (...x: unknown[]) => { calls.push(x); return { withdrawn: calls.length === 1 }; } });
+  expect([await p.withdrawQueued!(id, "e1"), await p.withdrawQueued!(id, "e1")]).toEqual([true, false]);
+  expect(calls[0]).toEqual([id, "e1"]);
+  // what waits behind it goes with the last of them, up to the next switch, with no turn cut
+  const m = (n: string, held = true) => ({ id: n, held, state: "queued" }), went: unknown[] = [];
+  for (const [items, want] of [[[], { n: 0, went: false }], [[m("a", false)], { n: 0, went: false }], [[m("a"), m("b")], { n: 2, went: true }], [[m("a"), sw, m("b")], { n: 1, went: true }]] as const) {
+    expect(await portOn({ listAgentQueue: async () => ({ held: true, items }), promoteAgentQueueItem: async (...x: unknown[]) => { went.push(x); return { promoted: true }; } }).letGo!(id)).toEqual(want);
+  }
+  expect(went).toEqual([[id, "b", "steer"], [id, "a", "steer"]]);
+  // a daemon that cannot set them off
+  expect(await portOn({ listAgentQueue: async () => ({ held: true, items: [m("a")] }) }).letGo!(id)).toEqual({ n: 1, went: false });
+});
+
 test("a fifth doer recovers when the page names all five, and not when it leaves one out", async () => {
   const w = world(), before = ["11111111", "22222222", "33333333", "44444444"].map((x) => x + "-dddd-4ddd-8ddd-dddddddddddd");
   before.forEach((other, i) => w.home.push({ ...structuredClone(w.a), id: other, createdAt: new Date(now - (600 - i) * 1000).toISOString(), status: "closed",
@@ -1132,5 +1525,23 @@ test("a stopped Codex doer is moved once, by its recovery: the Codex watch leave
     expect([order, watched]).toEqual([order, [helper.id]]);
     expect([order, w.events.filter(e => e.to === id).map(e => e.opts.provider)]).toEqual([order, ["claude"]]);
     expect(w.events.find(e => e.to === id)!.text).toContain("Mission doer");
+  }
+});
+
+test("a doer's account that was read full and is read no more is out for it still: it moves; a newer reading with room lets it stay", async () => {
+  for (const [second, goes] of [[null, true], [10, false]] as const) {
+    const { a, local, events, keeper } = world(), reset = new Date(now + 3_600_000).toISOString();
+    let claude: number | null = 97;
+    local.usage = async () => [...(claude === null ? [] : [{ id: "claude", status: "available", error: "", windows: [{ id: "weekly", usedPct: claude, resetsAt: reset }] }]),
+      { id: "other", status: "available", error: "", windows: [{ id: "5h", usedPct: 10, resetsAt: "" }] }];
+    const k = keeper();
+    // at rest it is not moved
+    Object.assign(a, { status: "idle", busy: false });
+    await k.look();
+    expect(events).toHaveLength(0);
+    claude = second;
+    Object.assign(a, { status: "running", busy: true });
+    await k.look();
+    expect([second, events.map((e) => e.opts.provider)]).toEqual([second, goes ? ["other"] : []]);
   }
 });

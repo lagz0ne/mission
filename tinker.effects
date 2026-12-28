@@ -1,5 +1,6 @@
 # tinker.effects 1
 account.clean-turns value writes{}
+account.fullOuts value writes{}
 account.heartbeatAnswers value writes{}
 account.heartbeatOuts value writes{}
 account.limit-reset value writes{}

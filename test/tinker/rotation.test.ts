@@ -1,7 +1,7 @@
 // The account a new lead runs on (src/mission/accounts.ts): the one with the most room; out ones are skipped until their
 // window resets; no rotation in the config: the lead as before.
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { portOn } from "../../server/daemon-port.ts";
@@ -774,4 +774,145 @@ test("partial reads cannot bounce a lead between two full accounts; a slow profi
     } finally { jest.useRealTimers(); }
     expect({ partial, sent }).toEqual({ partial: [], sent: ["claude-b>claude"] });
   } finally { k.close(); rmSync(dir, { recursive: true }); }
+});
+
+/** A machine whose accounts read what usage says at each look, by a controller that has only the memory's file when it starts
+ *  again: one lead on claude-b. */
+function lookers(accounts: string[], model = "claude-opus-5-5") {
+  const dir = mkdtempSync(join(tmpdir(), "stays-full-")), said: string[] = [], sent: string[] = [], one: PortAgent = { ...lead("aaaaaaa-1", "claude-b", "running"), model };
+  const box = { hour: 0, usage: [] as PortUsage[] | null, profiles: true };
+  const port = { agents: async () => [structuredClone(one)], usage: async () => { if (!box.usage) throw new Error("usage down"); return box.usage; },
+    rotationProfiles: async () => { if (!box.profiles) throw new Error("config down"); return { bases: KINDS, keys: new Map() }; },
+    switchProvider: async (_id: string, to: { provider: string }) => { sent.push(to.provider); } } as unknown as PaseoPort;
+  const start = () => keepAccounts({ cfg: { ...base, rotation: { accounts, switchAt: 95 } }, probeFile: join(dir, "account-probes.json"), ports: async () => ({ ports: [{ name: "box", id: "srv", port }], close: async () => {} }), say: (l) => said.push(l), now: () => NOW + box.hour * 3_600_000, everyMs: 0,
+    memory: accountMemory(() => NOW + box.hour * 3_600_000, memoryFile(join(dir, "memory.json"))) });
+  return { box, said, sent, one, start, file: join(dir, "memory.json"), end: () => { rmSync(dir, { recursive: true }); } };
+}
+const week = (id: string, usedPct: number | null, h: number | null, window = "weekly"): PortUsage => ({ id, status: "available", error: "", windows: [{ id: window, usedPct, resetsAt: h === null ? "" : at(h) }] });
+const KEPT_WORD = "takes no lead until";
+
+test("a window read full stays full while nothing newer reads, over a restart too: no lead goes there, said once; a reading with room counts at once", async () => {
+  for (const restart of [false, true]) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      let k = t.start();
+      const look = async (h: number, usage: PortUsage[] | null) => { Object.assign(t.box, { hour: h, usage }); if (restart) k = t.start(); await k.look(); };
+      // 98 % of its week; the lead's own account has room still
+      await look(0, [week("claude", 98, 82), week("claude-b", 40, 90)]);
+      // then no reading of it (no open agent), and the lead's account fills up
+      await look(1, [week("claude-b", 97, 90)]);
+      await look(1.1, null);
+      // listed, but with nothing said of it, or not read: no reading
+      await look(1.2, [week("claude", null, 82), week("claude-b", 97, 90)]);
+      await look(1.3, [{ id: "claude", status: "unavailable", error: "", windows: [] }, week("claude-b", 97, 90)]);
+      await look(1.4, [week("claude-b", 97, 90)]);
+      expect([restart, t.sent]).toEqual([restart, []]);
+      const words = t.said.filter((l) => l.includes(KEPT_WORD));
+      expect(new Set(words)).toEqual(new Set([`accounts: claude on box takes no lead until ${at(82)}: weekly was at 98 % when it was last read, and nothing newer reads. So aaaaaaa (p/m) stays on claude-b`]));
+      // once by each controller
+      if (!restart) expect(words).toHaveLength(1);
+      await look(2, [week("claude", 10, 82), week("claude-b", 97, 90)]);
+      expect([restart, t.sent]).toEqual([restart, ["claude"]]);
+      expect(readFileSync(t.file, "utf8")).not.toContain("srv\\nclaude\"");
+    } finally { t.end(); }
+  }
+});
+
+test("a full window is kept until its own reset and no longer; one with no reset time, or an account never read, is as before", async () => {
+  // what the first look reads of claude, when the second comes with no reading of it, and whether the lead goes there
+  const cases: [string, PortUsage[], number, boolean][] = [
+    ["before the reset", [week("claude", 98, 5)], 4.9, false], ["after the reset", [week("claude", 98, 5)], 5.1, true],
+    ["no reset time", [week("claude", 98, null)], 1, true], ["never read", [], 1, true], ["under switchAt", [week("claude", 94, 82)], 1, true],
+    ["refused by a reading", [{ id: "claude", status: "error", error: "token expired", windows: [] }], 1, true]];
+  for (const [what, first, h, goes] of cases) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      const k = t.start();
+      t.box.usage = [...first, week("claude-b", 40, 90)];
+      await k.look();
+      Object.assign(t.box, { hour: h, usage: [week("claude-b", 97, 90)] });
+      await k.look();
+      expect([what, t.sent, t.said.some((l) => l.includes(KEPT_WORD))]).toEqual([what, goes ? ["claude"] : [], !goes]);
+    } finally { t.end(); }
+  }
+});
+
+test("a model's own window that was read full stays full for leads on that model only", async () => {
+  for (const [model, window, goes] of [["claude-fable-5-2", "weekly_model_fable", false], ["claude-opus-5-5", "weekly_model_fable", true], ["claude-opus-5-5", "weekly_model_omelette", false], ["claude-opus-5-5", "weekly_surface_web", true]] as const) {
+    const t = lookers(["claude", "claude-b"], model);
+    try {
+      const k = t.start();
+      // haiku's is full too: no reason of this lead's
+      t.box.usage = [{ ...week("claude", 100, 82, window), windows: [week("claude", 100, 82, "weekly_model_haiku"), week("claude", 100, 82, window)].flatMap((u) => u.windows) }, week("claude-b", 40, 90)];
+      await k.look();
+      t.box.usage = [week("claude-b", 97, 90)];
+      await k.look();
+      expect([model, window, t.sent, t.said.filter((l) => l.includes(KEPT_WORD)).map((l) => l.split(": ")[2]?.split(" was ")[0])]).toEqual([model, window, goes ? ["claude"] : [], goes ? [] : [window]]);
+    } finally { t.end(); }
+  }
+});
+
+test("a lead on an account that was read full leaves it also when that account reads no more; another account that is known to have room takes it, with no word", async () => {
+  const t = lookers(["claude", "claude-b", "claude-c"]);
+  try {
+    const k = t.start();
+    t.one.status = "idle";
+    t.box.usage = [week("claude", 98, 82), week("claude-b", 97, 90), week("claude-c", 20, 90)];
+    await k.look();
+    t.one.status = "running";
+    t.box.usage = [week("claude-c", 20, 90)];
+    await k.look();
+    expect(t.sent).toEqual(["claude-c"]);
+    expect(t.said.filter((l) => l.includes(KEPT_WORD))).toEqual([]);
+  } finally { t.end(); }
+});
+
+test("a look that cannot tell whose login a reading is neither ends nor makes a kept window", async () => {
+  for (const [pct, first] of [[10, 98], [98, 10]] as const) {
+    const t = lookers(["claude", "claude-b"]);
+    try {
+      const k = t.start();
+      t.box.usage = [week("claude", first, 82), week("claude-b", 40, 90)];
+      await k.look();
+      Object.assign(t.box, { profiles: false, usage: [week("claude", pct, 82), week("claude-b", 40, 90)] });
+      await k.look();
+      Object.assign(t.box, { profiles: true, usage: [week("claude-b", 97, 90)] });
+      await k.look();
+      expect([first, t.sent]).toEqual([first, first === 98 ? [] : ["claude"]]);
+    } finally { t.end(); }
+  }
+});
+
+test("the kept windows by themselves: two keepers with a point of their own, an older reading, a window listed without a percentage, and the file's faults", () => {
+  const dir = mkdtempSync(join(tmpdir(), "kept-windows-")), path = join(dir, "memory.json");
+  let clock = NOW;
+  const open = () => accountMemory(() => clock, memoryFile(path));
+  try {
+    let m = open();
+    const full = (usage: PortUsage[] | null, switchAt = 95) => m.full("home", usage, switchAt).map((l) => [l.id, l.until, l.model ?? ""]);
+    const until = NOW + 82 * 3_600_000, both = { ...week("claude", 92, 82), windows: [...week("claude", 92, 82).windows, { id: "five_hour", usedPct: 97, resetsAt: at(2) }] };
+    // what this look shows itself is no kept one
+    expect([full([both], 90), full([both], 95)]).toEqual([[], []]);
+    expect([full(null, 90), full(null, 95)]).toEqual([[["claude", until, ""], ["claude", NOW + 2 * 3_600_000, ""]], [["claude", NOW + 2 * 3_600_000, ""]]]);
+    expect(m.full("other", null, 90)).toEqual([]);
+    // the app's reading of half an hour ago says less than the kept one
+    clock += 60_000;
+    expect(full([{ ...week("claude", 5, 82), at: NOW - 1_800_000 }], 95)).toHaveLength(1);
+    // one window read again, the other listed with nothing said
+    expect(full([{ ...both, windows: [{ id: "weekly", usedPct: null, resetsAt: at(82) }, { id: "five_hour", usedPct: 3, resetsAt: at(2) }] }], 90)).toEqual([["claude", until, ""]]);
+    m = open();
+    expect(full(null, 90)).toEqual([["claude", until, ""]]);
+    // asked without a look: nothing is kept or dropped
+    expect(m.full("home", [week("claude", 1, 82), week("claude-b", 100, 82)], 90, false)).toEqual([]);
+    expect(full(null, 90)).toEqual([["claude", until, ""]]);
+    clock = until;
+    expect(full(null, 90)).toEqual([]);
+    clock = NOW;
+    const entry = { at: NOW, from: 95, windows: [{ id: "weekly", usedPct: 98, until }] };
+    for (const [list, n] of [[[["home\nclaude", entry]], 1], [[["home\nclaude", { ...entry, at: NOW + 3_600_000 }]], 0], [[["home", entry]], 0], [[["home\nclaude", { ...entry, windows: [null, { id: "weekly" }] }]], 0], ["x", 0], [[null, 3, ["home\nclaude"]], 0]] as const) {
+      writeFileSync(path, JSON.stringify({ version: 1, full: list }));
+      m = open();
+      expect([JSON.stringify(list), full(null).length]).toEqual([JSON.stringify(list), n]);
+    }
+  } finally { rmSync(dir, { recursive: true }); }
 });

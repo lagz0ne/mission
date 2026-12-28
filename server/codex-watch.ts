@@ -51,7 +51,7 @@ export const CLOSE_MS = 10_000;
 export const HANDOFF = "Weekly Codex limit handoff. Retain the same role and mission. Continue only work left unfinished by the preceding turn, respecting all approval and pause requirements. If idle or finished, reply READY only and wait.";
 
 /** What the watch needs of a daemon: its agents, its accounts on, its providers' bases and usage, its queues, and a move. */
-export type CodexWatchPort = Pick<PaseoPort, "agents" | "providers" | "providerBases" | "queued" | "switching" | "switchProvider" | "usage" | "rotationProfiles" | "timeline">;
+export type CodexWatchPort = Pick<PaseoPort, "agents" | "providers" | "providerBases" | "queued" | "switching" | "movesOnce" | "switchProvider" | "usage" | "rotationProfiles" | "timeline">;
 
 export interface KeepCodexWatch {
   /** the word, read at each look ("codexWatch" in the config); none: the watch does nothing */
@@ -138,7 +138,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
     const found = memory.limits(key, await memory.news(key, port, live.run(p.limits, { input: { agents, now: at } }), (said) => live.run(p.reset, { input: said })), ids, undefined, [...roomy, ...beats.filter((b) => b.ok === true).map((b) => ({ ...b, turn: true }))],
       (id, refused) => o.say?.(`codex watch: ${id} on ${key} ${refused ? "works again after its login was refused" : "has room: the limit kept from before this controller started is dropped"}`),
       (id) => o.say?.(`codex watch: ${weekLine(id, key, agents, at)}`));
-    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed], ids, switchAt, model } });
+    const list = live.run(p.rooms, { input: { usage, now: at, limits: [...found, ...failed, ...memory.full(key, usage, switchAt)], ids, switchAt, model } });
     const busy: Record<string, number> = {};
     for (const a of agents) {
       const id = (a.provider ?? "").split("/")[0] ?? "";
@@ -247,13 +247,14 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
           let asks = false;
           const mode = word.modes[a.mode ?? ""] ?? word.modes["*"] ?? null;
           try {
-            const left = await within(memory.move("Codex watch", key, port, a, provider, () => {
+            const left = await within(memory.move("Codex watch", key, port, a, provider, async (event) => {
               // pending before the call: a move that fails or is cut off may still be queued on the daemon (the link gives
               // no clear refusal), so it is asked again only after RETRY_MS, never at the next look
               asks = true;
               state.pending = { ...state.pending, [a.id]: now() };
               save();
-              return swap(a.id, { provider, model: word.model, mode, thinking: word.thinking }, HANDOFF);
+              // by its id the rotation knows it again when it fails inside the daemon (server/rotation.ts)
+              await swap(a.id, { provider, model: word.model, mode, thinking: word.thinking }, HANDOFF, ...(await port.movesOnce?.() === true ? [event] : []));
             }, true), callMs, "the move");
             if (left) tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} is left: ${left}`);
             else tell(`codex watch: ${name}: agent ${a.id.slice(0, 8)} (${a.labels.role === "lead" ? "lead" : a.status}) moves to ${provider}/${word.model}`);

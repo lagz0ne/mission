@@ -9,6 +9,7 @@
 // stopped on Claude's usage limit ("You've hit your session limit · resets 3pm (UTC)"), until the reset that text says.
 import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
 import { accountWindow, AHEAD_MS, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
+import { afterLook, fullLimits, keptRead } from "../../shared/full-window.ts";
 import { providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
@@ -256,6 +257,24 @@ export const refusalOuts = operation({
       // one kept ahead of now was written before the clock was set back, as the memory reads it
       if (on !== input.host || !id || typeof o.at !== "number" || typeof o.here !== "number" || o.here > input.now + AHEAD_MS) return [];
       return [{ id, until: Math.max(o.at + REFUSED_MS, input.now + BEAT_DAY_MS), why: "login refused", refused: o.at }];
+    });
+  },
+});
+
+/** The windows that the controller's memory holds full on one host (host as in modelOuts) and that usage, read now, says nothing
+ *  newer of: with no agent open there an account reads nothing, which is not room. None without a rotation. */
+export const fullOuts = operation({
+  label: "account.fullOuts",
+  depends: { cfg, host: host.required },
+  run: (d, { input }: Operation.Ctx<{ host: string; now: number; usage: PortUsage[] | null }>): Limit[] => {
+    const rot = d.cfg.rotation;
+    if (input.host === "" || !rot) return [];
+    let said: unknown = null;
+    try { said = JSON.parse(d.host.get().read(`${d.cfg.ledgerDir}/${MEMORY_FILE}`) ?? "null"); } catch { return []; }
+    const all: unknown = typeof said === "object" && said !== null ? Reflect.get(said, "full") : null;
+    return (Array.isArray(all) ? all : []).flatMap((x: unknown) => {
+      const r = keptRead(x, input.now);
+      return r && r.host === input.host ? fullLimits(r.id, afterLook(r.last, input.usage?.find((u) => u.id === r.id), rot.switchAt, input.now).holds, rot.switchAt) : [];
     });
   },
 });

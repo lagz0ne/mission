@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { named, observeRecovery, ofMission, recover, releaseRecovery, resting, Stays, unsafe } from "./doer-heal.ts";
+import { Asked, didNotGo, named, observeRecovery, ofMission, recover, releaseRecovery, resting, standing, Stays, takeBack, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -13,7 +13,7 @@ import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts"
 // waits on it is told to go on (src/mission/accounts.ts planResumes), once each 10 min at most. One whose login was refused
 // is told once, when a turn or a heartbeat was answered there.
 import { beatOutMs, PROBE_OUT_MS } from "../shared/beat-pace.ts";
-import { modelNow, readsUsed } from "../shared/model-window.ts";
+import { limitCounts, modelNow, readsUsed } from "../shared/model-window.ts";
 import { providerFamily, unproven } from "../shared/provider-mode.ts";
 import { createHash } from "node:crypto";
 import { capsule, createScope, operation } from "@tinkered/core";
@@ -22,7 +22,7 @@ import { accountRooms, cleanTurns, LIMIT, type Limit, limitReset, MODEL_LIMIT, t
 import { cfg } from "mission-core/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
-import { type AccountMemory, accountMemory, GO_ONS, type Good, ON_ITS_WAY, TOLD_MS, weekLine } from "./account-memory.ts";
+import { type AccountMemory, accountMemory, type Broke, GO_ONS, type Good, ON_ITS_WAY, TOLD_MS, weekLine } from "./account-memory.ts";
 import { probeWord } from "./heartbeat.ts";
 import { type Probe, probesOf } from "./probe.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
@@ -108,7 +108,13 @@ export interface KeepAccounts {
 const SAID_MOST = 20;
 /** The text of a fault with its numbers and ids out: one that changes only in these is the same reason. */
 const sameFault = (text: string): string => text.replace(/[0-9a-f-]*\d[0-9a-f-]*/gi, "#").slice(0, 200);
+const STANDS = "has a move in its queue that failed and could not be taken out: nothing is sent to it, as its next message would try that move again";
+const shown = (at: number): string => new Date(at).toISOString().slice(0, 16) + "Z";
+/** What is said of a move that failed inside Paseo: a line for each try. */
+const notOpen = (to: string, was: Broke | undefined): string => `Paseo could not open it on ${to}${was && was.n > 1 ? ` (${was.n} times in a row)` : ""}${was ? `: ${to} is not tried again before ${shown(was.until)}` : ""}`;
 const wordsOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** Why an agent with a failed switch is held: it did not come out of the queue, or the queue does not read. */
+const standsBy = (e: unknown): string => (/^Failed to list/.test(wordsOf(e)) ? "is held: its queue does not read, and a move that failed may stand there" : STANDS);
 
 const running = (a: PortAgent): boolean => a.status === "running" || a.status === "initializing";
 /** How long a look waits for the modes of each account, all at once; past it that account's list is not known, and no lead moves to it as another kind. */
@@ -181,6 +187,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
   };
   // the hosts whose accounts' bases did not read at the last look, while the strategy needs them
   const blind = new Set<string>();
+  // the kept readings whose word was said, as the reason that a lead stays
+  const stale = new Set<string>();
   // the fields of the strategy that do not read, as last said
   let unread = "";
   let busy: Promise<Move[]> | null = null, timer: ReturnType<typeof setInterval> | undefined;
@@ -197,10 +205,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         if (s.kind === "sent" && s.why) o.say?.(`${who} moves to ${x.to} after its turn: ${s.why}`);
         if (s.kind === "moved") o.say?.(`${who} is on ${x.to}: its move is done`);
         if (s.kind === "left") o.say?.(`${who} is left: ${s.why}`);
-        if (s.kind === "stayed") o.say?.(`${who} goes on on ${x.from}: ${s.why}`);
+        if (s.failed) memory.didNotGo(key, x.id, x.to);
+        if (s.kind === "stayed") o.say?.(`${who} goes on on ${x.from}: ${s.failed ? notOpen(x.to, memory.broke(key, x.id).find((b) => b.to === x.to)) : s.why}`);
+        if (s.kind === "moved") memory.came(key, { id: x.id, provider: x.to });
         const a = rows.find((r) => r.id === x.id);
         if (x.role === "doer" && a && s.kind !== "moved" && s.kind !== "sent") void releaseRecovery(now0, a, x.event).catch(() => {});
-      });
+        if (s.failed && x.role === "doer" && a) didNotGo(now0, key, a, x, now());
+      }, (x) => standing(now0, routes, key, x.id));
     };
     await halfway();
     if (!now0.rotation) return [];
@@ -228,7 +239,30 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       if (a.labels.project && a.labels.mission) once(a, `accounts: lead ${a.id.slice(0, 7)} on ${name} is not looked at: its labels do not name a mission`);
       return false;
     };
-    const leads = agents.filter((a) => a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && readable(a) && mine(a));
+    // a switch that failed inside the daemon stands first in the queue: it goes before anything is planned or sent. What waited behind
+    // it goes on then, as nothing else sets it off. Gives whether the agent may be planned in this look
+    const cleared = async (a: PortAgent, takeOut: () => Promise<string>): Promise<boolean> => {
+      const who = `accounts: ${a.labels.role} ${a.id.slice(0, 7)} (${a.labels.project}/${a.labels.mission}) on ${name}`, was = memory.came(key, a);
+      if (was) o.say?.(`${who} is on ${a.provider} now: Paseo opened it there after ${was} failed ${was === 1 ? "try" : "tries"}`);
+      try {
+        const to = await takeOut();
+        // also at a later look, when the controller stopped before it, or the queue did not read
+        const behind = await memory.behind(key, a.id, port.letGo);
+        if (!behind) return true;
+        if (!to) {
+          if (behind.n > 0) o.say?.(`${who} is on ${a.provider} still: ${behind.n} message${behind.n === 1 ? "" : "s"} that waited behind its failed switch ${behind.went ? "went to it" : "stay held until the next one comes"}`);
+          return behind.n === 0;
+        }
+        const wait = behind.n < 0 ? "; whether messages wait in its queue does not read" : behind.n === 0 ? "" : `; ${behind.n} message${behind.n === 1 ? "" : "s"} that waited behind it ${behind.went ? "went to it" : "stay held until the next one comes"}`;
+        o.say?.(`${who} is on ${a.provider} still: ${notOpen(to, memory.broke(key, a.id).find((b) => b.to === to))}${wait}`);
+        return behind.n === 0;
+      } catch (e) {
+        once(a, `accounts: ${a.labels.role} ${a.id.slice(0, 7)} on ${name} ${standsBy(e)}: ${wordsOf(e)}`, standsBy(e) + sameFault(wordsOf(e)));
+        return false;
+      }
+    };
+    const leads: PortAgent[] = [];
+    for (const a of agents) if (a.labels.role === "lead" && !mid.includes(a.id) && !bornHand(a.metadata?.mission) && readable(a) && mine(a) && await cleared(a, () => memory.failed(key, port, a))) leads.push(a);
     const c = here(now0, have);
     const ids = every(c);
     const profiles = o.probeFile && port.rotationProfiles
@@ -255,6 +289,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const live = await createScope({ capsules: [p] }).ready;
     // the leads that stay for this look, as no safe mode or no kind is known for their move
     const held = new Map<string, string>();
+    // full when it was last read, with nothing newer: out until its reset. Profiles that do not read leave open whose reading it is
+    const readFull = (u: PortUsage[] | null): Limit[] => memory.full(key, profiles === null ? null : u, c.rotation?.switchAt ?? 100), full = readFull(usage);
     let planned: Move[], goOn: Resume[], known: Limit[], seen: Limit[];
     try {
       // a heartbeat that failed puts its account out too, for a while from that beat (its next beats, or a turn that worked, may say otherwise)
@@ -269,7 +305,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const out = [...outOn(name, key, news, every(c),
         [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await answers(port, clean, refusals(key, news)),
           // nothing asks a Codex account by itself (no cheap model for it), so its usage tells of a new sign-in; a Claude one's does not
-          ...ids.filter((id) => codex(id) && readsUsed(reported, id, now())).map((id) => ({ id, at: now(), reads: true as const }))], agents, codex), ...failed()];
+          ...ids.filter((id) => codex(id) && readsUsed(reported, id, now())).map((id) => ({ id, at: now(), reads: true as const }))], agents, codex), ...failed(), ...full];
       known = out;
       // where a heartbeat or a turn was answered in the last day: an account of another kind with no usage reading takes a lead
       // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
@@ -306,6 +342,18 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const not = Object.fromEntries(leads.map((a) => [a.id, memory.held("rotation", key, a).not]));
       planned = unsure ? [] : (await Promise.all(sides(leads, out, not).map((s) => live.run(p.moves, { input: { usage, now: now(), bases, modes, answered, held: (id: string, why: string) => { held.set(id, why); }, ...s } })))).flat();
       goOn = await live.run(p.resumes, { input: { leads, usage, now: now(), limits: out, worked: memory.worked(key) } });
+      // a lead that would go to an account, had this look taken "nothing read" for room: said once for each such reading
+      if (full.length > 0 && !unsure) for (const a of leads.filter((l) => !planned.some((m) => m.id === l.id))) {
+        const rest = out.filter((l) => !full.includes(l) || l.id === a.provider);
+        for (const s of sides([a], rest, not)) for (const m of await live.run(p.moves, { input: { usage, now: now(), bases, modes, answered, ...s } })) {
+          for (const l of full.filter((x) => x.id === m.to && (x.model === undefined || limitCounts(x.model, modelNow(a))))) {
+            const mark = [key, l.id, l.why, l.until].join("\n");
+            if (stale.has(mark)) continue;
+            stale.add(mark);
+            o.say?.(`accounts: ${l.id} on ${name} takes no lead until ${new Date(l.until).toISOString()}: ${l.why}, and nothing newer reads. So ${a.id.slice(0, 7)} (${a.labels.project ?? "?"}/${a.labels.mission ?? "?"}) stays on ${a.provider}`);
+          }
+        }
+      }
     } finally { await live.close(); }
     const done: Move[] = [];
     // one at rest whose login was refused, with no account to go to: it stands until that login works, said once
@@ -334,13 +382,15 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       try {
         // the turn that runs: it ends first, or is stopped, by the strategy; one that cannot be stopped safely ends first
         let how = "";
-        const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, async () => {
+        const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, async (event) => {
           if (c.rotationStrategy?.running === "interrupt" && who && running(who)) {
-            const no = mover ? await mover.stop(port, key, who, m) : "this controller keeps no moves";
+            const no = mover ? await mover.stop(port, key, who, m, event) : "this controller keeps no moves";
             how = no === "" ? ", its running turn stopped" : `, after its turn (${no})`;
             if (no === "") return;
           }
-          await swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text);
+          // with an id the keeper knows its own switch again in the queue; a daemon that takes none gets it as before
+          const known = await port.movesOnce?.() === true;
+          await swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text, ...(known ? [event] : []));
         });
         if (why) {
           if (!ON_ITS_WAY.includes(why) && left.get(key + "\n" + m.id) !== why) {
@@ -351,7 +401,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         }
         left.delete(key + "\n" + m.id);
         done.push(m);
-        o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} moves from ${m.from} to ${m.to}${how}`);
+        // a try after one that failed is said by how it went: one line for each (cleared, above)
+        if (!memory.broke(key, m.id).some((b) => b.to === m.to)) o.say?.(`accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} moves from ${m.from} to ${m.to}${how}`);
       } catch (e) {
         const line = `accounts: lead ${m.id.slice(0, 7)} (${mission}) on ${name} did not move to ${m.to}: ${e instanceof Error ? e.message : String(e)}`;
         // a stop that fails the same way at each look is said once
@@ -361,6 +412,18 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     for (const r of goOn) {
       try {
+        // a message would set off a switch that stands there. A queue that does not read may hold one: said once, and asked again at each look
+        const there = await port.switching?.(r.id).catch((e: unknown) => {
+          const why = `accounts: lead ${r.id.slice(0, 7)} on ${name} is not told to go on: its queue does not read`;
+          if (left.get(key + "\n" + r.id) !== why) { left.set(key + "\n" + r.id, why); o.say?.(`${why}: ${wordsOf(e)}`); }
+          return null;
+        });
+        if (there === null) continue;
+        if (there) {
+          const lead = leads.find((l) => l.id === r.id);
+          if (lead) once(lead, `accounts: lead ${r.id.slice(0, 7)} on ${name} is not told to go on: a switch waits in its queue`);
+          continue;
+        }
         if (!await memory.tell("rotation", key, r.id, () => port.send(r.id, r.text, { steer: false, from: "", ...(r.worked === undefined ? {} : { messageId: createHash("sha256").update(JSON.stringify([key, r.id, r.worked])).digest("hex") }) }), r.worked, (until) => {
           const why = until === null ? `its login was refused again after ${GO_ONS} words to go on: it is told no more, until a turn of its own ends well`
             : `its login was refused again after it was told to go on: no word before ${new Date(until).toISOString().slice(0, 16)}Z`;
@@ -393,6 +456,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           // no usage and no limit known is not known: what was said is kept
           else if (on && !on.out && on.room !== null) room.add(a.id);
           if (bornDoer(a.metadata?.mission) && await observed(a)) continue;
+          if (its && named(a) && !await cleared(a, async () => {
+            // the Codex watch moves no doer. One that it moved while it had no role, and that was adopted since, is known by the memory's own id
+            return await takeBack(c, key, port, a, now(), (to, first) => { if (first) memory.didNotGo(key, a.id, to); memory.takesOut(key, a.id); }) || memory.failed(key, port, a);
+          })) continue;
           const why = resting(a) || (ids.includes(a.provider!) ? "" : a.provider + " is not an account of the rotation there");
           if (why === "" && its) doers.push(a);
           else if (out.has(a.id)) doerStays(a, why);
@@ -403,15 +470,20 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         for (const a of doers) if (out.has(a.id)) doerStays(a, !routes.length ? "the hosts are not all known" : "what its daemon says of the accounts does not read");
         return done;
       }
+      // not where its last move failed, for a while: another account may have room
+      const failed = new Map(doers.map((a) => [a.id, memory.broke(key, a.id).filter((x) => now() < x.until)]));
+      const not = Object.fromEntries([...failed].map(([id, list]) => [id, list.map((x) => x.to)]));
       const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
         const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed, worked: memory.worked(key) };
-        const moves = await Promise.all(sides(rows, limits, {}).map((s) => check.run(p.moves, { input: { ...input, ...s } })));
+        const moves = await Promise.all(sides(rows, limits, not).map((s) => check.run(p.moves, { input: { ...input, ...s } })));
         return [...moves.flat(), ...await check.run(p.resumes, { input })];
       };
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
       for (const a of doers) if (!proposals.some((x) => x.id === a.id)) {
         if (room.has(a.id)) told.delete(key + "\n" + a.id);
         if (!out.has(a.id) || stands(a)) continue;
+        // where its last move failed, and until when, was said then (cleared): one line for each try
+        if (failed.get(a.id)?.length) continue;
         doerStays(a, unsure ? "which kind each account is does not read" : running(a) && known.some((l) => l.id === a.provider && l.refused !== undefined && l.refused + TOLD_MS > now())
           ? "its login was refused a moment ago, and a turn that runs shows first if that holds" : "no other account that it may go to has room");
       }
@@ -439,14 +511,18 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
               .filter((l) => l.refused === undefined || !seen.some((s) => s.id === l.id && s.refused !== undefined && s.refused >= l.refused!))
               .map(async (l) => l.refused === undefined ? await memory.news(key, port, [l], (said) => check.run(p.reset, { input: said })) : [l]));
             const beats = (o.outs?.(key) ?? []).map(f => ({ id: f.id, until: f.at + beatOutMs(REFUSED.test(f.why)) }));
-            const [fresh] = await propose([a], readings, [...known, ...latest.flat(), ...beats], auth.bases, listed);
+            const [fresh] = await propose([a], readings, [...known.filter((l) => !full.includes(l)), ...readFull(readings), ...latest.flat(), ...beats], auth.bases, listed);
             const why = fresh ? unsafe(a, fresh, c, auth.bases, listed, readings) : "the accounts changed while it was looked at";
             if (!fresh || why) throw new Stays(why);
             return fresh;
           }, current, now, TOLD_MS, sharesTree(name, key, port), c.rotationStrategy?.running === "interrupt" && mover ? (row, plan, event) => mover.stop(port, key, row, plan, event) : undefined);
           if ("to" in result) done.push(result);
-          o.say?.("accounts: recovered doer " + a.id.slice(0,7) + " on " + name);
+          // a move that was asked for is not made yet: it may fail inside the daemon (cleared). A try after one that failed is said
+          // by how it went
+          if (!("to" in result) || !memory.broke(key, a.id).some((b) => b.to === result.to)) o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + ("to" in result ? " is asked to move from " + result.from + " to " + result.to : " is told to go on"));
         } catch (e) {
+          // a try after one that failed is said by how it went
+          if (e instanceof Asked && "to" in proposal && memory.broke(key, a.id).some((b) => b.to === proposal.to)) continue;
           if (e instanceof Stays) { doerStays(a, e.message); continue; }
           if (await observed(a)) continue;
           doerFault(a, "waits for verified recovery", e);

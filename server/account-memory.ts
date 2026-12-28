@@ -4,9 +4,10 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS } from "mission-core/accounts.ts";
-import type { PaseoPort, PortAgent } from "mission-core/types.ts";
+import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
+import { afterLook, fullLimits, keptRead, type LastRead } from "../shared/full-window.ts";
 import { AHEAD_MS, keptLimit, LONGEST_MS } from "../shared/model-window.ts";
 
 /** A move asked for is not asked again while the agent is still on the account it was asked to leave (the switch waits for
@@ -55,6 +56,10 @@ export interface AccountMemory {
   limits(host: string, found: Limit[], ids: string[], fresh?: (l: Limit) => void, good?: Good[], back?: (id: string, refused: boolean) => void, week?: (id: string) => void): Limit[];
   /** The limits of one model that hold on a host now, as the memory knows them. */
   models(host: string): Limit[];
+  /** The windows of a host's accounts that their last reading showed at switchAt % or more, and that usage says nothing newer of:
+   *  each is full until its own reset. usage: this look's reading, whose own full windows are kept for the next looks; null: it
+   *  did not read. looks: false when it is not sure whose reading it is: nothing is kept of it. */
+  full(host: string, usage: PortUsage[] | null, switchAt: number, looks?: boolean): Limit[];
   /** What the agents' errors say that the memory does not know yet: a refusal that is known, or over, is left out (its
    *  agent stands with the error all the same). One that is new gets the time of the error in its agent's timeline: the
    *  agent's last change may be a later one (a title, a label). One that does not read keeps the last change, and is left
@@ -76,7 +81,23 @@ export interface AccountMemory {
    *  the other keeper holds it. An agent or a queue that does not read fails, and nothing is sent; a daemon with no
    *  queue call is not one (port.switching says false). idle: only an agent
    *  with no turn running. */
-  move(by: Keeper, host: string, port: Pick<PaseoPort, "agents" | "switching">, planned: Moved, to: string, send: () => Promise<void>, idle?: boolean): Promise<string>;
+  move(by: Keeper, host: string, port: Pick<PaseoPort, "agents" | "switching">, planned: Moved, to: string, send: (event: string) => Promise<void>, idle?: boolean): Promise<string>;
+  /** Takes the agent's last switch out of its queue when it failed inside the daemon and stands there: only that one, by its
+   *  message id, while the agent rests on the account it was to leave. Gives the account it was for, "" when none stands there.
+   *  Fails when one stands there and did not come out, or is not known by its id: nothing may be sent to the agent then. */
+  failed(host: string, port: Pick<PaseoPort, "agents" | "failedSwitch" | "withdrawQueued">, a: Moved): Promise<string>;
+  /** The agent's failed switch is about to be taken out of its queue: what waits behind it has to be let go then. Kept, so that a
+   *  controller that stops between the two lets it go at a later look. */
+  takesOut(host: string, id: string): void;
+  /** Lets go what waited behind a failed switch that is out, by letGo (server/daemon-port.ts); it is asked at each call until it says
+   *  how many there are. null: nothing is left to let go; n -1: it did not say. */
+  behind(host: string, id: string, letGo: PaseoPort["letGo"]): Promise<{ n: number; went: boolean } | null>;
+  /** A move that failed inside the daemon and was taken out of the queue by another part (server/doer-heal.ts, server/interrupt.ts). */
+  didNotGo(host: string, id: string, to: string): void;
+  /** The accounts where the agent's last moves failed so: how often in a row, and until when it is not moved there again. */
+  broke(host: string, id: string): Broke[];
+  /** The agent is on this account now: how many of its moves there had failed before, which are forgotten. */
+  came(host: string, a: Pick<PortAgent, "id" | "provider">): number;
   /** Tells an agent to go on, unless it was told, or asked to move, less than TOLD_MS ago. Gives whether it was sent. */
   /** once: what the word is of (a time): the same is not sent again, over a restart neither; one that fails is sent again.
    *  Another is not sent within GO_ON_MS of the last: held hears until when; nor after GO_ONS of them: null. */
@@ -89,6 +110,16 @@ export interface AccountMemory {
  *  have it all the same. seen: the agent's own last change then, by its host's clock. refused: it left
  *  as its login was refused there. */
 interface Ask { by: Keeper; from: string; to: string; at: number; failed: boolean; seen: string; refused?: true }
+/** The last switch asked for an agent, by its message id, until the agent is on its account: a turn can run for longer than an
+ *  Ask is kept, and the switch fails at its end. out: that it failed is counted. */
+interface Sent { event: string; from: string; to: string; at: number; out?: true }
+/** Moves of an agent to one account that Paseo could not make: how many in a row, and the last one's time. */
+interface Fail { n: number; at: number }
+export interface Broke { to: string; n: number; until: number }
+/** How long an agent is not moved again to an account that did not open: after the first time, the second, and each later one. */
+export const BROKE_MS = [TOLD_MS, 60 * 60_000, 6 * 3_600_000] as const;
+/** How long a failed or a waiting switch is remembered. */
+const SENT_MS = 7 * 86_400_000;
 
 /** One account that is out: until when, and when that was found. stated: the latest reset an error stated. */
 interface Out { until: number; at: number; stated?: number }
@@ -109,7 +140,13 @@ interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[];
   /** the refused logins, and the last turn that worked on an account that was refused, by host and account */
   refused?: [string, Told][]; worked?: [string, Told][];
   /** the agents told to go on after a refused login */
-  went?: [string, Went][] }
+  went?: [string, Went][];
+  /** the full windows of each account's last reading, by host and account */
+  full?: [string, LastRead][];
+  /** the last switch of each agent, and the moves that failed inside the daemon, by host, agent and account */
+  sent?: [string, Sent][]; broke?: [string, Fail][];
+  /** the agents whose failed switch was taken out, when, and what waited behind it is not let go yet, by host and agent */
+  behind?: [string, number][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
 
 /** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
@@ -159,6 +196,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const told = new Map<string, { by: Keeper; at: number }>();
   const moving = new Set<string>();
   const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
+  const sent = new Map<string, Sent>(), fails = new Map<string, Fail>(), reads = new Map<string, LastRead>(), waits = new Map<string, number>();
   const keyOf = (host: string, id: string): string => host + "\n" + id;
   const kept = store?.read();
   if (get(kept, "version") === 1) {
@@ -180,6 +218,20 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       const of = get(w, "of"), at = get(w, "at"), n = get(w, "n");
       if (typeof of === "number" && past(at)) went.set(key, { of, at, n: typeof n === "number" ? n : 1 });
     }
+    for (const [key, s] of pairs(get(kept, "sent"))) {
+      const event = get(s, "event"), from = get(s, "from"), to = get(s, "to"), at = get(s, "at");
+      if (typeof event === "string" && typeof from === "string" && typeof to === "string" && past(at)) sent.set(key, { event, from, to, at, ...(get(s, "out") === true ? { out: true as const } : {}) });
+    }
+    for (const [key, f] of pairs(get(kept, "broke"))) {
+      const n = get(f, "n"), at = get(f, "at");
+      if (typeof n === "number" && past(at)) fails.set(key, { n, at });
+    }
+    for (const [key, at] of pairs(get(kept, "behind"))) if (past(at)) waits.set(key, at);
+    const full = get(kept, "full");
+    for (const o of Array.isArray(full) ? full : []) {
+      const r = keptRead(o, now());
+      if (r) reads.set(keyOf(r.host, r.id), r.last);
+    }
     const models = get(kept, "models");
     for (const o of Array.isArray(models) ? models : []) {
       const l = keptLimit(o, now());
@@ -200,9 +252,12 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     for (const key of [...asks.keys()]) asked(key);
     for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
     for (const [key, w] of went) if (w.n < GO_ONS && w.at + REFUSED_MS <= now()) went.delete(key);
+    for (const map of [sent, fails]) for (const [key, x] of map) if (now() - x.at >= SENT_MS) map.delete(key);
+    for (const [key, at] of waits) if (now() - at >= SENT_MS) waits.delete(key);
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
-      ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}) };
+      ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
+      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(reads.size > 0 ? { full: [...reads] } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
     try { store.write(all); wrote = text; unsaid = true; }
@@ -216,11 +271,23 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     if (live.length > 0) asks.set(key, live); else asks.delete(key);
     return live;
   };
+  const broke = (host: string, id: string): Broke[] => [...fails].flatMap(([key, f]) => (key.startsWith(keyOf(host, id) + "\n")
+    ? [{ to: key.slice(keyOf(host, id).length + 1), n: f.n, until: f.at + (BROKE_MS[f.n - 1] ?? BROKE_MS[2]) }] : []));
+  const didNotGo = (host: string, id: string, to: string): void => {
+    const key = keyOf(host, id) + "\n" + to, last = asked(keyOf(host, id)).findLast((x) => x.to === to), s = sent.get(keyOf(host, id));
+    fails.set(key, { n: (fails.get(key)?.n ?? 0) + 1, at: now() });
+    // it was never made: the agent may be moved again
+    if (last) last.failed = true;
+    if (s?.to === to) sent.set(keyOf(host, id), { ...s, out: true });
+    keep();
+  };
+  const takesOut = (host: string, id: string): void => { waits.set(keyOf(host, id), now()); keep(); };
   const held = (by: Keeper, host: string, a: Moved): { why: string; not: string[] } => {
     const key = keyOf(host, a.id), here = account(a.provider), all = asked(key);
     const refusedHere = REFUSED.test(a.lastError ?? "");
     // refused on one account after another: the refusal may be the agent's own, so it does not go round
     const not = all.filter((x) => x.from !== here && (x.by !== by || (refusedHere && x.refused))).map((x) => x.from);
+    not.push(...broke(host, a.id).filter((x) => now() < x.until && x.to !== here).map((x) => x.to));
     const word = told.get(key);
     if (word && word.by !== by && now() - word.at < TOLD_MS) return { why: `the ${word.by} told it to go on at ${minute(word.at)}`, not };
     const put = all.findLast((x) => x.to === here);
@@ -278,6 +345,18 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     }))).flat(),
     refused,
     models: (host) => [...outs.get(host) ?? []].map(([slot, x]) => ({ ...partsOf(slot), until: x.until })).filter((l) => l.model !== undefined && l.until > now()),
+    full: (host, usage, switchAt, looks = true) => {
+      const ids = new Set([...[...reads.keys()].filter((k) => k.startsWith(host + "\n")).map((k) => k.slice(host.length + 1)), ...(usage ?? []).map((u) => u.id)]);
+      const hold = [...ids].flatMap((id) => {
+        const key = keyOf(host, id), was = reads.get(key), { last, holds } = afterLook(was, usage?.find((u) => u.id === id), switchAt, now());
+        // read again and the same: the file is not written for each look
+        const same = was && last && last.at - was.at < TOLD_MS && JSON.stringify([was.from, was.windows]) === JSON.stringify([last.from, last.windows]);
+        if (looks && !same) { if (last) reads.set(key, last); else reads.delete(key); }
+        return fullLimits(id, holds, switchAt);
+      });
+      if (looks) keep();
+      return hold;
+    },
     worked: (host) => ofHost(worked, host).filter((w) => !refusals.has(keyOf(host, w.id))),
     limits: (host, found, ids, fresh, good, back, week) => {
       const have = outs.get(host) ?? new Map<string, Out>();
@@ -357,15 +436,53 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         if (idle && running(a)) return "a turn runs again";
         const { why, not } = held(by, host, a);
         if (why !== "") return why;
+        const was = broke(host, a.id).find((x) => x.to === goal && now() < x.until);
+        if (was) return `its move to ${goal} did not go: no second move there before ${minute(was.until)}`;
         if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `the other keeper took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
-        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) };
+        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) }, event = crypto.randomUUID();
         asks.set(key, [...asked(key), ask]);
+        sent.set(key, { event, from, to: goal, at: now() });
         // kept before the call: a controller that stops in it knows the move as one that may have come
         keep();
-        await send();
+        await send(event);
         ask.failed = false;
         keep();
         return "";
+      } finally { moving.delete(key); }
+    },
+    didNotGo, broke, takesOut,
+    behind: async (host, id, letGo) => {
+      const key = keyOf(host, id);
+      if (!waits.has(key)) return null;
+      const r = letGo ? await letGo(id).catch(() => null) : { n: 0, went: false };
+      if (r === null) return { n: -1, went: false };
+      waits.delete(key);
+      keep();
+      return r;
+    },
+    came: (host, a) => {
+      const agent = keyOf(host, a.id), key = agent + "\n" + account(a.provider), n = fails.get(key)?.n ?? 0;
+      const over = fails.delete(key), there = sent.get(agent)?.to === account(a.provider) && sent.delete(agent);
+      if (over || there) keep();
+      return n;
+    },
+    failed: async (host, port, planned) => {
+      const key = keyOf(host, planned.id), here = account(planned.provider), last = asked(key).at(-1), s = sent.get(key);
+      const { failedSwitch, withdrawQueued } = port;
+      // nothing asked from here: its queue is not read for it
+      if ((s ?? last)?.from !== here || running(planned) || moving.has(key) || !failedSwitch || !withdrawQueued) return "";
+      const first = await failedSwitch(planned.id);
+      if (!first) return "";
+      if (first.id !== s?.event) throw new Error(`it is to ${first.to} and has no message id that is known here (one of before an update, or a person's)`);
+      moving.add(key);
+      try {
+        const a = (await port.agents("all")).find((x) => x.id === planned.id);
+        if (!a || running(a) || account(a.provider) !== here || (await failedSwitch(planned.id))?.id !== s.event) return "";
+        // before the call: a controller that stops between the two finds it in the queue again. One that does not come out counts once
+        if (!s.out) didNotGo(host, planned.id, s.to);
+        takesOut(host, planned.id);
+        if (!await withdrawQueued(planned.id, s.event)) throw new Error("Paseo says that it is not there");
+        return s.to;
       } finally { moving.delete(key); }
     },
     tell: async (by, host, id, send, once, held) => {
