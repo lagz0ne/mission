@@ -89,8 +89,9 @@
 }
 
 /* Stop vertical rubber-banding on the panes themselves and on the viewport when
-   a list is too short to scroll. Leave horizontal swipes and nested content alone. */
-html:has([data-panes], [data-chat-scroll]),
+   a list is too short to scroll: the page never moves in the app's frame, so neither does
+   the dock. Leave horizontal swipes and nested content alone. */
+html:has([data-frame], [data-panes], [data-chat-scroll]),
 [data-panes] > nav > .overflow-y-auto,
 [data-chat-scroll] > [data-scroller] {
   overscroll-behavior-y: none;

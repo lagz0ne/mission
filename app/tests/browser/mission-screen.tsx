@@ -8,7 +8,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { exits } from "@tinkered/cli/test";
-import { type Clock, createScope, operation, type Scope } from "@tinkered/core";
+import { capsule, type Clock, createScope, operation, type Scope } from "@tinkered/core";
 import { memory, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
@@ -40,6 +40,8 @@ import { PluginToasts } from "@/paseo/slots";
 import { TerminalScreen } from "@/paseo/terminal-screen";
 import { missionChat, routeTree } from "@/routes";
 import { shell } from "@/shell";
+import { builds } from "@/shell/build";
+import { connection } from "@/shell/connection";
 import { PhonePlaces, Rail } from "@/shell/rail";
 import { briefKey } from "@/shell/state";
 import { terms } from "@/terms/contract";
@@ -231,6 +233,12 @@ const daemon: Daemon = {
 /** The daemon put in place of the tab's own: the one given, one with no plugins, or none (null: the tab's own stays). */
 const daemonOf = (given: Daemon | null = daemon) => (given ? [given] : []);
 
+/** The app's frame asks whether Mission answers: here it always does. */
+const probes = capsule({
+  label: "test.screen.probe",
+  exports: { ask: operation({ label: "test.screen.probe.ask", run: async () => "ok" as const }) },
+});
+
 const needsAppTree = (path: string, full?: boolean) => full || path.startsWith("/accounts");
 
 /**
@@ -323,6 +331,8 @@ export async function openMission(
     fill?: boolean;
     /** Draws the frame's places around the screen: the rail, and the phone's dock. */
     places?: boolean;
+    /** The app's own frame around its own pages (appRoutes), in the page's flow as in cmds/browser.tsx. */
+    frame?: boolean;
     /**
      * The tab starts from the page's first data, as the app's (cmds/browser.tsx, src/first.server.ts): the missions,
      * the agents and the workspaces the server has, each part ready at its first reader before the socket answers.
@@ -644,6 +654,9 @@ export async function openMission(
       ...paseoTab,
       shell({ store }),
       backend,
+      ...(given.frame
+        ? [builds.live({ serve: true }), connection({ probe: probes.ask }), probes()]
+        : []),
     ],
     presets: daemonOf(given.daemon).map((one) => preset(backend.daemon, async () => one)),
   });
