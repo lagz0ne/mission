@@ -104,6 +104,20 @@ test("doer start by its name: no mode is sent, its birth says where it runs, and
   expect(w.runs()[0]!.birth.metadata.mission).not.toHaveProperty("runs");
 });
 
+test("doer answer: a yes to the guard's question names its option; another question of it is not one a yes answers", async () => {
+  const guard = { id: "q1", provider: "pi", name: "Pi confirm", kind: "question", title: "Run this outside the box? Why: a push", options: ["Yes", "No"] };
+  for (const [ask, provider, verdict, want] of [[guard, "pi", "allow", { allow: true, why: "it may", option: "Yes" }], [guard, "pi", "deny", { allow: false, why: "it may" }],
+    [guard, "claude", "allow", null], [{ ...guard, options: ["Yes", "No", "Always"] }, "pi", "allow", null], [{ ...guard, name: "Question" }, "pi", "allow", null]] as const) {
+    const w = world(), got: unknown[] = [];
+    w.over = { answerAgent: async (id, rid, x) => { got.push([id, rid, x]); } };
+    w.put((s) => { s.agents.push(w.row(PI, "doer", { provider, model: GO, mode: null, asks: [ask] }) as FakeState["agents"][number]); });
+    mkdirSync(join(w.dir, "ph", "agents", "w"));
+    writeFileSync(join(w.dir, "ph", "agents", "w", PI + ".json"), JSON.stringify(w.row(PI, "doer")));
+    const r = await w.run("app", ["doer", "answer", KEY, verdict, "it may"]);
+    expect([ask, provider, verdict, r.code === 0, got]).toEqual([ask, provider, verdict, want !== null, want ? [[PI, "q1", want]] : []]);
+  }
+});
+
 test("on another host it does not start for now", async () => {
   const w = world();
   w.over = { workspaceHost: async () => "srv_far" };

@@ -39,7 +39,7 @@ import { gate, levelSays, ownerOf, whoIs } from "./who.ts";
 export const DOER_USE = "usage: mission doer start <project>/<slug> \"<brief>\" [--model <provider/model>] [--effort <effort>] [--mode <mode>] " + PLACE_USE + " [--why \"<why>\"] | mission doer stop <project>/<slug> [\"<why>\"] [--id <id>] | mission doer set <project>/<slug> [--model <model>] [--effort <effort>] [--mode <mode>] [--id <id>] [--why \"<why>\"] | mission doer answer <project>/<slug> allow|deny \"<why>\" [--id <id>] [--ask <id>] | " + ADOPT_USE + " | " + STATUS_USE + " | " + MOVES_USE + " | " + CAPABILITIES_USE;
 const FLAGS: Readonly<Record<string, readonly string[]>> = { start: ["--model", "--effort", "--mode", ...PLACE_FLAGS, "--reviewer", "--why"], stop: ["--id", "--why"], set: ["--model", "--effort", "--mode", "--id", "--why"], answer: ["--id", "--ask"], adopt: ["--id", ...PLACE_FLAGS, "--reviewer"], close: ["--id"] };
 interface DoerArgs { sub: string; key: string; text: string; more: string; f: Record<string, string> }
-type Ask = { id: string; provider?: string; name: string; kind: string; title?: string; paths?: string[]; unsure?: boolean };
+type Ask = { id: string; provider?: string; name: string; kind: string; title?: string; options?: string[]; paths?: string[]; unsure?: boolean };
 
 /** The words of a doer command: its sub command, the mission, its one text (the brief of start, the why of stop, the
  *  verdict of answer), the next (the why of answer) and its flags. */
@@ -970,7 +970,7 @@ export const allowSays = operation({
 /** doer answer: allow or deny the doer's open permission prompt. */
 export const doerAnswer = operation({
   label: "doer.answer",
-  depends: { host: host.required, paseo: paseo.required, text, pickHand, pickAsk, answerSays, allowSays, whoIs, decided, farGone, pageText },
+  depends: { cfg, host: host.required, paseo: paseo.required, text, pickHand, pickAsk, answerSays, allowSays, whoIs, decided, farGone, pageText },
   run: async (d, { input: { m, verdict, why, f, far, port } }: Operation.Ctx<{ m: Mission; verdict: string; why: string; f: Record<string, string>; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`;
     d.answerSays.run({ input: { key, verdict, why } });
@@ -985,8 +985,10 @@ export const doerAnswer = operation({
     if (!farKnown && d.whoIs.run({ input: { m, id: doer.id, tty: false } }).role !== hand) throw new Die(`agent ${doer.id.slice(0, 7)} of ${key} is no doer who.ts knows (no tag, no Doer: line): name it on the page's Doer: line first`);
     if (P.answerAgent === undefined) throw new Die("this link to Paseo cannot answer a doer's prompt");
     const ask = d.pickAsk.run({ input: { doer, ask: f.ask ?? "", key } }), name = ask.title ?? ask.name;
-    if (verdict === "allow" && !await leadReviewsTool(P, doer, ask)) d.allowSays.run({ input: { key, ask, doer, far } });
-    await P.answerAgent(doer.id, ask.id, { allow: verdict === "allow", why }).catch((e: unknown) => { throw new PaseoFail(e); });
+    // the guard of a doer-only provider asks yes or no: a yes names that option
+    const guard = d.cfg.doerOnly?.[doer.provider ?? ""] !== undefined && ask.kind === "question" && ask.name === "Pi confirm" && ask.options?.join() === "Yes,No";
+    if (verdict === "allow" && !guard && !await leadReviewsTool(P, doer, ask)) d.allowSays.run({ input: { key, ask, doer, far } });
+    await P.answerAgent(doer.id, ask.id, { allow: verdict === "allow", why, ...(guard && verdict === "allow" ? { option: "Yes" } : {}) }).catch((e: unknown) => { throw new PaseoFail(e); });
     d.decided.run({ input: { m, said: `${hand} ${doer.id} answer ${verdict} ${name}: ${why}` } });
     d.host.get().say(`${hand} ${doer.id} of ${key}: ${verdict} ${name} (${ask.id})`);
   },
