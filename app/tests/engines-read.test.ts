@@ -240,7 +240,7 @@ test("the lead of the config file, and each rolling account as the keeper judges
 test("no file: the values mission uses, and no rolling", async () => {
   expect(await read(null)).toEqual({
     kind: "read",
-    lead: { provider: "claude", model: "claude-opus-5-5" },
+    lead: { provider: "claude", model: "claude-opus-5-6" },
     mode: "auto",
     thinking: "high",
     ctxMax: 400000,

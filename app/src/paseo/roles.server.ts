@@ -1,4 +1,4 @@
-import { rotationOf } from "@repo/server/core/config.ts";
+import { loadConfig, rotationOf } from "@repo/server/core/config.ts";
 import { leadStateFile } from "@repo/server/lead-state.ts";
 import { DOER_MODES, providerFamily } from "@repo/shared/provider-mode.ts";
 import { rotationStrategyOf } from "@repo/shared/rotation-strategy.ts";
@@ -95,6 +95,8 @@ const settings = resource({
     const reporterEffort = env.MISSION_REPORTER_THINKING;
     const defaultMode = env.MISSION_MODE;
     const defaultThinking = env.MISSION_THINKING;
+    // What Mission itself uses when the config file does not say: the loader's own answer with no file.
+    const own = loadConfig({ HOME: "/" }, "");
 
     return (raw: Raw, profiles: Profile[], support: string[]): RoleBook => {
       const has = (field: string) => support.includes(field);
@@ -126,14 +128,14 @@ const settings = resource({
 
       const effective = (value: string | undefined, key: string, fallback: string) =>
         value || word(key, fallback);
-      const lead = effective(leadDefault, "lead", "claude/claude-opus-5-5");
-      const thinking = effective(defaultThinking, "thinking", "high");
-      const mode = effective(defaultMode, "mode", "auto");
+      const lead = effective(leadDefault, "lead", own.lead);
+      const thinking = effective(defaultThinking, "thinking", own.thinking);
+      const mode = effective(defaultMode, "mode", own.mode);
       const values = {
         lead: [lead, thinking, mode],
         reporter: [
           extra("reporter", lead),
-          effective(reporterEffort, "reporterThinking", "high"),
+          effective(reporterEffort, "reporterThinking", own.reporterThinking),
           extra("reporterMode", mode),
         ],
         doer: [

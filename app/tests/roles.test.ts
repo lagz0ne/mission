@@ -100,6 +100,20 @@ test("one role saves atomically, keeps exact numbers and refuses a stale edit", 
   expect(await w.row("reporter")).toMatchObject({ model: "sonnet", effort: "high" });
 });
 
+test("with nothing in the config file, the lead is the one Mission starts", async () => {
+  const w = await world();
+  writeFileSync(w.file, "{}");
+  const own = loadConfig({ HOME: "/fake" }, w.file);
+
+  const lead = await w.row("lead");
+  expect(lead).toMatchObject({ effort: own.thinking, mode: own.mode });
+  expect(`${lead.provider}/${lead.model}`).toBe(own.lead);
+  expect(await w.row("reporter")).toMatchObject({
+    model: lead.model,
+    effort: own.reporterThinking,
+  });
+});
+
 test("an older controller uses real inheritance and cannot save unsupported fields", async () => {
   const w = await world();
   const project = await w.row("reporter");
