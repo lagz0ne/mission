@@ -697,6 +697,8 @@ The human's yes: 12-28 07:56 UTC. The contract is `docs/research/move-account.md
 - While a move is open, the keepers leave that agent (`server/move-holds.ts`): no rotation, no doer recovery, no compaction, and held notes wait. While one is on its
   way, they start no switch on that Paseo.
 - Refused with the code `model`: the new account does not have the chat's model, effort or permission mode, or its models could not be read. `other_account` also when the chat is on the new account, but not with the model, effort and permission that it had.
+- Not tried with real logins: the keeper ran against a real Paseo 0.22.3 with made-up accounts, and two things were stand-ins there. The check before the move (it needs two real
+  logins with room), and the sight of the Mission tool call in the timeline (Paseo gives no tool name for a made-up agent). Both have unit tests only: the first real move has to show them.
 - The files are `.account-move-<id>.json` in the folder of the ledgers. They hold names of accounts and hashes of logins, and go 30 days after the end.
 - An older release does not know them: its rotation may move the agent again. End or wait for open moves before a way back.
 
