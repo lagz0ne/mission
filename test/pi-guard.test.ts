@@ -253,6 +253,13 @@ inBox("a command that waits when the session ends does not start; the one that r
   expect((await one).content).toEqual([]);
   await expect(two).rejects.toThrow("mission guard: the session ended, so this command did not run");
   expect(ran).toHaveLength(1);
+  // while its folder is made ready
+  w.open("--model", GO, "--thinking", "high");
+  const layers = join(w.home, ".local/state/mission/doer-git"), state = join(layers, readdirSync(layers)[0]!, "state.json"), three = run("three");
+  while (!readFileSync(state, "utf8").includes("importing")) await Bun.sleep(1);
+  w.on.session_shutdown({ reason: "quit" });
+  await expect(three).rejects.toThrow("mission guard: the session ended, so this command did not run");
+  expect(ran).toHaveLength(1);
 });
 
 test("a tool that runs when the session ends keeps its folder until it is done", async () => {

@@ -114,7 +114,7 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
       if (!outside && !/\bgit\b[^|;&\n]*\bpush\b/.test(String(x.command))) return inRow(async () => {
         told = [told, await layer.before()].filter((s) => s !== "").join("\n");
         let out: any, failed: unknown;
-        try { out = moved(await shut.execute(id, rest, signal, up, ctx)); } catch (e) { failed = e ?? new Error("it failed"); }
+        try { lives(); out = moved(await shut.execute(id, rest, signal, up, ctx)); } catch (e) { failed = e ?? new Error("it failed"); }
         const say = [told, await layer.after()].filter((s) => s !== "").join("\n");
         told = "";
         if (failed !== undefined) { if (say !== "" && failed instanceof Error) failed.message += "\n\n" + say; throw failed; }
