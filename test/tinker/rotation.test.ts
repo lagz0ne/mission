@@ -1260,3 +1260,131 @@ test("the kept windows by themselves: two keepers with a point of their own, an 
     }
   } finally { rmSync(dir, { recursive: true }); }
 });
+
+/** The first request is still being prepared when its connection goes away. */
+function lateRotation() {
+  const dir = mkdtempSync(join(tmpdir(), "late-rotation-")), file = join(dir, "memory");
+  const a = lead("late", "claude", "running");
+  const w = { now: NOW, to: "claude-b", agents: [a], calls: [] as { agent: string; messageId: string; provider: string; text: string }[],
+    queued: "", seen: "", unread: false, fail: true, refused: false, held: false, memory: accountMemory() };
+  const daemon = portOn({
+    getLastServerInfoMessage: () => ({ features: { providerSwitching: true, agentMessageQueue: true } }),
+    listAgentQueue: async () => ({ items: w.queued ? [{ id: w.queued, providerSwitch: { provider: "claude-b" }, held: w.held, state: "queued" }] : [] }),
+    withdrawAgentQueueItem: async () => { w.queued = ""; return { withdrawn: true }; },
+    fetchAgentTimeline: async () => {
+      if (w.unread) throw new Error("offline");
+      return { entries: w.seen ? [{ item: { type: "user_message", messageId: w.seen }, timestamp: at(0) }] : [], epoch: "test", gap: false, reset: false, staleCursor: false, hasOlder: false, hasNewer: false };
+    },
+    switchAgentProvider: async (agent: string, input: { messageId: string; provider: string; text: string }) => {
+      w.calls.push({ agent, ...input });
+      if (w.refused) throw new (await import("@getpaseo/client/internal/daemon-client-core")).AgentProviderSwitchError("no");
+      if (w.fail) throw new Error("lost reply");
+    },
+  });
+  const look = async () => {
+    w.memory = accountMemory(() => w.now, memoryFile(file));
+    const port = { ...daemon, agents: async () => structuredClone(w.agents), providerBases: async () => KINDS,
+      providers: async () => rot.accounts, queued: async () => false, rotationProfiles: undefined, providerModes: undefined,
+      usage: async () => [used("claude", [99, at(4)]), used("claude-b", [w.to === "claude-b" ? 1 : 80, at(3)]), used("claude-c", [w.to === "claude-c" ? 1 : 80, at(3)])] };
+    await keepAccounts({ cfg: { ...base, rotation: rot }, ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }),
+      memory: w.memory, now: () => w.now, everyMs: 0 }).look();
+  };
+  return Object.assign(w, { file, daemon, a, look, close: () => rmSync(dir, { recursive: true, force: true }) });
+}
+
+test("late rotation replays the identical switch across restart so late admission delivers once", async () => {
+  const w = lateRotation();
+  try {
+    await w.look();
+    expect(w.calls).toHaveLength(1);
+    w.a.model = "claude-sonnet-5-5";
+    w.now += 61_000; w.fail = false;
+    await w.look();
+    expect(w.calls).toHaveLength(2);
+    expect(w.calls[1]).toEqual(w.calls[0]);
+    const admitted = new Map(w.calls.toReversed().map(x => [x.messageId, x]));
+    expect(admitted.size).toBe(1);
+    w.now += 16 * 60_000; await w.look();
+    expect(w.calls).toHaveLength(2);
+  } finally { w.close(); }
+});
+
+test("late rotation waits fifteen minutes from the last resend for a new target, independently per agent", async () => {
+  const w = lateRotation();
+  try {
+    await w.look();
+    w.now += 61_000; await w.look();
+    w.fail = false; w.to = "claude-c"; w.now += 15 * 60_000 - 1;
+    w.agents.push(lead("other", "claude", "running"));
+    await w.look();
+    expect(w.calls.map(x => x.agent)).toEqual(["late", "late", "other"]);
+    w.now++; await w.look(); await w.look();
+    expect(w.calls.map(x => x.provider)).toEqual(["claude-b", "claude-b", "claude-c", "claude-c"]);
+    expect(w.calls.at(-1)!.messageId).not.toBe(w.calls[0]!.messageId);
+  } finally { w.close(); }
+});
+
+for (const evidence of ["timeline", "queue", "unread", "refused", "arrived"]) test("late rotation with " + evidence, async () => {
+  const w = lateRotation();
+  try {
+    w.refused = evidence === "refused"; await w.look();
+    expect(w.calls).toHaveLength(1);
+    w.refused = w.fail = false;
+    if (evidence === "queue") w.queued = w.calls[0]!.messageId;
+    if (evidence === "timeline") w.seen = w.calls[0]!.messageId;
+    if (evidence === "arrived") w.a.provider = "claude-b";
+    w.unread = evidence === "unread";
+    w.now += 61_000; await w.look();
+    expect(w.calls).toHaveLength(evidence === "refused" ? 2 : 1);
+    if (evidence === "refused") expect(w.calls[1]!.messageId).not.toBe(w.calls[0]!.messageId);
+    else {
+      // An observed arrival still counts when the agent is later put back on the old profile.
+      if (evidence === "arrived") w.a.provider = "claude";
+      w.queued = w.seen = ""; w.now += 16 * 60_000; await w.look();
+      expect(w.calls).toHaveLength(1);
+    }
+  } finally { w.close(); }
+});
+
+test("late rotation still waits after withdrawing a resend", async () => {
+  const w = lateRotation();
+  try {
+    await w.look(); w.now += 61_000; w.fail = false; await w.look();
+    w.queued = w.calls[1]!.messageId; w.held = true; w.a.status = "error"; w.to = "claude-c";
+    w.now += 60_000; await w.look();
+    expect(w.queued).toBe("");
+    expect(w.calls).toHaveLength(2);
+    w.now += 14 * 60_000; await w.look();
+    expect(w.calls.map(x => x.provider)).toEqual(["claude-b", "claude-b", "claude-c"]);
+  } finally { w.close(); }
+});
+
+test("late rotation can be replayed by the watch using only the original settings and handoff", async () => {
+  const w = lateRotation();
+  try {
+    await w.look();
+    w.fail = false; w.now += 61_000; w.a.status = "idle";
+    const memory = accountMemory(() => w.now, memoryFile(w.file));
+    const port = { ...w.daemon, agents: async () => [w.a] };
+    await memory.move("Codex watch", "home", port, w.a, "claude-b", async (_, dispatch) => {
+      await dispatch({ model: "another", mode: null, thinking: null, text: "a different handoff" });
+    }, true);
+    expect(w.calls).toHaveLength(2);
+    expect(w.calls[1]).toEqual(w.calls[0]);
+  } finally { w.close(); }
+});
+
+test("late rotation cannot replay a legacy ask whose settings were never saved", async () => {
+  const w = lateRotation();
+  try {
+    await w.look();
+    const old = JSON.parse(readFileSync(w.file, "utf8"));
+    delete old.sent[0][1].pending;
+    writeFileSync(w.file, JSON.stringify(old));
+    w.fail = false; w.now += 61_000; await w.look();
+    expect(w.calls).toHaveLength(1);
+    w.now += 15 * 60_000; await w.look();
+    expect(w.calls).toHaveLength(2);
+    expect(w.calls[1]!.messageId).not.toBe(w.calls[0]!.messageId);
+  } finally { w.close(); }
+});

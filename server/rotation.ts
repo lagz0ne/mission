@@ -383,15 +383,13 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       try {
         // the turn that runs: it ends first, or is stopped, by the strategy; one that cannot be stopped safely ends first
         let how = "";
-        const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, async (event) => {
-          if (c.rotationStrategy?.running === "interrupt" && who && running(who)) {
+        const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, async (event, dispatch, replay) => {
+          if (!replay && c.rotationStrategy?.running === "interrupt" && who && running(who)) {
             const no = mover ? await mover.stop(port, key, who, m, event) : "this controller keeps no moves";
             how = no === "" ? ", its running turn stopped" : `, after its turn (${no})`;
             if (no === "") return;
           }
-          // with an id the keeper knows its own switch again in the queue; a daemon that takes none gets it as before
-          const known = await port.movesOnce?.() === true;
-          await swap(m.id, { provider: m.to, model: m.model, mode: m.mode, thinking: m.thinking }, m.text, ...(known ? [event] : []));
+          await dispatch({ model: m.model, mode: m.mode, thinking: m.thinking, text: m.text });
         });
         if (why) {
           if (!ON_ITS_WAY.includes(why) && left.get(key + "\n" + m.id) !== why) {

@@ -145,6 +145,12 @@ new account has opened, the agent stands as idle on its old account, and only th
 one as "initializing" with no permission mode, for some 20 ms, and the queue is empty shortly after. So the queue is what the
 look before asks, and a missing mode counts only after the 10 minutes of section 4.
 
+**A lost reply to an automatic switch.** Rotation and Codex watch share the message ID, generated handoff, settings and last send time for that agent on that host. Before retrying, they check the queue, timeline and current profile. A matching entry or arrival on the target counts as evidence for the usual six-hour guard. A definite refusal of the first call allows the usual retry. An unreadable result leaves the agent waiting.
+
+If the profile still needs the same destination and there is no evidence of admission, the keeper repeats the original request with the same ID and payload at its usual pace. A change of destination waits 15 minutes from the last send, including a resend. The same wait applies after withdrawing a repeated switch, or if the original payload is unavailable. This wait applies only to that agent.
+
+Paseo can still be preparing a request while the queue looks empty. If preparation takes more than 15 minutes and the old request arrives after a new ID was sent, the agent can switch twice. The next look checks where the agent is. We accept that risk because preparing a text prompt normally takes seconds and a six-hour wait could strand the agent on a full account.
+
 **Each hold ends.** Pending: after 1 hour, `waited`. A lost reply: `not_taken` after 10 minutes, only when queue and timeline were both
 read to the end, the message id is in neither, and the agent rests on its old account. Else it stays unknown and the
 holds go after 6 hours, as today for a keeper's move. `other` ends with them: a person may review and move that agent again. The new look

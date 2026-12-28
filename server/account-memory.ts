@@ -9,6 +9,7 @@ import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
 import { afterLook, FILE_MS, fullLimits, keptRead, type LastRead } from "../shared/full-window.ts";
 import { AHEAD_MS, keptLimit, LONGEST_MS } from "../shared/model-window.ts";
+import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { MoveHolds } from "./move-holds.ts";
 
 /** A move asked for is not asked again while the agent is still on the account it was asked to leave (the switch waits for
@@ -19,6 +20,8 @@ export const ASKED_MS = 6 * 3_600_000;
 export const TOLD_MS = 10 * 60_000;
 /** A switch starts at once when no turn runs: one that waits longer than this did not start. */
 export const START_MS = 2 * 60_000;
+// A preparation admitted after this wait and a new ID can cause a second switch.
+export const ADMISSION_MS = 15 * 60_000;
 
 /** One told to go on after a refused login, and refused again, is told no more for this long: the refusal may be its own. */
 export const GO_ON_MS = 60 * 60_000;
@@ -87,12 +90,13 @@ export interface AccountMemory {
   personHeld(host: string, a: Moved): { why: string; not: string[] };
   /** Whether a person has an open request for this agent. */
   personOpen(host: string, id: string): boolean;
-  /** Sends a move to an account, once: right before it the agent is read again. Gives "" when it was sent, or why it was
+  /** Recheck an agent before a switch. Use dispatch for queued switches so both keepers repeat the same message
+   *  after a lost reply. A replay skips interrupting a turn. Gives "" when it was sent, or why it was
    *  not: the agent is gone, is on another provider than planned, a move of it is under way, queued or asked before, or
    *  the other keeper holds it. An agent or a queue that does not read fails, and nothing is sent; a daemon with no
    *  queue call is not one (port.switching says false). idle: only an agent
    *  with no turn running. */
-  move(by: Keeper, host: string, port: Pick<PaseoPort, "agents" | "switching">, planned: Moved, to: string, send: (event: string) => Promise<void>, idle?: boolean): Promise<string>;
+  move(by: Keeper, host: string, port: Pick<PaseoPort, "agents" | "switching" | "messageStands" | "switchProvider" | "movesOnce">, planned: Moved, to: string, send: (event: string, dispatch: (payload: Payload) => Promise<void>, replay: boolean) => Promise<void>, idle?: boolean): Promise<string>;
   /** Takes the agent's last switch out of its queue when it failed inside the daemon and stands there: only that one, by its
    *  message id, while the agent rests on the account it was to leave. Gives the account it was for, "" when none stands there.
    *  Fails when one stands there and did not come out, or is not known by its id: nothing may be sent to the agent then. */
@@ -129,9 +133,12 @@ export interface AccountMemory {
  *  have it all the same. seen: the agent's own last change then, by its host's clock. refused: it left
  *  as its login was refused there. */
 interface Ask { request?: string; by: By; from: string; to: string; at: number; failed: boolean; seen: string; refused?: true }
+interface Payload { model: string | null; mode: string | null; thinking: string | null; text: string }
 /** The last switch asked for an agent, by its message id, until the agent is on its account: a turn can run for longer than an
- *  Ask is kept, and the switch fails at its end. out: that it failed is counted. */
-interface Sent { event: string; from: string; to: string; at: number; out?: true }
+ *  Ask is kept, and the switch fails at its end. out: that it failed is counted.
+ *  pending: the exact generated handoff and settings of an unconfirmed dispatch. repeated: even after withdrawal,
+ *  the original may still be preparing. */
+interface Sent { event: string; from: string; to: string; at: number; out?: true; pending?: Payload; repeated?: true }
 /** Moves of an agent to one account that Paseo could not make: how many in a row, and the last one's time. */
 interface Fail { n: number; at: number }
 export interface Broke { to: string; n: number; until: number }
@@ -184,6 +191,11 @@ export function memoryFile(file: string): MemoryStore {
 
 const get = (o: unknown, k: string): unknown => (o !== null && typeof o === "object" ? Reflect.get(o, k) : undefined);
 const pairs = (v: unknown): [string, unknown][] => (Array.isArray(v) ? v.flatMap((p): [string, unknown][] => (Array.isArray(p) && typeof p[0] === "string" ? [[p[0], p[1]]] : [])) : []);
+function payloadOf(v: unknown): Payload | undefined {
+  const text = get(v, "text"), model = get(v, "model"), mode = get(v, "mode"), thinking = get(v, "thinking");
+  const setting = (x: unknown): x is string | null => x === null || typeof x === "string";
+  return typeof text === "string" && setting(model) && setting(mode) && setting(thinking) ? { text, model, mode, thinking } : undefined;
+}
 const keeperOf = (v: unknown): Keeper | null => (v === "rotation" || v === "Codex watch" ? v : null);
 const askOf = (v: unknown): Ask[] => {
   const request = get(v, "request");
@@ -244,7 +256,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     }
     for (const [key, s] of pairs(get(kept, "sent"))) {
       const event = get(s, "event"), from = get(s, "from"), to = get(s, "to"), at = protectedAt(get(s, "at"));
-      if (typeof event === "string" && typeof from === "string" && typeof to === "string" && at !== undefined) sent.set(key, { event, from, to, at, ...(get(s, "out") === true ? { out: true as const } : {}) });
+      if (typeof event === "string" && typeof from === "string" && typeof to === "string" && at !== undefined) sent.set(key, { event, from, to, at, pending: payloadOf(get(s, "pending")), ...(get(s, "repeated") === true ? { repeated: true as const } : {}), ...(get(s, "out") === true ? { out: true as const } : {}) });
     }
     for (const [key, f] of pairs(get(kept, "broke"))) {
       const n = get(f, "n"), at = get(f, "at");
@@ -302,6 +314,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     if (live.length > 0) asks.set(key, live); else asks.delete(key);
     return live;
   };
+  const askFor = (key: string, s: Sent) => asked(key).findLast(x => x.by !== "person" && x.from === s.from && x.to === s.to);
   // The saved dispatch survives a lost memory write. Only its own refusal can release it.
   let repaired = false;
   for (const s of persons?.requests?.() ?? []) {
@@ -326,7 +339,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     fails.set(key, { n: (fails.get(key)?.n ?? 0) + 1, at: now() });
     // it was never made: the agent may be moved again
     if (last) last.failed = true;
-    if (s?.to === to) sent.set(keyOf(host, id), { ...s, out: true });
+    if (s?.to === to) sent.set(keyOf(host, id), { ...s, out: true, pending: undefined });
     keep();
   };
   // The personal keeper confirms withdrawal in personStays. Before then rotation
@@ -489,8 +502,23 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       moving.add(key);
       try {
         // the queue first: a switch that leaves it after this read shows in the agent's provider
-        if (await port.switching?.(planned.id)) return "a switch waits in its queue" + (running(planned) ? "" : " and no turn runs");
+        const prior = sent.get(key);
+        const previous = prior && askFor(key, prior);
+        // Older files have the event but no replay payload. Wait out the same admission window.
+        const uncertain = prior && (prior.pending !== undefined ||
+          (prior.out ? prior.repeated : previous?.failed && port.messageStands !== undefined));
+        const queued = await port.switching?.(planned.id);
+        const evidence = uncertain && prior ? await port.messageStands?.(planned.id, prior.event) : undefined;
         const a = (await port.agents("all")).find((x) => x.id === planned.id);
+        if (prior && uncertain && (evidence === "seen" || a?.provider === prior.to)) {
+          if (previous) previous.failed = false;
+          delete prior.pending;
+          if (prior.out) delete prior.repeated;
+          keep();
+          return "its move is asked already";
+        }
+        if (queued) return "a switch waits in its queue" + (running(planned) ? "" : " and no turn runs");
+        if (uncertain && evidence !== "none") return "its last switch could not be checked";
         if (!a) return "it is gone";
         if (a.provider !== planned.provider) return `it is on ${a.provider ?? "no provider"} now`;
         // the move was planned for the mode of that look: the next one plans it again
@@ -501,12 +529,33 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const was = broke(host, a.id).find((x) => x.to === goal && now() < x.until);
         if (was) return `its move to ${goal} did not go: no second move there before ${minute(was.until)}`;
         if (not.includes(goal)) return asked(key).some((x) => x.by === by && x.refused && x.from === goal) ? `its login was refused on ${goal} less than ${ASKED_MS / 3_600_000} h ago` : `${asked(key).findLast((x) => x.from === goal)?.by === "person" ? "a person" : "the other keeper"} took it off ${goal} less than ${ASKED_MS / 3_600_000} h ago`;
-        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) }, event = crypto.randomUUID();
-        asks.set(key, [...asked(key), ask]);
-        sent.set(key, { event, from, to: goal, at: now() });
-        // kept before the call: a controller that stops in it knows the move as one that may have come
+        const known = await port.movesOnce?.() === true;
+        const replay = known && prior?.pending && prior.from === from && prior.to === goal ? prior : undefined;
+        if (prior && uncertain && !replay && now() - prior.at < ADMISSION_MS)
+          return "its previous switch may still arrive";
+        const event = replay?.event ?? crypto.randomUUID();
+        const ask: Ask = { by, from, to: goal, at: now(), failed: true, seen: a.updatedAt ?? "", ...(REFUSED.test(a.lastError ?? "") ? { refused: true as const } : {}) };
+        const history = asked(key);
+        asks.set(key, [...(replay ? history.filter(x => x !== previous) : history), ask]);
+        const attempt: Sent = { event, from, to: goal, at: ask.at, ...(replay ? { pending: replay.pending, repeated: true as const } : {}) };
+        sent.set(key, attempt);
         keep();
-        await send(event);
+        try {
+          await send(event, async proposed => {
+            const payload = replay?.pending ?? proposed;
+            // Save the exact request before dispatch, including the time of each resend.
+            if (known) attempt.pending = payload;
+            ask.at = attempt.at = now();
+            keep();
+            const { text, ...settings } = payload;
+            await port.switchProvider!(a.id, { provider: goal, ...settings }, text, ...(known ? [event] : []));
+          }, !!replay);
+        } catch (error) {
+          // Refusal of a repeat says nothing about the original call.
+          if (error instanceof RecoveryRefused && !replay) { sent.delete(key); keep(); }
+          throw error;
+        }
+        delete attempt.pending;
         ask.failed = false;
         keep();
         return "";
@@ -535,8 +584,13 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     },
     came: (host, a) => {
       const agent = keyOf(host, a.id), key = agent + "\n" + account(a.provider), n = fails.get(key)?.n ?? 0;
-      const over = fails.delete(key), there = sent.get(agent)?.to === account(a.provider) && sent.delete(agent);
-      if (over || there) keep();
+      const over = fails.delete(key), dispatch = sent.get(agent);
+      if (dispatch && dispatch.to === account(a.provider)) {
+        const ask = askFor(agent, dispatch);
+        if (ask && (!dispatch.out || dispatch.repeated)) ask.failed = false;
+        sent.delete(agent);
+        keep();
+      } else if (over) keep();
       return n;
     },
     failed: async (host, port, planned) => {
