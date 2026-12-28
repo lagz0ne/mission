@@ -298,7 +298,15 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     if (s?.to === to) sent.set(keyOf(host, id), { ...s, out: true });
     keep();
   };
-  const takesOut = (host: string, id: string): void => { waits.set(keyOf(host, id), now()); keep(); };
+  // The personal keeper confirms withdrawal in personStays. Before then rotation
+  // would see zero releasable messages and lose the durable reminder.
+  const withdrawn = new Set<string>(), promoting = new Set<string>();
+  const takesOut = (host: string, id: string): void => {
+    const key = keyOf(host, id);
+    withdrawn.delete(key);
+    waits.set(key, now());
+    keep();
+  };
   const held = (by: Keeper | "", host: string, a: Moved): { why: string; not: string[] } => {
     // with no keeper: a person's moves only
     const key = keyOf(host, a.id), here = account(a.provider), all = asked(key).filter((x) => by !== "" || x.by === "person");
@@ -478,12 +486,16 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     didNotGo, broke, takesOut,
     behind: async (host, id, letGo) => {
       const key = keyOf(host, id);
-      if (!waits.has(key)) return null;
-      const r = letGo ? await letGo(id).catch(() => null) : { n: 0, went: false };
-      if (r === null) return { n: -1, went: false };
-      waits.delete(key);
-      keep();
-      return r;
+      if (!waits.has(key) || promoting.has(key) || (persons?.agent(host, id) && !withdrawn.has(key))) return null;
+      promoting.add(key);
+      try {
+        const r = letGo && await letGo(id).catch(() => null);
+        if (!r) return { n: -1, went: false };
+        waits.delete(key);
+        withdrawn.delete(key);
+        keep();
+        return r;
+      } finally { promoting.delete(key); }
     },
     came: (host, a) => {
       const agent = keyOf(host, a.id), key = agent + "\n" + account(a.provider), n = fails.get(key)?.n ?? 0;
@@ -531,6 +543,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       keep();
     },
     personStays: (host, id) => {
+      if (waits.has(keyOf(host, id))) withdrawn.add(keyOf(host, id));
       const last = asked(keyOf(host, id)).at(-1);
       if (last?.by !== "person") return;
       last.failed = true;

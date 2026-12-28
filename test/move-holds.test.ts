@@ -114,3 +114,21 @@ test("what else is under way on a Paseo: a stopped turn, a doer recovery, a keep
   writeFileSync(marker, JSON.stringify({ ...receipt, taken: "now" })); expect(await is()).toBe(false);
   writeFileSync(marker, JSON.stringify(receipt)); rows = [{ ...doer, provider: "sun" }]; expect(await is()).toBe(false);
 });
+
+test("rotation cannot consume a personal withdrawal while it is still queued", async () => {
+  const dir = folder(), file = memoryFile(join(dir, "memory.json"));
+  const open = () => accountMemory(() => T0, file, undefined, moveHolds(dir, () => T0));
+  save(dir, { state: "moving", code: "switch", queued: true, sent: new Date(T0).toISOString() });
+  const first = open();
+  first.person("home", agent(), "ink", "sky");
+  first.takesOut("home", "one");
+  const m = open();
+  let calls = 0;
+  const promote = async () => { calls++; return { n: 1, went: true }; };
+  await m.behind("home", "one", promote);
+  expect(calls).toBe(0);
+  m.personStays("home", "one");
+  await Promise.all([m.behind("home", "one", promote), m.behind("home", "one", promote)]);
+  expect(calls).toBe(1);
+  expect(await open().behind("home", "one", promote)).toBeNull();
+});
