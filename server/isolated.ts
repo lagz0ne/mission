@@ -95,7 +95,7 @@ const GRANTING: [string, string[]][] = [
 // A quoted key with a backslash escape can spell any of the words (mcp\u005fservers): refuse a line
 // with a backslash and then a quote before = or a dot (or ] in a table header).
 const CODEX_WORD = /\b(?:mcp_servers|developer_instructions|experimental_instructions_file|model_instructions_file)\b/;
-function codexRefused(text: string): boolean {
+export function codexRefused(text: string): boolean {
   for (const raw of text.split("\n")) {
     const line = raw.trimStart();
     if (line.startsWith("#")) continue;
@@ -125,7 +125,7 @@ function onlyFiles(dir: string): boolean {
   } finally { names.closeSync(); }
 }
 // The text of a settings file (a byte order mark taken off), after its link check passed.
-function settingsText(home: string, path: string): string | undefined {
+export function settingsText(home: string, path: string): string | undefined {
   const entry = lstatSync(join(home, path), { throwIfNoEntry: false });
   if (!entry) return;
   if (entry.size > MAX_FILE) throw new Error("Mission isolation refuses " + path + " over 16 MiB");
@@ -209,7 +209,7 @@ export const leadHookSettings = (runtime: string, home: string, matcher = GUARD_
 // Anything else in hooks is refused. The runtime is exactly one quoted path, then Bun's --no-env-file if any.
 // The guard alone is a lead from before the compaction hook: its next open adds it.
 const QUOTED = "'[^']*'(?:\\\\''[^']*')*";
-function guardHooks(value: unknown, home: string): boolean {
+export function guardHooks(value: unknown, home: string): boolean {
   const command = (value as any)?.PreToolUse?.[0]?.hooks?.[0]?.command, tail = " " + quoteArg(join(home, ".claude", GUARD_SCRIPT));
   if (typeof command !== "string" || !command.endsWith(tail)) return false;
   const runtime = command.slice(0, -tail.length), have = JSON.stringify(value);
