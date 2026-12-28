@@ -9,7 +9,7 @@ input it takes has a place in Mission.
 Duke has not yet agreed to this page.
 
 Mode: mediator (2026-12-22), the human's word through mediator-2 (12-21): a lead and its doers.
-Doer: 0b2c27a9-60b1-459a-8ec5-9dd02a3dff15 (2026-12-22); second: ef8adf1c-16c6-4439-9f69-555c393f08bc (2026-12-25) command work beside the app work, at rest until Dec 31; third: eaad7752-36e5-4fd1-a3a4-aee64541903d (2026-12-26) Codex doer while the Claude doers rest: updates, move and machine-ready; fourth: 5453e7a1-336a-45ee-a617-de8f0daa00a4 (2026-12-26) Codex doer while the Claude doers rest: the app's pages.
+Doer: 0b2c27a9-60b1-459a-8ec5-9dd02a3dff15 (2026-12-22); second: ef8adf1c-16c6-4439-9f69-555c393f08bc (2026-12-25) command work beside the app work, at rest until Dec 31; third: 5453e7a1-336a-45ee-a617-de8f0daa00a4 (2026-12-26) Codex, reviews each diff and builds nothing; fourth: 4d9bbb92-193f-49b9-8bd7-b0341530f6d8 (2026-12-28) app pages and server while the first two rest: Connect Cloudflare now; fifth: 058c084c-bab7-46ab-a096-83955c281431 (2026-12-28) the page to move one agent to another account, beside the fourth.
 On 2026-12-23 Duke asked the lead to keep feeding his requests through Mission to the doer.
 Record each request on the road as it arrives. Keep the current request and the next one clear for the doer.
 The doer owns implementation and tests. The lead coordinates, reviews the evidence and reports back to Duke.
