@@ -31,7 +31,7 @@ function world() {
     getLastServerInfoMessage: () => ({ serverId: "local", features: { providerSwitching: true, agentMessageQueue: true } }),
     fetchAgents: async () => ({ entries: f.agents.map((a) => ({ agent: structuredClone(a) })), pageInfo: f.pageInfo }), listAgentQueue: async () => queue, getDaemonConfig: async () => ({ config: { providers: f.config } }),
     listProviderModels: async () => ({ models: [{ id: "sonnet", thinkingOptions: [{ id: "high" }] }] }), listProviderModes: async () => ({ modes: [{ id: "auto" }] }),
-    switchAgentProvider: async (id: string, to: Record<string, unknown>) => { switched.push({ id, to }); f.agent.provider = String(to.provider); timeline.push({ timestamp: new Date(now).toISOString(), item: { type: "provider_switch", toProvider: to.provider } }, { timestamp: new Date(now).toISOString(), item: { type: "user_message", text: to.text, messageId: "provider-1", clientMessageId: to.messageId } }); record(); },
+    switchAgentProvider: async (id: string, to: Record<string, unknown>) => { switched.push({ id, to }); f.agent.provider = String(to.provider); timeline.push({ timestamp: new Date(now).toISOString(), item: { type: "user_message", text: to.text, messageId: "provider-1", clientMessageId: to.messageId } }, { timestamp: new Date(now).toISOString(), item: { type: "provider_switch", toProvider: to.provider } }); record(); },
     fetchAgentTimeline: async () => ({ epoch: 1, entries: timeline, hasOlder: false }),
   }, true);
   const cfg = { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "none") }), projects: { journal: dir }, ledgerDir: led, paseoHome: join(dir, "paseo"), cacheDir: join(dir, "cache"), configFile: join(dir, "none"), rotation: { accounts: ["ink", "sky"], switchAt: 95 } } as Config;

@@ -462,6 +462,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       ((await c.fetchAgentTimeline(id, { direction: "tail", limit, projection: "projected" })).entries ?? [])
         .map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
           ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}),
+          ...(e.item?.type === "user_message" ? { messageId: e.item.clientMessageId ?? e.item.messageId } : {}),
           ...(e.item?.type === "provider_switch" ? { to: String(e.item.toProvider ?? "") } : {}),
           // no input and no output of a call leaves this place
           ...(e.item?.type === "tool_call" ? { tool: { name: String(e.item.name ?? ""), server: String(e.item.mcp?.server ?? ""), tool: String(e.item.mcp?.tool ?? ""), status: String(e.item.status ?? "") } } : {}) }))),

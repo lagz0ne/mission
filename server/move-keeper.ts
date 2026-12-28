@@ -62,7 +62,7 @@ export const moveWord = (s: Pick<Saved, "from" | "to">): string =>
 const missionCall = ({ tool: t }: PortTimelineItem): boolean => t?.status === "completed" && (t.server === "mission" || (t.server === "paseo" && t.tool.startsWith("mission_")));
 
 /** Where the agent is after the switch went, and what is proven of it. It only reads. "failed": the switch did not open there, and stands first in the queue. */
-async function follow(s: Saved, port: MovePort | null, now: number, called: number): Promise<Step | "failed"> {
+async function follow(s: Saved, port: MovePort | null, now: number, called: number, witnessed: Map<string, number>): Promise<Step | "failed"> {
   const late = age(s.sent ?? s.since, now) >= PROOF_MS;
   let a: PortAgent | undefined;
   try {
@@ -72,11 +72,15 @@ async function follow(s: Saved, port: MovePort | null, now: number, called: numb
   if (!a || a.status === "closed" || a.status === "archived") return { state: "unknown", code: "gone", queued: false };
   const queued = await within(port.switching?.(a.id)).catch(() => undefined), here = account(a.provider), stands = () => within(port.messageStands?.(a.id, s.asked, s.seen)).catch(() => "unread" as const);
   if (here === s.to) {
-    // this request's own message is out of the queue and in the timeline: its switch was made. The last switch there is this one, or a later one
-    const items = queued === false && await stands() === "seen" ? await within(port.timeline?.(a.id, TAIL)).catch(() => []) : [], n = items.findLastIndex((i) => i.type === "provider_switch"), turn = items[n];
-    const after = turn && turn.to !== s.to ? [] : items.slice(n + 1);
+    const items = queued === false ? await within(port.timeline?.(a.id, TAIL)).catch(() => []) : [];
+    const message = items.findLastIndex((i) => i.type === "user_message" && i.messageId === s.asked);
+    const n = items.findLastIndex((i) => i.type === "provider_switch");
+    const proved = message >= 0 && n > message && items[n]?.to === s.to && items.findIndex((i, j) => j > message && i.type === "provider_switch") === n;
+    const after = proved ? items.slice(n + 1) : [];
+    // Both observations use this controller's monotonic clock. Restart loses the witness.
+    if (proved && s.part !== "lead" && !witnessed.has(s.requestId)) witnessed.set(s.requestId, performance.now());
     const answered = !a.lastError && after.some((i) => i.type === "assistant_message" && !i.error);
-    const tools = after.some(missionCall) || (after.length > 0 && called > Math.max(Date.parse(s.sent ?? s.since), Date.parse(turn?.at ?? "") || 0));
+    const tools = after.some(missionCall) || called > (witnessed.get(s.requestId) ?? Infinity);
     const same = a.createdAt === s.born && a.workspaceId === s.workspace && (a.model || null) === s.model && (a.mode || null) === s.mode && (a.thinking || null) === s.thinking;
     if (answered && tools && same) return { state: "moved", code: "done", there: true, queued };
     return { ...(!late ? { state: "moving", code: "tools" } : { state: "unknown", code: !answered ? "no_reply" : !tools ? "no_tools" : "settings" }), there: true, queued };
@@ -205,6 +209,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     // one that another controller wrote so is that one's to send
     return mine ? send(went, agreed, port) : went;
   };
+  const witnessed = new Map<string, number>();
   const lookOnce = async (): Promise<void> => {
     const all = list();
     // the last request of an agent stays: the next one's check id holds its id, so that an old confirmation is never good again
@@ -212,6 +217,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     // one that a later request followed is not looked at again. First those that went, then the others in the order asked
     const turn = (s: Saved): string => (s.state === "pending" ? "1" : "0") + s.at + s.requestId;
     const mine = all.filter((s) => isOpen(s) && !isSpent(s, now()) && !isFollowed(all, s)).sort((a, b) => (turn(a) < turn(b) ? -1 : 1));
+    for (const id of witnessed.keys()) if (!mine.some((s) => s.requestId === id)) witnessed.delete(id);
     if (!mine.length || closed) return;
     const got = await o.ports().catch((e: unknown) => { o.say?.("move: " + err(e)); return { ports: [], close: async () => {} }; });
     try {
@@ -225,7 +231,7 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
             const s = read(x.requestId);
             if (!s || !isOpen(s)) continue;
             if (s.state === "pending") { before = holds(await start(s, port, before), now()) || before; continue; }
-            let step = await follow(s, port, now(), o.called?.(place, s.agentId) ?? 0);
+            let step = await follow(s, port, now(), o.called?.(place, s.agentId) ?? 0, witnessed);
             if (step === "failed") {
               // left in the queue, the next message would try it again first, however old it is
               noted(s, () => o.takesOut?.(s));

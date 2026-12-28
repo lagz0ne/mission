@@ -57,7 +57,7 @@ function world() {
   const got = (s: Saved): Saved => JSON.parse(readFileSync(join(dir, requestFile(s.requestId)), "utf8"));
   const says = (s: Saved): string => { const g = got(s); return g.state + " " + g.code; };
   /** Paseo carries the queued switch out: the agent is on the new account. */
-  const carry = () => { const q = w.queue.shift()!; w.agents[0]!.provider = q.to; w.items = [{ type: "assistant_message", at: w.iso(-MIN) }, { type: "provider_switch", at: w.iso(), to: q.to }, { type: "user_message", at: w.iso() }]; };
+  const carry = () => { const q = w.queue.shift()!; w.agents[0]!.provider = q.to; w.items = [{ type: "assistant_message", at: w.iso(-MIN) }, { type: "user_message", at: w.iso(), messageId: q.id }, { type: "provider_switch", at: w.iso(), to: q.to }]; };
   const road = () => w.items.push({ type: "tool_call", at: w.iso(), tool: { name: "mcp__mission__road", server: "mission", tool: "road", status: "completed" } });
   const word = () => w.items.push({ type: "assistant_message", at: w.iso() });
   const no = (code: string, message = "no") => { w.look = { code, ok: false, message }; w.canMove = false; w.canWait = false; };
@@ -202,7 +202,7 @@ describe("after the switch", () => {
       await k.look(); expect(w.says(s)).toBe("moving tools"); w.now += 10 * MIN; await k.look(); expect(w.says(s)).toBe("unknown no_reply");
       // its message is in the queue still, and nowhere else
       w.seen.add(s.asked); w.queue.push({ id: s.asked, to: "sky" }); await k.look(); expect(w.says(s)).toBe("unknown no_reply");
-      w.queue = []; await k.look(); expect(w.says(s)).toBe("moved done");
+      w.queue = []; w.items.push({ type: "user_message", messageId: s.asked }); await k.look(); expect(w.says(s)).toBe("unknown no_reply");
     }
   });
   test("a switch that may still stand in the queue holds the other movers back, also when it is not known where it is", async () => {
@@ -248,8 +248,8 @@ describe("after the switch", () => {
   });
   test("the tools by the plugin, by an old answer, and by the command of a doer on its lead's token", async () => {
     const a = await out(); a.w.carry(); a.w.word(); a.w.items.push({ type: "tool_call", at: a.w.iso(), tool: { name: "mcp__paseo__mission_road", server: "paseo", tool: "mission_road", status: "completed" } }); await a.k.look(); expect(a.w.says(a.s)).toBe("moved done");
-    const b = await out(); b.w.carry(); b.w.items.unshift({ type: "tool_call", at: b.w.iso(-MIN), tool: { name: "mcp__mission__road", server: "mission", tool: "road", status: "completed" } }); b.w.word(); await b.k.look(); expect(b.w.says(b.s)).toBe("moving tools");
-    b.w.called = b.w.now; await b.k.look(); expect(b.w.says(b.s)).toBe("moving tools"); b.w.called = b.w.now + 1; await b.k.look(); expect(b.w.says(b.s)).toBe("moved done");
+    const b = { w: world() }; b.w.agents[0]!.labels.role = "doer"; const s = b.w.save({ part: "doer" }), k = b.w.keeper(); await k.look(); b.w.carry(); b.w.called = performance.now(); b.w.items.unshift({ type: "tool_call", at: b.w.iso(-MIN), tool: { name: "mcp__mission__road", server: "mission", tool: "road", status: "completed" } }); b.w.word(); await k.look(); expect(b.w.says(s)).toBe("moving tools");
+    b.w.called = performance.now(); await k.look(); expect(b.w.says(s)).toBe("moved done");
     const c = await out(); c.w.carry(); c.w.word(); c.w.items.push({ type: "tool_call", at: c.w.iso(), tool: { name: "Bash", server: "", tool: "", status: "completed" } }); await c.k.look(); expect(c.w.says(c.s)).toBe("moving tools");
   });
   test("gone, or on a third account", async () => {

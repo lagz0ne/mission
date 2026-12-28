@@ -746,7 +746,7 @@ export async function serveLeadMcp(o: LeadMcpOptions): Promise<LeadMcp> {
       // version 2 is the doer's: with no doer word it would run as the lead
       if (d === undefined && shim === DOER_SHIM_VERSION) { send(res, 400, { error: `x-mission-shim ${DOER_SHIM_VERSION} is a doer's call: it needs x-mission-doer` }); return; }
       const doer = d ?? "";
-      const came = Date.now(), ran = (x: unknown, a: object | null): void => { if (doer !== "" && x !== null && typeof x === "object" && Reflect.get(x, "method") === "tools/call" && a && "result" in a && a.result && Reflect.get(Object(a.result), "isError") !== true) o.called?.(doer, lead.serverId, came); };
+      const came = performance.now(), ran = (x: unknown, a: object | null): void => { if (doer !== "" && x !== null && typeof x === "object" && Reflect.get(x, "method") === "tools/call" && a && "result" in a && a.result && Reflect.get(Object(a.result), "isError") !== true) o.called?.(doer, lead.serverId, came); };
       // the reviewer's label, as that host has it: another word, or none (a command from before it), says nothing
       const role = doer !== "" && req.headers["x-mission-role"] === "reviewer" ? "reviewer" : "";
       const text = await body(req);

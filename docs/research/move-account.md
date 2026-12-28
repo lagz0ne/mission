@@ -194,7 +194,7 @@ rest itself, so nothing comes between look and switch but a turn that starts jus
 
 1. the same agent id, birth time and workspace, on the new account;
 2. model, effort and permission as in the file;
-3. this request's own switch: its message, by its id, is out of the queue and in the timeline. After Paseo's last `provider_switch` item there, which is to the new account: an
+3. this request's own switch: its message, by its id, is out of the queue and precedes exactly one switch in the same 200-item timeline tail. A missing boundary leaves the result unproved. After Paseo's last `provider_switch` item there, which is to the new account: an
    answer of the model that is no `[System Error]`, and no error on the agent;
 4. after that item too: a call that ended well of a tool of the server `mission`, or of a `mission_` tool of the server `paseo`.
 
@@ -206,7 +206,7 @@ The switch's one message asks for this: call the Mission tool `road`, then say i
 runs only in the rotation's look. It does not see an agent at home, a lead with the plugin, or a doer on its lead's token. Way,
 the same for home and host: `timeline` (daemon-port.ts:426) also gives a tool call's name, MCP server and status, and the target
 of a `provider_switch`. A doer on its lead's token has the `mission` command and no tools: its call comes home with its id
-(lead-mcp.ts:714), and is noted there once it went well, by when it came. `no_tools` names the cure, a reload by a person; the controller reloads nobody.
+(lead-mcp.ts:714), and is noted there once it went well, only if it began after this controller observed the switch. Restart loses that observation. `no_tools` names the cure, a reload by a person; the controller reloads nobody.
 
 ## 5. Not covered, and the tests
 

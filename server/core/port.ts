@@ -194,7 +194,7 @@ export interface PaseoPort extends MoveRead {
 /** One account's usage: "available", or why not (error: its words); each window, how full (null: not said), and when it
  *  resets ("": not said). */
 /** One item of an agent's timeline: its kind (assistant_message, tool_call, compaction, ...) and when it came. */
-export interface PortTimelineItem { type: string; at: string;
+export interface PortTimelineItem { type: string; at: string; messageId?: string;
   /** the daemon's own word on a turn that failed ("[System Error] …"), which it keeps as a message of the model */
   error?: true;
   /** of a provider_switch: the account it went to */
