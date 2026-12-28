@@ -10,7 +10,7 @@ const waiting = /^\W*WAITING:\s*(human|jobs|workers)/i;
 
 // Err on the side of showing requests, including those written as instructions without a question mark.
 const question =
-  /[?？؟]|\b(?:please|you must|can you|could you|will you|would you|needs? (?:your|human)|waiting for you|waiting for your|(?:what|who|where|why|when|how|which) .{0,100}(?:should|can|would)|(?:should|shall|may|can|do) (?:i|we))\b/i;
+  /[?？؟]|\b(?:please|you must|can you|could you|will you|would you|do you|did you|are you|have you|shall you|needs? (?:your|human)|waiting for you|waiting for your|(?:what|who|where|why|when|how|which) .{0,100}(?:should|can|would)|(?:should|shall|may|can|do) (?:i|we))\b/i;
 
 const notice =
   /^(?:nothing new|no changes?|nothing to do|no response requested|no reply needed|noted)\b/i;
@@ -18,14 +18,14 @@ const notice =
 const refusal = /\b(?:permission|access)\s+(?:(?:was|is|has been)\s+)?(?:denied|refused)\b/i;
 
 const refusalAny =
-  /(?=[\s\S]*\b(?:permission|access|request)\b)(?=[\s\S]*\b(?:denied|refused|rejected)\b)/i;
+  /(?=[\s\S]*\b(?:permission|approval|access|request)\b)(?=[\s\S]*\b(?:denied|refused|rejected)\b)/i;
 
 const action =
-  /\b(?:(?:permission|approval|action|input|decision|confirmation) (?:needed|required)|confirm|choose|select|decide|approve|reply|answer|blocked|failed|failure|error)\b/i;
+  /\b(?:(?:permission|approval|action|input|decision|confirmation) (?:needed|required)|confirm|choose|select|decide|approve|reply|answer|blocked|failed|failure|error|sign in|log in)\b/i;
 
 // A marked report can discuss failures or include Markdown. Keep direct asks and rendered cards visible.
 const ask =
-  /(?:^|[.!:]\s+)\s*(?:grant (?:access|permission)|confirm|choose|select|decide|approve|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
+  /(?:^|[.!:]\s+)\s*(?:grant (?:access|permission)|confirm|choose|select|decide|approve|sign in|log in|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
 
 const card = /(?:^|\n)\s*(?:\x60{3,}|~{3,})\s*(?:ui|app)\b/i;
 
@@ -100,8 +100,13 @@ export const quietRules = resource({
 
         // a reply that says which question of the human it answers is for the human
         const answers = top.marks.length > 0 || top.broken;
-        const safe =
-          routine() && !answers && ![question, ask, refusal, card].some((rule) => rule.test(plain));
+        // A marked reply keeps the narrow refusal; an unmarked one also blocks the wider pair.
+        const held = () =>
+          (top.quiet
+            ? [question, ask, refusal, card]
+            : [question, ask, refusal, refusalAny, card]
+          ).some((rule) => rule.test(plain));
+        const safe = routine() && !answers && !held();
         const short = () =>
           !top.quiet &&
           !answers &&

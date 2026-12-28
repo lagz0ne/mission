@@ -620,3 +620,39 @@ test("return 1: a marked routine refusal folds; marked denial and signless quest
     await scope.close();
   }
 });
+
+test("return 2: unmarked refusals, approval sign-in and deploy questions do not fold", async () => {
+  const { scope, folds } = await setup();
+  const marked = answer("<!-- quiet -->\nNothing new.");
+
+  try {
+    expect(
+      folds(
+        peer,
+        answer("No changes. Permission request denied. Sign in again to continue."),
+        tool("Read"),
+        marked,
+      ),
+    ).toBe(false);
+    expect(folds(peer, answer("Approval denied. Sign in to retry."), tool("Read"), marked)).toBe(
+      false,
+    );
+
+    expect(folds(peer, answer("Do you want me to deploy now"), tool("Read"), marked)).toBe(false);
+    expect(folds(peer, answer("<!-- quiet -->\nDo you want me to deploy now"))).toBe(false);
+
+    expect(
+      folds(peer, answer("<!-- quiet -->\nI refused one request of doer 2 and allowed the next.")),
+    ).toBe(true);
+
+    expect(
+      folds(peer, answer("<!-- quiet -->\nYour session expired. Sign in again to continue.")),
+    ).toBe(false);
+    expect(
+      folds(peer, answer("Your session expired. Sign in again to continue.\n<!-- quiet -->")),
+    ).toBe(false);
+    expect(folds(peer, answer("<!-- quiet -->\nI can sign in now, nothing to do."))).toBe(true);
+  } finally {
+    await scope.close();
+  }
+});
