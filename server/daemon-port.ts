@@ -192,20 +192,20 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     const inTimeline = async (): Promise<"seen" | "none" | "unread"> => {
       const floor = since ? Date.parse(since) - 3600e3 : NaN;
       let page = await c.fetchAgentTimeline(id, { direction: "tail", limit: 200, projection: "projected" });
-      for (const epoch = page.epoch; ;) {
+      for (const epoch = page.epoch, tail = page; ;) {
         const entries: any[] = page.entries ?? [];
         if (entries.some(e => e.item?.type === "user_message" && (e.item.messageId === messageId || e.item.clientMessageId === messageId)
           // with a sender it is shown as a call of its own (Paseo's agent-messages/envelope.js projectAgentMessage)
           || e.item?.type === "tool_call" && e.item.callId === "paseo-agent-message:" + messageId)) return "seen";
         // a page that is not whole says nothing of what it does not show
-        if (!Array.isArray(page.entries) || typeof page.hasOlder !== "boolean") return "unread";
+        if (page.reset || page.staleCursor || (page.hasNewer && page === tail) || !Array.isArray(page.entries) || typeof page.hasOlder !== "boolean") return "unread";
         const oldest = Date.parse(entries[0]?.timestamp ?? "");
         if (!page.hasOlder || (Number.isFinite(floor) && Number.isFinite(oldest) && oldest < floor)) return "none";
-        if (!page.startCursor) return "unread";
+        if (!entries.length || epoch == null || !Number.isSafeInteger(page.startCursor?.seq)) return "unread";
         const cursor = page.startCursor;
         page = await c.fetchAgentTimeline(id, { direction: "before", cursor, limit: 200, projection: "projected" });
         // A reset history cannot show what was before it; stop rather than loop.
-        if (page.epoch !== epoch || page.staleCursor || page.reset ||
+        if (page.epoch !== epoch || !page.entries?.length ||
           (page.startCursor && page.startCursor.seq >= cursor.seq)) return "unread";
       }
     };
@@ -456,7 +456,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       if (r.fault !== undefined) throw r.fault;
       return r.stands === "seen";
     }),
-    messageStands: async (id, messageId, since) => (await lookFor(id, messageId, since)).stands,
+    messageStands: async (id, messageId) => (await lookFor(id, messageId)).stands,
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () =>
       ((await c.fetchAgentTimeline(id, { direction: "tail", limit, projection: "projected" })).entries ?? [])

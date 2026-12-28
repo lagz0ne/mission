@@ -147,8 +147,7 @@ read to the end, the message id is in neither, and the agent rests on its old ac
 holds go after 6 hours, as today for a keeper's move. `other` ends with them: a person may review and move that agent again. The new look
 still refuses while a switch waits in Paseo's queue or the queue does not read, so the old one cannot come after the new one. The old
 request stays `unknown` with `stale` true, and nothing looks at it again. **Gap**: `messageSeen` (daemon-port.ts:400) says false for "not there"
-and for "one did not read". Way: a third answer. A page that is not whole proves nothing. The timeline is read back to a change of the agent from before the switch,
-by its own machine's clock, or to its start.
+and for "one did not read". Way: a third answer. A page that is not whole proves nothing. Only a complete search to the start can establish absence. A reset, stale cursor, missing page or incomplete tail leaves a lost reply unknown, even across a clock change.
 
 **One move at a time for each Paseo**, in the order asked. A request waits (`other_move`) while another one, a stopped-turn move, a
 doer recovery or a keeper's queued switch is under way there; while one is moving, the keepers start none there, and so for as long as its switch
