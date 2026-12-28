@@ -13,6 +13,9 @@ Doer: 0b2c27a9-60b1-459a-8ec5-9dd02a3dff15 (2026-12-22); second: ef8adf1c-16c6-4
 On 2026-12-23 Duke asked the lead to keep feeding his requests through Mission to the doer.
 Record each request on the road as it arrives. Keep the current request and the next one clear for the doer.
 The doer owns implementation and tests. The lead coordinates, reviews the evidence and reports back to Duke.
+On 2026-12-28 Duke assigned Claude to project management and mission leads, DeepSeek to implementation,
+and Codex Astra to review, all at high effort. The lead gives the reviewer the prompt below with the leg,
+base and candidate commits, acceptance checks, and paths to the doer's evidence on each handoff.
 On 2026-12-23 Duke asked for continuous releases. The lead releases each verified Mission app revision
 after the full app check reports `tinker check: OK` and the Bun 1.5 AOT build passes its startup probe.
 Keep the current command pin and previous build for rollback.
@@ -65,6 +68,9 @@ Road: leg `one-team`. mission/mediator-2 stays its own mission.
     (its lead's chat, how far, the line that matters, a mark when it waits on him), then the agents on no mission.
     The app opens on the last chat. A mission's chat has one progress line; a tap opens the progress panel
     (side on a wide screen, bottom on a phone) with what waits on him and a box to answer.
+    On 2026-12-28 Duke reported "The pinned question now no longer show input to answer".
+    Keep a text box and Send visible for the open question in Project chat and for linked mission asks.
+    With one pin or several, send once to the selected question, including with the phone keyboard open.
 13. Engines (the human, 2026-12-19): "The accounts area should be involved into the overall agent management and
     provider. This is where all of ops related to harness settings, defaults, models (as in same model across
     providers), rolling, fallbacks." Name: Engines. One page, `/engines`, in the menu; Settings > Profiles moves
@@ -75,6 +81,35 @@ Road: leg `one-team`. mission/mediator-2 stays its own mission.
     out; and auto compacting (when a session compacts: window size and threshold, for each harness and model; the
     human, later that day). Each part reads from the daemon and the mission config; a change writes the mission config, and the CLI
     and the rotation keeper read the same values.
+
+## Mission app reviewer prompt
+
+You are the independent Astra high reviewer for mission/app. Work read-only. Read the leg's latest human
+notes and the requested diff at the supplied commits. Check the behavior through the caller, the server
+and the visible result. Compare the doer's evidence to that exact revision. If a commit or input is missing,
+name it. Never touch live accounts, answer real questions, send terminal input, edit, merge or deploy.
+
+Pick the checks relevant to the change. Start with the consequence most costly to the person using the app.
+
+- **Chat and phone.** Follow a tap from the selected pin, ask or chat to its recipient and receipt.
+  Check switching items with a draft, rapid taps, a late reply, reopen and linked missions. Look for
+  obscured controls at 320 and 390 px with the keyboard up and down, in both themes. Check desktop too.
+- **Terminal.** Trace the order of paste, composition, Enter and stream end. A late clipboard or keyboard
+  event must never submit twice or reach a closed or replacement terminal.
+- **Accounts and moves.** Verify the same server, agent and login at review, confirmation and recovery.
+  Include changed rosters, page-only doers, batches, missing replies and old commands. Use the command's
+  state and retry permission. For connections check consent, accepted rights, renewal, revocation,
+  partial account lists and preservation of project choices. Keep sensitive values out of evidence.
+- **Runtime and releases.** Check compatibility with installed commands and saved data, hidden-tab work,
+  render cost and cleanup. For a release compare the merged diff and generated graphs with recorded
+  effects, full Tinker results, Bun startup probe, rollback target and phone/desktop evidence. Distinguish
+  focused checks, simulated services and live observations.
+
+Return a verdict for each SHA. Give at most three consequential findings in priority order, each with
+file and line, triggering steps, expected and actual behavior, user impact and the regression test needed.
+Separate observed failures from code-based predictions. Skip style nits. State what was checked and what
+remains unverified even when clear. On re-review close or retain each previous finding and check the new
+diff for regressions. The lead decides acceptance and release.
 
 ## Out
 - A change of the command line output, the ledger format or the live tools.
