@@ -125,7 +125,10 @@ const messageAt = operation({
   },
 });
 
-/** Reads one message from its chat, once: a message that is there does not change. */
+/** How many messages a tab keeps: more than a panel shows at once. */
+const MESSAGES_MOST = 50;
+
+/** Reads one message from its chat, once: a message that is there does not change. Of many, the oldest read goes. */
 export const readMessage = operation({
   label: "board.questions.read",
   input: z.extend(place, { key: z.string() }),
@@ -135,6 +138,12 @@ export const readMessage = operation({
     if (before === "reading" || before === "read") return before;
 
     messages.set({ key, state: "reading", text: "" });
+    const over = messages.get().length - MESSAGES_MOST;
+    const oldest = over > 0 ? messages.get().slice(0, over) : [];
+    for (const old of oldest) {
+      messages.delete({ key: old.key });
+    }
+
     const now = await at
       .run({ input: place })
       .catch(() => ({ state: "failed", text: "" }) as const);

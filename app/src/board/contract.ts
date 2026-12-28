@@ -183,15 +183,15 @@ const chatPlace = z.object({
 /**
  * A question of the human in a chat that another message came after. `text`: its start, for its row (`cut`: there is
  * more; the whole one is at its place). `pinned`: it stands over the message box, so it has no answer and the human did
- * not unpin it. `answers`: the places of its answers, the newest first. `missed`: a reply that may be its answer, but
- * nothing says so. `fresh`: its newest answer was not opened yet.
+ * not unpin it. `answer`: the place of its answer. `missed`: a reply that may be its answer, but nothing says so.
+ * `fresh`: its answer was not opened yet.
  */
 export const question = z.extend(chatPlace, {
   id: z.string(),
   text: z.string(),
   cut: z.boolean(),
   pinned: z.boolean(),
-  answers: z.array(chatPlace),
+  answer: z.optional(chatPlace),
   missed: z.optional(chatPlace),
   fresh: z.boolean(),
 });

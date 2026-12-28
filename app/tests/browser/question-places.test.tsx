@@ -2,7 +2,7 @@ import { act } from "react";
 import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
-import { undoQuestions } from "@/board/questions";
+import { messages, readMessage, undoQuestions } from "@/board/questions";
 
 import { chatLog } from "./chat-log";
 import { answeredAt, click, leg, mission } from "./mission-screen";
@@ -277,7 +277,7 @@ test("a message that is not in the chat any more says so", async () => {
     .toContain("This message is not in the chat any more.");
 });
 
-test("a newer answer adds to the pair; the older one still opens", async () => {
+test("a later reply changes no pair; a tab keeps the 50 messages it read last, each by its place and its epoch", async () => {
   const log = paired("It keeps the keys.");
   log.ask("b", release, { turn: "t2" });
   log.say("<!-- answers: what does the cache keep after a restart -->\nIt keeps the times too.", {
@@ -289,11 +289,20 @@ test("a newer answer adds to the pair; the older one still opens", async () => {
   await expect.poll(screen.says, wait).toEqual(["unpinned", "Unpinned1New answer"]);
   await click(screen.chip());
   const answer = () => screen.row(cache)?.querySelector("[data-question-answer]")?.textContent;
-  await expect.poll(answer, wait).toContain("It keeps the times too.");
-  expect(answer()).not.toContain("It keeps the keys.");
-  const older = [...(screen.row(cache)?.querySelectorAll<HTMLElement>("button") ?? [])].find(
-    (one) => one.textContent?.startsWith("Older answer"),
-  );
-  await click(older);
   await expect.poll(answer, wait).toContain("It keeps the keys.");
+  expect(answer()).not.toContain("times too");
+
+  const keys = () =>
+    screen.tab
+      .controller(messages)
+      .get()
+      .map((one) => one.key);
+  // a number means another line once Paseo numbers the chat anew
+  expect(keys()).toContain(" lead-app e1 15");
+  const read = (at: number) => {
+    const place = { agent: "lead-app", server: "", epoch: "e1", seq: 15 };
+    return screen.tab.run(readMessage, { input: { ...place, key: `${at}` } });
+  };
+  for (let at = 1; at <= 60; at++) expect(await read(at)).toBe("read");
+  expect(keys()).toEqual(Array.from({ length: 50 }, (_, at) => `${at + 11}`));
 });

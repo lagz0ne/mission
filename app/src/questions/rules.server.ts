@@ -33,9 +33,9 @@ const kept = z.extend(place, {
   cut: z.boolean(),
   shown: z.boolean(),
   off: z.boolean(),
-  answers: z.array(place),
+  answer: z.optional(place),
   missed: z.optional(place),
-  /** The newest answer the human opened, as "<agent> <seq>"; "" for none. */
+  /** The answer the human opened, as "<agent> <seq>"; "" for none. */
   seen: z.string(),
 });
 
@@ -44,6 +44,7 @@ export type Kept = z.infer<typeof kept>;
 /**
  * How far a chat of an agent was read: its last turn that is over. `turn`: that turn's id, as more of it can still come.
  * `part`: the next turn was not read from its start. `stamp`: the agent's row then, so a restart reads only what moved.
+ * `looks`: how often the next turn was looked at, over, with no sign of how it ended.
  */
 const reach = z.object({
   agent: z.string(),
@@ -54,6 +55,7 @@ const reach = z.object({
   turn: z.string(),
   part: z.boolean(),
   stamp: z.string(),
+  looks: z.number(),
 });
 
 export type Reach = z.infer<typeof reach>;
@@ -78,6 +80,8 @@ export type Row = {
   text: string;
   marks: readonly string[];
   broken: boolean;
+  /** a reply with no text a person reads: it answers nothing */
+  bare: boolean;
 };
 
 /** The agent whose chat is read, and whether its last turn is over. */
@@ -94,18 +98,20 @@ type Read = {
 type Work = {
   all: Kept[];
   turn: readonly Row[];
-  /** the questions asked before a line; the ones of another agent of this chat (an older lead) all were */
+  /** the questions asked before a line, as their times say */
+  before: (row: Row) => Kept[];
+  /** the ones that surely were: only these can have it as their answer */
   asked: (row: Row) => Kept[];
-  /** the ones with no answer that the human did not unpin */
-  open: () => Set<string>;
   place: (row: Row) => Place;
   pair: (one: Kept, row: Row) => void;
 };
 
-/** How much of a question its row and its match have, how many pairs Unpinned keeps, and how many answers one keeps. */
+/** How much of a question its row and its match have. */
 const TEXT_MOST = 240;
+/** What a chat keeps: its open questions (older ones go to Unpinned), its pairs, and the unpinned with no answer. */
+export const OPEN_MOST = 100;
 export const PAIRS_MOST = 50;
-const ANSWERS_MOST = 5;
+export const UNPINNED_MOST = 100;
 
 /** Paseo's calls that are a message with no human in it, beside the peers' (peer.ts). */
 const jobs = new Set(["heartbeat", "task_notification", "change_request_update"]);
@@ -148,39 +154,70 @@ export const questionStart = operation({
   },
 });
 
+/** What a chat keeps. An open question over the number is not dropped: it goes to Unpinned, the oldest first. */
+export const boundQuestions = operation({
+  label: "questions.bound",
+  run: (_, { input: all }: { input: readonly Kept[] }) => {
+    const open = all.filter((one) => !one.answer && !one.off);
+    const over = new Set(open.slice(0, -OPEN_MOST).map((one) => one.id));
+    const now = all.map((one) => (over.has(one.id) ? { ...one, off: true, shown: true } : one));
+
+    const out = new Set([
+      ...now.filter((one) => one.answer).slice(0, -PAIRS_MOST),
+      ...now.filter((one) => !one.answer && one.off).slice(0, -UNPINNED_MOST),
+    ]);
+    return now.filter((one) => !out.has(one));
+  },
+});
+
 /** Which questions a turn that is over answers: by the marks of its replies, else by being the only question there is. */
 export const turnAnswers = resource({
   label: "questions.answers",
   factory: () => ({
     /** What a turn that is over answers. `unsure`: an older question is open, or the turn was not read whole. */
-    answers: ({ all, turn, asked, open, place, pair }: Work, unsure: boolean) => {
-      const last = turn.findLast((row) => row.kind === "reply");
+    answers: ({ all, turn, before, asked, place, pair }: Work, unsure: boolean) => {
+      const last = turn.findLast((row) => row.kind === "reply" && !row.bare);
       if (!last) return;
 
       const well = turn.some((row) => row.ended);
-      // read once for the turn: a second reply to one of them still finds it open
-      const stands = open();
+      // read once for the turn: a second reply to one of them still finds it as it was
+      const waits = new Set(all.filter((one) => !one.answer).map((one) => one.id));
+      const stands = new Set(all.filter((one) => !one.answer && !one.off).map((one) => one.id));
       /** Pairs what the marks of a reply name. False: one of them names no one question. */
       const right = (row: Row) => {
-        const before = well ? asked(row) : [];
-        // the one question a mark names: among the open ones, else among the others; two: none
+        if (!well || row.bare) return false;
+
+        const could = asked(row);
         const named = (mark: string) => {
-          const same = before.filter((one) => names(mark, wordsOf(one.text)));
-          const first = same.filter((one) => stands.has(one.id));
-          const those = first.length > 0 ? first : same;
-          return those.length === 1 ? those[0] : undefined;
+          const all = could.filter((one) => names(mark, wordsOf(one.text)));
+          const some = all.filter((one) => waits.has(one.id));
+          // the same question, unpinned and asked again: the one that stands is meant
+          const again = (one: Kept) =>
+            !stands.has(one.id) &&
+            !one.cut &&
+            some.some(
+              (two) => stands.has(two.id) && !two.cut && wordsOf(two.text) === wordsOf(one.text),
+            );
+          const those = some.filter((one) => !again(one));
+          // one that has its answer takes no other, and the reply is still for no one else
+          return { sure: some.length === 0 ? all.length > 0 : those.length === 1, one: those[0] };
         };
 
-        const found = new Set(row.marks.map(named));
-        for (const one of found) if (one) pair(one, row);
-        return !row.broken && !found.has(undefined);
+        const found = row.marks.map(named);
+        for (const { sure, one } of found) {
+          if (!sure || !one) continue;
+          // the human took it off: it stays as it is, and says where the reply is
+          if (one.off) one.missed = place(row);
+          else pair(one, row);
+        }
+        return !row.broken && found.every(({ sure }) => sure);
       };
       /** No reply says so: a question says where its answer may be. One with a wrong mark may be for any of them. */
       const missed = (reply: Row, any: boolean) => {
         const mine = new Set(turn.map((row) => row.id));
-        for (const one of asked(reply)) {
+        for (const one of before(reply)) {
           const here = any || mine.has(one.id) || !one.missed;
-          if (one.answers.length === 0 && here) one.missed = place(reply);
+          if (!one.answer && here) one.missed = place(reply);
         }
       };
       /** The question the turn began with, with nothing else read, and a reply at the end. */
@@ -188,15 +225,15 @@ export const turnAnswers = resource({
         const [first, ...rest] = turn.filter((row) => row.kind !== "none");
         const messages = turn.filter((row) => row.kind === "human" || row.kind === "other");
         if (messages.length !== 1 || first?.kind !== "human" || first.turn === "") return;
-        if (rest.at(-1)?.kind !== "reply") return;
+        if (rest.at(-1) !== last) return;
 
-        return all.find((one) => one.id === first.id && one.answers.length === 0);
+        return all.find((one) => one.id === first.id && stands.has(one.id));
       };
 
       const marked = turn.filter((row) => row.marks.length > 0 || row.broken);
       if (marked.length > 0) {
         const wrong = marked.filter((row) => !right(row)).at(-1);
-        if (wrong) missed(wrong, true);
+        if (wrong) missed(wrong.bare ? last : wrong, true);
         return;
       }
 
@@ -209,8 +246,8 @@ export const turnAnswers = resource({
 
 export const questionRules = resource({
   label: "questions.rules",
-  depends: { asks: asksQuestion, start: questionStart, turnAnswers },
-  factory: ({ asks, start, turnAnswers }) => {
+  depends: { asks: asksQuestion, start: questionStart, bound: boundQuestions, turnAnswers },
+  factory: ({ asks, start, bound, turnAnswers }) => {
     const self = {
       /** A line of the timeline as the rules read it. */
       row: (entry: TimelinePage["entries"][number]): Row => {
@@ -228,8 +265,9 @@ export const questionRules = resource({
           // Paseo writes why a turn failed as a reply; it answers nothing
           if (item.text.startsWith("[System Error]")) return { kind: "work" } as const;
 
-          const { marks, broken } = topOf(item.text);
-          return { kind: "reply", marks: marks.map(wordsOf), broken } as const;
+          const { marks, broken, text } = topOf(item.text);
+          const bare = text.trim() === "";
+          return { kind: "reply", marks: marks.map(wordsOf), broken, bare } as const;
         };
         const call = () => {
           if (item.type !== "tool_call") return undefined;
@@ -250,6 +288,7 @@ export const questionRules = resource({
           text: "",
           marks: [],
           broken: false,
+          bare: false,
           ...(message() ?? reply() ?? call() ?? { kind }),
         };
       },
@@ -275,52 +314,58 @@ export const questionRules = resource({
        * The questions after these turns, from the ones before. A turn that is not over yet brings its questions and
        * shows the older ones, and answers nothing.
        */
-      after: (before: readonly Kept[], turns: readonly (readonly Row[])[], read: Read) => {
-        const all = before.map((one) => ({ ...one }));
-        const open = () =>
-          new Set(all.filter((one) => one.answers.length === 0 && !one.off).map((one) => one.id));
+      after: (kept: readonly Kept[], turns: readonly (readonly Row[])[], read: Read) => {
         const { agent, server, epoch } = read;
-        const asked = (row: Row) =>
-          all.filter(
-            (one) =>
-              one.agent !== agent ||
-              one.server !== server ||
-              one.epoch !== epoch ||
-              one.seq < row.seq,
-          );
         const place = ({ seq, at }: Row): Place => ({ agent, server, epoch, seq, at });
+        // the same messages, their lines numbered anew: each question's place is where it is now
+        const now = new Map(turns.flat().map((row) => [row.id, row]));
+        const all = kept.map((one) => {
+          const row = now.get(one.id);
+          return { ...one, ...(row ? place(row) : {}) };
+        });
+
+        const numbered = (one: Kept) =>
+          one.agent === agent && one.server === server && one.epoch === epoch;
+        /** How long after a question a line came: more than 0 is after it. By number in one chat, else by time. */
+        const since = (one: Kept, row: Row) =>
+          numbered(one) ? row.seq - one.seq : Date.parse(row.at) - Date.parse(one.at);
 
         for (const [at, turn] of turns.entries()) {
-          /** The newest answer first; of two replies in one turn, the last. */
+          // Paseo gives the lines of an old log that has no times the time it was read: that time says nothing
+          const timed = (row: Row) => turn.some((other) => other.at !== row.at);
+          const sure = (one: Kept, row: Row) =>
+            numbered(one) || (one.server === server && timed(row));
+          const before = (row: Row) => all.filter((one) => since(one, row) > 0);
+          const asked = (row: Row) => before(row).filter((one) => sure(one, row));
           const pair = (one: Kept, row: Row) => {
-            const older = one.answers.filter(
-              (old) =>
-                old.agent !== agent ||
-                old.server !== server ||
-                old.epoch !== epoch ||
-                !turn.some(({ seq }) => seq === old.seq),
-            );
-            one.answers = [place(row), ...older].slice(0, ANSWERS_MOST);
+            one.answer = place(row);
             delete one.missed;
           };
-          const work: Work = { all, turn, asked, open, place, pair };
-          const older = all.filter((one) => !turn.some((row) => row.id === one.id));
-          const waited = older.filter((one) => open().has(one.id)).length > 0;
-          self.messages(work);
-          if (at === turns.length - 1 && !read.over) continue;
+          const work: Work = { all, turn, before, asked, place, pair };
 
+          /** Does an older question stand, or one that may be older? */
+          const waited = () => {
+            const [first] = turn;
+            if (!first) return false;
+
+            const later = (one: Kept) => sure(one, first) && since(one, first) < 0;
+            return all.some(
+              (one) =>
+                !one.answer && !one.off && !later(one) && !turn.some((row) => row.id === one.id),
+            );
+          };
           // the turn began before these lines: more of it was read before, or never
           const more = () => {
             const id = turn[0]?.turn;
             return at === 0 && (read.part || (id !== "" && id === read.turn));
           };
-          turnAnswers.answers(work, waited || more());
+
+          self.messages(work);
+          if (at === turns.length - 1 && !read.over) continue;
+          turnAnswers.answers(work, waited() || more());
         }
 
-        // the pairs a chat keeps, the newest; an open question always stays
-        const stands = open();
-        const out = all.filter((one) => !stands.has(one.id)).slice(0, -PAIRS_MOST);
-        return all.filter((one) => !out.includes(one));
+        return bound.run({ input: all });
       },
 
       /**
@@ -331,8 +376,8 @@ export const questionRules = resource({
         for (const row of work.turn) {
           if (row.kind !== "human" && row.kind !== "other") continue;
 
-          const before = work.asked(row);
-          const waits = before.filter((one) => one.answers.length === 0);
+          const before = work.before(row);
+          const waits = before.filter((one) => !one.answer);
           for (const one of row.kind === "other" ? before : waits) one.shown = true;
           // a second question before the first has its answer: both show
           if (row.kind === "human") {
@@ -347,9 +392,7 @@ export const questionRules = resource({
 
       add: ({ all, place }: Work, row: Row, shown: boolean) => {
         const { id, text } = row;
-        const known = all.find((one) => one.id === id);
-        // the same message, its lines numbered anew: its place is where it is now
-        if (known) return void Object.assign(known, place(row));
+        if (all.some((one) => one.id === id)) return;
         if (!asks.run({ input: text })) return;
 
         const { text: words, cut } = start.run({ input: text });
@@ -360,7 +403,6 @@ export const questionRules = resource({
           cut,
           shown,
           off: false,
-          answers: [],
           seen: "",
         });
       },
@@ -380,9 +422,9 @@ export const questionRules = resource({
           one.seq < to;
         return all
           .filter((one) => !gone(one))
-          .map(({ missed, ...one }) => ({
+          .map(({ missed, answer, ...one }) => ({
             ...one,
-            answers: one.answers.filter((answer) => !gone(answer)),
+            ...(answer && !gone(answer) ? { answer } : {}),
             ...(missed && !gone(missed) ? { missed } : {}),
           }));
       },
@@ -391,14 +433,11 @@ export const questionRules = resource({
       view: (all: readonly Kept[]): Question[] =>
         all
           .filter((one) => one.shown)
-          .map(({ shown: _shown, off, seen, ...one }) => {
-            const [newest] = one.answers;
-            return {
-              ...one,
-              pinned: !newest && !off,
-              fresh: newest !== undefined && `${newest.agent} ${newest.seq}` !== seen,
-            };
-          })
+          .map(({ shown: _shown, off, seen, ...one }) => ({
+            ...one,
+            pinned: !one.answer && !off,
+            fresh: one.answer !== undefined && `${one.answer.agent} ${one.answer.seq}` !== seen,
+          }))
           .reverse(),
     };
     return self;

@@ -113,7 +113,7 @@ export function QuestionUndo({ chat }: { chat: string }) {
   );
 }
 
-type Place = Question["answers"][number];
+type Place = NonNullable<Question["answer"]>;
 
 /** A message at its place, read from the chat as it shows. `question`: the human's words, as they were typed. */
 function Message({ place, question = false }: { place: Place; question?: boolean }) {
@@ -144,7 +144,7 @@ function Message({ place, question = false }: { place: Place; question?: boolean
 function Said({ place, text, question }: { place: Place; text: string; question: boolean }) {
   if (question) return <p className="break-words whitespace-pre-wrap">{text}</p>;
   // an answer as the chat draws it, cards too
-  const id = `question:${place.server} ${place.agent} ${place.seq}`;
+  const id = `question:${place.server} ${place.agent} ${place.epoch} ${place.seq}`;
   return <CardText agent={place.agent} id={id} time={place.at} text={text} />;
 }
 
@@ -223,50 +223,29 @@ function GoTo({
 
 /** Its answer, or why there is none. */
 function Answer({ question, agent, lead }: { question: Question; agent: string; lead: string }) {
-  const [newest, ...older] = question.answers;
-  if (newest) {
+  const { answer, missed, pinned } = question;
+  if (answer) {
     return (
       <div data-question-answer className="flex flex-col gap-2 text-sm">
-        <Message key={newest.seq} place={newest} />
-        {older.map((one) => (
-          <Older key={one.seq} place={one} />
-        ))}
+        <Message place={answer} />
       </div>
     );
   }
-  if (!question.missed) return <p className="text-sm text-muted-foreground">No answer yet</p>;
+  // one that was unpinned takes no answer any more
+  if (!missed) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {pinned ? "No answer yet" : "No matched answer"}
+      </p>
+    );
+  }
   return (
     <p className="flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
       No matched answer
-      <GoTo place={question.missed} agent={agent} lead={lead}>
+      <GoTo place={missed} agent={agent} lead={lead}>
         See the reply after it
       </GoTo>
     </p>
-  );
-}
-
-/** The older answers the human opened, by their place. */
-const olderOpen = data<Readonly<Record<string, boolean>>>({
-  label: "chat.olderAnswer",
-  initial: {},
-});
-
-function Older({ place }: { place: Place }) {
-  const key = `${place.agent} ${place.seq}`;
-  const open = useData(olderOpen, (all) => all[key] ?? false);
-  const set = useController(olderOpen);
-  return (
-    <div className="flex flex-col gap-1 border-l pl-3">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => set.update((all) => ({ ...all, [key]: !open }))}
-        className="flex min-h-8 cursor-pointer items-center gap-2 text-left text-xs text-muted-foreground"
-      >
-        Older answer <Age at={place.at} />
-      </button>
-      {open ? <Message place={place} /> : null}
-    </div>
   );
 }
 
@@ -274,12 +253,12 @@ function Older({ place }: { place: Place }) {
 function Open({ question, chat, agent, lead }: Asked & { question: Question; lead: string }) {
   const off = useRun(unpinQuestions);
   const see = useRun(board.pins["question.seen"]);
-  const [newest] = question.answers;
-  const seen = question.fresh && newest ? `${newest.agent} ${newest.seq}` : "";
+  const { answer } = question;
+  const seen = question.fresh && answer ? `${answer.agent} ${answer.seq}` : "";
   const shown = useCallback(
     (node: HTMLElement | null) => {
-      if (!node || !seen || !newest) return;
-      see.run({ input: { chat, id: question.id, agent: newest.agent, seq: newest.seq } });
+      if (!node || !seen || !answer) return;
+      see.run({ input: { chat, id: question.id, agent: answer.agent, seq: answer.seq } });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each new answer
     [question.id, seen],
@@ -297,8 +276,8 @@ function Open({ question, chat, agent, lead }: Asked & { question: Question; lea
         <GoTo place={question} agent={agent} lead={lead}>
           Question in chat
         </GoTo>
-        {newest ? (
-          <GoTo place={newest} agent={agent} lead={lead}>
+        {answer ? (
+          <GoTo place={answer} agent={agent} lead={lead}>
             Answer in chat
           </GoTo>
         ) : null}

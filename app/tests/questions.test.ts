@@ -5,9 +5,11 @@ import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import {
   asksQuestion,
   type Kept,
+  OPEN_MOST,
   PAIRS_MOST,
   questionRules,
   questionStart,
+  UNPINNED_MOST,
 } from "@/questions/rules.server";
 
 import { chatLog } from "./browser/chat-log";
@@ -51,7 +53,7 @@ const keptOf = (log: Log, busy = false, before: readonly Kept[] = [], part = fal
   });
 };
 
-/** Each question that shows: where it stands, and the replies that answer it, the newest first ("?" a reply not known). */
+/** Each question that shows: where it stands, and the reply that answers it ("?" a reply not known). */
 const seen = (log: Log, all: readonly Kept[]) => {
   const text = (seq: number) => {
     const item: object = log.entries.find((one) => one.seqStart === seq)?.item ?? {};
@@ -64,7 +66,7 @@ const seen = (log: Log, all: readonly Kept[]) => {
         one.id.replace("mission-human-", ""),
         [
           one.pinned ? "pinned" : "unpinned",
-          ...one.answers.map((answer) => text(answer.seq)),
+          ...(one.answer ? [text(one.answer.seq)] : []),
           ...(one.missed ? [`? ${text(one.missed.seq)}`] : []),
         ].join(" "),
       ]),
@@ -238,7 +240,7 @@ test("the no-mark rule needs a whole turn the question began, that ended well wi
   expect(seen(log, keptOf(log, true, [], true))).toEqual({ 1: "pinned ? So." });
 });
 
-test("a question unpinned by hand blocks no later one, and still gets its answer", () => {
+test("a question unpinned by hand blocks no later one, and takes no answer: it says where the reply is", () => {
   const log = chatLog();
   log.ask("1", "How do I start it?");
   log.peer();
@@ -256,8 +258,68 @@ test("a question unpinned by hand blocks no later one, and still gets its answer
   next.say("<!-- answers: how do i start it -->\nRun it.", { turn: "t3" });
   next.ends("t3");
   expect(seen(next, keptOf(next, false, off))).toEqual({
-    1: "unpinned Run it.",
+    1: "unpinned ? Run it.",
     2: "unpinned There.",
+  });
+});
+
+/** Two questions, the first unpinned with no answer; then a reply with this mark. */
+const withOff = (first: string, second: string, mark: string) => {
+  const log = chatLog();
+  log.ask("1", first);
+  log.peer();
+  const off = keptOf(log, true).map((one) => ({ ...one, off: true }));
+  log.ask("2", second);
+  // two replies of one turn: the last one counts
+  log.say(`<!-- answers: ${mark} -->\nWait.`);
+  log.say(`<!-- answers: ${mark} -->\nHere.`);
+
+  log.ends();
+  log.peer({ turn: "t2" });
+  return seen(log, keptOf(log, false, off));
+};
+
+test("a mark that also names an unpinned question with other words is no pair", () => {
+  const start = "where do i find the log for the";
+  expect(
+    withOff(
+      "Where do I find the log for the app?",
+      "Where do I find the log for the server?",
+      start,
+    ),
+  ).toEqual({ 1: "unpinned ? Here.", 2: "pinned ? Here." });
+  // more words: it names one
+  expect(
+    withOff(
+      "Where do I find the log for the app?",
+      "Where do I find the log for the server?",
+      `${start} server`,
+    ),
+  ).toEqual({ 1: "unpinned", 2: "unpinned Here." });
+});
+
+test("a broken mark beside right ones: those still pair", () => {
+  expect(
+    view((log) => {
+      log.ask("1", "How do I start the app?");
+      log.ask("2", "Where is the log file?");
+      log.say("<!-- answers: how do i start the app -->\n<!-- answers: -->\nHere.");
+      log.ends();
+    }),
+  ).toEqual({ 1: "unpinned Here.", 2: "pinned ? Here." });
+});
+
+test("the same question, unpinned and then asked again: the open one gets the answer", () => {
+  expect(withOff("What is next?", "what is next", "what is next")).toEqual({
+    1: "unpinned",
+    2: "unpinned Here.",
+  });
+  // too long to know that the ends are the same
+  const long = Array.from({ length: 80 }, (_, at) => `word${at}`).join(" ");
+  const mark = long.split(" ").slice(0, 8).join(" ");
+  expect(withOff(`${long} one?`, `${long} two?`, mark)).toEqual({
+    1: "unpinned ? Here.",
+    2: "pinned ? Here.",
   });
 });
 
@@ -351,7 +413,7 @@ test("three marks, one wrong: the other two pair, and the third says where to lo
   ).toEqual({ 1: "unpinned All here.", 2: "unpinned All here.", 3: "pinned ? All here." });
 });
 
-test("a later answer comes first and the older stays; of two replies in one turn, the last", () => {
+test("of two replies in one turn the last is the answer; a later turn's reply changes no answer", () => {
   const mark = "<!-- answers: how do i start the app -->\n";
   expect(
     view((log) => {
@@ -361,11 +423,79 @@ test("a later answer comes first and the older stays; of two replies in one turn
       log.say("WAITING: human");
 
       log.ends();
+      log.ask("2", "Where is it?", { turn: "t2" });
       log.peer({ turn: "t2" });
       log.say(`${mark}Run it with bun.`, { turn: "t2" });
       log.ends("t2");
     }),
-  ).toEqual({ 1: "unpinned Run it with bun. Run it." });
+    // it names a question that has its answer, so it is no maybe for the other
+  ).toEqual({ 1: "unpinned Run it.", 2: "pinned" });
+});
+
+test("a mark with no text under it is no answer, and an empty last reply neither", () => {
+  const says = (...texts: string[]) =>
+    view((log) => {
+      log.ask("1", "How do I start the app?");
+      for (const text of texts) log.say(text);
+      log.ends();
+      log.peer({ turn: "t2" });
+    }, true);
+  const mark = "<!-- answers: how do i start the app -->";
+
+  expect(says("I look.", mark)).toEqual({ 1: "pinned ? I look." });
+  expect(says("I look.", `${mark}\n  \n`)).toEqual({ 1: "pinned ? I look." });
+  expect(says(mark)).toEqual({ 1: "pinned" });
+  expect(says("I look.", "<!-- quiet -->")).toEqual({ 1: "pinned ? I look." });
+  expect(says("I look.", " ")).toEqual({ 1: "pinned ? I look." });
+});
+
+test("another agent's reply answers only a question asked before it, on one server", () => {
+  const log = chatLog();
+  log.peer();
+  log.say("<!-- answers: where is the log -->\nHere.");
+  log.ends();
+  /** The question, asked in the chat of the lead before this one. */
+  const from = (seconds: number, server = "") => {
+    const old = chatLog(Date.parse("2026-12-28T10:00:00Z") + seconds * 1000);
+    old.ask("1", "Where is the log?");
+    old.peer();
+    return keptOf(old, true).map((one) => ({ ...one, agent: "old", server }));
+  };
+  const got = (before: readonly Kept[]) => seen(log, keptOf(log, false, before));
+
+  expect(got(from(-60))).toEqual({ 1: "unpinned Here." });
+  // asked later, or at the same moment: not this one's answer, also no maybe
+  expect(got(from(60))).toEqual({ 1: "pinned" });
+  expect(got(from(1))).toEqual({ 1: "pinned" });
+  // the clocks of two servers are not one clock
+  expect(got(from(-60, "srv"))).toEqual({ 1: "pinned ? Here." });
+});
+
+test("lines of an old log that all have the time they were read: no pair by time", () => {
+  const old = chatLog();
+  old.ask("1", "Where is the log?");
+  old.peer();
+  const before = keptOf(old, true).map((one) => ({ ...one, agent: "old" }));
+  const log = chatLog();
+  const at = Date.parse("2026-12-28T11:00:00Z");
+  log.peer({ at });
+  log.say("<!-- answers: where is the log -->\nHere.", { at });
+  log.ends();
+
+  expect(seen(log, keptOf(log, false, before))).toEqual({ 1: "pinned ? Here." });
+});
+
+test("turns read once more, with the questions after them known, pair as at first", () => {
+  const log = chatLog();
+  log.ask("1", "How?");
+  log.say("So.");
+  log.ask("2", "Where?", { turn: "t2" });
+  log.peer({ turn: "t2" });
+  const before = keptOf(log, true);
+  expect(seen(log, before)).toEqual({ 1: "pinned ? So.", 2: "pinned" });
+
+  log.ends();
+  expect(seen(log, keptOf(log, true, before))).toEqual({ 1: "unpinned So.", 2: "pinned" });
 });
 
 test("no answer before the turn ends well: not while it is written, not from a stopped turn", () => {
@@ -481,6 +611,23 @@ test("a chat keeps its newest pairs, and each open question", () => {
   expect(all).toHaveLength(PAIRS_MOST + 1);
   expect(all[0]?.id).toBe("mission-human-open");
   expect(all[1]?.id).toBe("mission-human-t6");
+});
+
+test("of more than 100 open questions the oldest go to Unpinned, and stay there to read", () => {
+  const log = chatLog();
+  for (let at = 1; at <= OPEN_MOST + 3; at++) log.ask(`${at}`, `What is number ${at}?`);
+  const all = keptOf(log, true);
+
+  expect(all).toHaveLength(OPEN_MOST + 3);
+  expect(all.filter((one) => one.off).map((one) => one.id)).toEqual(
+    ["1", "2", "3"].map((id) => `mission-human-${id}`),
+  );
+  expect(seen(log, all)[3]).toBe("unpinned");
+  expect(seen(log, all)[4]).toBe("pinned");
+
+  // the unpinned with no answer have their own bound; the pairs keep theirs
+  for (let at = 1; at <= UNPINNED_MOST; at++) log.ask(`m${at}`, `And number ${at}?`);
+  expect(keptOf(log, true)).toHaveLength(OPEN_MOST + UNPINNED_MOST);
 });
 
 test("a long question keeps its start in whole words, enough for the longest mark", () => {
