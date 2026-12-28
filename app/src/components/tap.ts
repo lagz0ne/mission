@@ -33,13 +33,13 @@ export const tap = resource({
     // One place for finger and mouse: the click on Send is dispatched at the button before React
     // folds the sheet (the finger's press() makes a click too). Keyboard and screen reader clicks
     // have detail 0 and keep working.
-    const arm = () => {
+    const arm = (at: number) => {
       if (!button.closest("[data-question-sheet]")) return;
       const composer = button.closest("[data-over-box]")?.nextElementSibling;
       if (!composer?.matches("[data-composer]")) return;
 
       const over = new AbortController();
-      const until = performance.now() + tapWaits.guard;
+      const until = at + tapWaits.guard;
       const guard = { capture: true, passive: false, signal: over.signal };
 
       // A press that starts in the wait, or the second click of a double-click, is kept back.
@@ -50,7 +50,7 @@ export const tap = resource({
         if (!(target instanceof Element && target.closest("button"))) return;
 
         const early =
-          performance.now() < until || (event instanceof MouseEvent && event.detail > 1);
+          event.timeStamp < until || (event instanceof MouseEvent && event.detail > 1);
         if (!early) {
           over.abort();
           return;
@@ -58,6 +58,16 @@ export const tap = resource({
 
         event.preventDefault();
         event.stopPropagation();
+      };
+
+      // A pen gives pointerdown, pointerup and click with no mousedown or touchstart. On a button
+      // at or after the end of the wait, that fresh press ends the guard. Before the end it does
+      // nothing; touchstart and click stop the rest. The mouse stays with mousedown.
+      const pointerDown = (event: Event) => {
+        if (!(event instanceof PointerEvent) || event.pointerType === "mouse") return;
+        const target = event.target;
+        if (!(target instanceof Element && target.closest("button"))) return;
+        if (event.timeStamp >= until) over.abort();
       };
 
       // A click still reaching this guard has no fresh press before it: stop it. Keyboard and
@@ -72,11 +82,12 @@ export const tap = resource({
 
       composer.addEventListener("mousedown", down, guard);
       composer.addEventListener("touchstart", down, guard);
+      composer.addEventListener("pointerdown", pointerDown, guard);
       composer.addEventListener("click", click, guard);
     };
     const clicked = (event: MouseEvent) => {
       if (event.isTrusted && event.detail === 0) return;
-      arm();
+      arm(event.timeStamp);
     };
     button.addEventListener("click", clicked);
 

@@ -1728,6 +1728,24 @@ test("a mouse double-click after an ask Send keeps the chat draft", async () => 
   expect(chat.sends.filter((one) => one.endsWith(": Chat draft"))).toEqual([]);
 });
 
+async function penPressAt(x: number, y: number) {
+  const button = await boxButtonAt(x, y, "pen press");
+  const init = {
+    bubbles: true,
+    cancelable: true,
+    pointerType: "pen",
+    pointerId: 1,
+    isPrimary: true,
+    button: 0,
+    buttons: 1,
+  };
+  await act(async () => {
+    button.dispatchEvent(new PointerEvent("pointerdown", init));
+    button.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }));
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+  });
+}
+
 const guardSizes = [
   [320, 360, "320"],
   [390, 420, "390"],
@@ -1773,16 +1791,6 @@ async function expectFresh(
     expect(chat.sent[1]?.slice(0, 2)).toEqual(["full-id", "Chat draft"]);
     await expect.poll(() => chat.normal.value).toBe("");
   }
-}
-
-async function useTouch() {
-  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
-  onTestFinished(async () => {
-    await cdp()
-      .send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] })
-      .catch(() => undefined);
-    await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
-  });
 }
 
 for (const [width, height, name] of guardSizes) {
@@ -1831,7 +1839,6 @@ for (const [width, height, name] of guardSizes) {
 for (const [width, height, name] of guardSizes) {
   for (const button of ["Stop", "Send"] as const) {
     test(`a finger down inside the guard that lifts after it does not press ${button} at ${name}`, async () => {
-      await useTouch();
       const chat = await guardChat(width, height, button, 1_000, `sg-touch-in-${name}-${button}`);
       await touchAt(chat.x, chat.y);
 
@@ -1874,6 +1881,27 @@ for (const [width, height, name] of guardSizes) {
     await expect.poll(() => sendChat.sent.length).toBe(2);
     expect(sendChat.sent[1]?.slice(0, 2)).toEqual(["full-id", "Chat draft"]);
   });
+}
+
+for (const [width, height, name] of guardSizes) {
+  for (const button of ["Stop", "Send"] as const) {
+    test(`a pen press works only after the guard at ${name} for ${button}`, async () => {
+      const chat = await guardChat(width, height, button, 1_000, `sg-pen-${name}-${button}`);
+      await mouseClickAt(chat.x, chat.y, 1);
+
+      const box = await boxButtonAt(chat.x, chat.y, `pen ${name} ${button}`);
+      expect(box.closest("[data-composer]")).toBeTruthy();
+      if (button === "Stop") expect(box.getAttribute("aria-label")).toBe("Stop");
+      else expect(box.getAttribute("aria-label")).toMatch(/^Send/);
+
+      await penPressAt(chat.x, chat.y);
+      await expectGuarded(chat, button);
+
+      await new Promise((done) => setTimeout(done, 1_200));
+      await penPressAt(chat.x, chat.y);
+      await expectFresh(chat, button);
+    });
+  }
 }
 
 test.each(["now", "next"] as const)(
