@@ -1,5 +1,6 @@
 // The server side of the plugin: the agent tools of the mission commands, for the agents of the projects in the config file,
 // the lead hooks that Paseo can run, the view of the tab, and the socket that gives the bin its Paseo data. The environment comes in from the outside, so a test can start it.
+import { readFileSync } from "node:fs";
 import { defineAgentTool, type PluginServerContext } from "@getpaseo/plugin/server";
 import { defineRpc } from "@getpaseo/plugin";
 import { kitDigest, launchState, peerReport } from "./managed-peer.ts";
@@ -30,6 +31,7 @@ import { homeGrants, pluginMcp } from "./plugin-mcp.ts";
 import { callLog } from "./mcp-route.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView, panelAnswer, panelAsks } from "../shared/contracts.ts";
+import { type DoerOnly, doerOnlyOf } from "../shared/provider-mode.ts";
 import { panelInspect, panelSocketPath } from "./inspect.ts";
 
 type Link = { port: PaseoPort; close: () => Promise<void>; alive: () => boolean; double: boolean };
@@ -48,6 +50,14 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // read at each use: a change of the config file needs no reload of the plugin. otherHome: the daemon beside this one
   // while it runs, so who.ts finds the record of an agent of either daemon (the go-live blocker, 12-22)
   const config = (): Config => { const c = loadConfig(env); return { ...c, ...besideHomes(env, c.paseoHome) }; };
+
+  // Who is for doers only. A config that does not read closes no other provider: what it says of doers counts all the same, and what the last one that read said
+  let onlyDoers: Record<string, DoerOnly> = {};
+  const forDoers = (): Record<string, DoerOnly> => {
+    try { onlyDoers = loadConfig(env).doerOnly ?? {}; return onlyDoers; } catch { /* below */ }
+    try { return { ...onlyDoers, ...doerOnlyOf(JSON.parse(readFileSync(configPath(env), "utf8")).doerOnly).doerOnly }; } catch { return onlyDoers; }
+  };
+  forDoers();
 
   // The connection to the daemon, made at the first call that needs Paseo. Its code is large (the checks of each
   // message of the daemon), so it loads then, not when the plugin starts. A connection that the client gave up
@@ -200,7 +210,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   // isolated open must never retry with the original personal context.
   const off = addHook("agent.open.before", async ({ request }, context) => {
     // a provider for doers only opens for no one else, whoever asks Paseo for it: a lead, the project chat, a reviewer, Paseo's own titles
-    const closed = config().doerOnly?.[request.provider];
+    const closed = forDoers()[request.provider];
     // and for a doer only when Mission started it there: its birth tag says so, which one that was moved by hand does not have
     if (closed && request.labels.role !== "doer") throw new Error(`mission: ${request.provider} is for doers only (config doerOnly)`);
     const born: unknown = closed ? request.metadata?.mission : null;

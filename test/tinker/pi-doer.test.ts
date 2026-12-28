@@ -148,6 +148,28 @@ test("the plugin opens it for a doer that Mission started there, and for nobody 
   } finally { await stop(); }
 });
 
+test("a config that does not read holds back no other agent; what was for doers only stays so", async () => {
+  const w = world(), hooks: Record<string, (p: any, c: any) => Promise<any>> = {}, good = readFileSync(w.file, "utf8");
+  const plugin = () => startPlugin({ addHook: ((n: string, f: any) => { hooks[n] = f; return () => {}; }) as any, handle: (() => {}) as any }, { ...w.env, PASEO_HOME: join(w.dir, "ph"), MISSION_SOCKET: join(w.dir, "s") });
+  const open = (provider: string, labels: Record<string, string> = {}, metadata: unknown = {}) => hooks["agent.open.before"]!({ request: { agentId: PI, workspaceId: "ws", provider, cwd: w.tree, reason: "create", purpose: "interactive", title: null, background: false, labels, metadata, tools: [], env: {}, mcpServers: {} } }, {}).then(() => "", (e: Error) => e.message);
+  const no = "mission: pi is for doers only (config doerOnly)", typo = JSON.stringify({ projects: {}, mediator: "typo" }), both = JSON.stringify({ projects: {}, mediator: "typo", doerOnly: ONLY });
+  let stop = plugin();
+  try {
+    for (const bad of [typo, both, "{", JSON.stringify({ ...JSON.parse(good), lead: "pi/x" })]) {
+      writeFileSync(w.file, bad);
+      expect([bad, await open("claude"), await open("codex", { role: "reviewer" }), await open("pi")]).toEqual([bad, "", "", no]);
+      expect(await open("pi", { role: "doer" }, { mission: { runs: "pi" } })).toBe("");
+    }
+    // taken out of a config that reads, it is a provider like any other
+    writeFileSync(w.file, JSON.stringify({ projects: {} }));
+    expect(await open("pi")).toBe("");
+    await stop();
+    // started on a config that does not read: its word for doers is read all the same
+    writeFileSync(w.file, both); stop = plugin();
+    expect([await open("claude"), await open("pi")]).toEqual(["", no]);
+  } finally { await stop(); }
+});
+
 test("the first doer of a new mission: the same rule", async () => {
   const cases: [string[], string][] = [
     [["--model", "pi/" + GO], ""],
@@ -199,13 +221,14 @@ inBox("a check that such a doer brings itself runs in its box before its start i
 test("no box can be made: the check does not run and nothing is taken as its result; the line says what the lead can do, and then it runs as the lead's", async () => {
   for (const core of CORES) {
     const w = world({ plain: true }), mark = join(w.dir, "mark"), check = `echo x > ${mark}`;
-    const says = (s: string) => `the box for this check cannot be made here (it works in a git worktree only): not run, and it does not run outside by itself. The lead may read it and take it as its own: mission log p/x ${s} "<text>" --check "<command>"`;
+    const why = "the box for this check cannot be made here (it works in a git worktree only): not run, and it does not run outside by itself. The lead may read it and take it as its own: ";
+    const says = (s: string) => why + `mission log p/x ${s} "<text>" --check "<command>"`, closed = (s: string) => why + `mission open p/x ${s} "<text>" --check "<command>" (and --baseline-ok "<why>" when it passes already)`;
     w.lines(started(PI, "pi/" + GO, "none"), { by: "paseo-bbbbbbb", stream: "s", kind: "open", text: "s", check, leg: "a" });
     const verify = await w.run(core, ["ledger", KEY, "--verify"]);
     expect([core, verify.out.includes(`  s: ${says("s")} [`)]).toEqual([core, true]);
     if (core === "plugin") {
       const had = w.ledger().length, open = await w.run(core, ["open", KEY, "u", "u", "--check", check], { boxed: "pi" });
-      expect([open.code, open.out, w.ledger().length]).toEqual([1, `mission: ${says("u")}\n`, had]);
+      expect([open.code, open.out, w.ledger().length]).toEqual([1, `mission: ${closed("u")}\n`, had]);
     }
     await w.run(core, ["log", KEY, "s", "the lead read it", "--check", check]);
     expect([core, existsSync(mark), w.ledger().some((l) => l.kind === "result")]).toEqual([core, false, false]);
@@ -214,6 +237,9 @@ test("no box can be made: the check does not run and nothing is taken as its res
     // written by it again, and closed: closed with no result
     w.lines({ by: "paseo-bbbbbbb", stream: "s", kind: "step", text: "mine", check: check + "; true" });
     const results = w.ledger().filter((l) => l.kind === "result").length, close = await w.run(core, ["close", KEY, "s", "done"]);
-    expect([core, close.out.includes(`${says("s")}. No result is written.\n`), w.ledger().filter((l) => l.kind === "result").length]).toEqual([core, true, results]);
+    expect([core, close.out.includes(`${closed("s")}. No result is written.\n`), w.ledger().filter((l) => l.kind === "result").length]).toEqual([core, true, results]);
+    // a closed stream takes no log: what the line says works as it stands
+    expect((await w.run(core, ["open", KEY, "s", "the lead read it", "--check", check, "--baseline-ok", "it was done before"])).code).toBe(0);
+    expect((await w.run(core, ["close", KEY, "s", "done"])).out).toContain(": ok");
   }
 });

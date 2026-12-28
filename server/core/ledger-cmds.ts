@@ -33,11 +33,11 @@ export function holdLedger(c: Ctx, m: Mission): Promise<() => Promise<void>> {
 
 /** mine: the caller gives this check now, so the ledger does not have it yet. notRun: it belongs in the box of a doer, and no box can be made. */
 async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false): Promise<{ rc: number; out: string; notRun?: string }> {
-  const secs = pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout, f = lfile(c, m);
-  const by = boxedBy(hasData(f) ? readLedger(f) : [], { stream, caller: c.agentId, mine }) || (c.boxed ?? "");
+  const secs = pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout, f = lfile(c, m), lines = hasData(f) ? readLedger(f) : [];
+  const by = boxedBy(lines, { stream, caller: c.agentId, mine }) || (c.boxed ?? "");
   if (by === "") return c.check(m.dir, cmd, secs);
   const box = await boxedCheck(m.dir, cmd, c.cfg.doerOnly?.[by] ?? {});
-  if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${m.p}/${m.s}`, stream, box.why) };
+  if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${m.p}/${m.s}`, stream, box.why, lstate(lines).some((x) => x.stream === stream && x.open)) };
   try { return await c.check(m.dir, box.cmd, secs); } finally { box.end(); }
 }
 /** The tool writes the result of a check itself (by "mission", not by the agent). A pass in a worktree whose work is not

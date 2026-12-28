@@ -46,11 +46,11 @@ export const holdLedger = operation({
  *  this machine). remote: its mission has a lead on another host now (a token), there, whoever asks. notRun: no lead
  *  there now, but the mission works on another host (its last host note), or a lead on another host wrote this check
  *  (its line is by paseo-<id7>@<host>): it does not run here, and no result is written. box: a doer on a provider
- *  for doers only wrote it, or asks: in that doer's box, there. local: in the mission folder. */
-export type CheckRoute = { kind: "local" } | { kind: "box"; provider: string } | { kind: "remote"; far: FarLeadInfo } | { kind: "notRun"; why: string };
+ *  for doers only wrote it, or asks: in that doer's box, there (open: the stream is, now). local: in the mission folder. */
+export type CheckRoute = { kind: "local" } | { kind: "box"; provider: string; open: boolean } | { kind: "remote"; far: FarLeadInfo } | { kind: "notRun"; why: string };
 export const checkRoute = operation({
   label: "ledger.checkRoute",
-  depends: { host: host.required, caller, lfile, hasData, readLedger },
+  depends: { host: host.required, caller, lfile, hasData, readLedger, lstate },
   run: (d, { input }: { input: { m: Mission; stream: string; cmd: string; mine?: boolean } }): CheckRoute => {
     const { m, stream, cmd } = input, key = `${m.p}/${m.s}`;
     const far = d.host.get().farLeadOf?.(key) ?? null;
@@ -69,7 +69,7 @@ export const checkRoute = operation({
     const wrote = by.includes("@") ? by.slice(by.lastIndexOf("@") + 1) || "?" : "";
     if (wrote !== "") return { kind: "notRun", why: `a lead on host ${wrote} wrote this check: it runs only there, not here, not run` };
     const provider = boxedBy(lines, { stream, caller: d.caller.agentId, mine: input.mine === true });
-    return provider !== "" ? { kind: "box", provider } : { kind: "local" };
+    return provider !== "" ? { kind: "box", provider, open: d.lstate.run({ input: lines }).some((x) => x.stream === stream && x.open) } : { kind: "local" };
   },
 });
 
@@ -84,7 +84,7 @@ export const runCheck = operation({
       case "local": return h.check(input.m.dir, input.cmd, secs);
       case "box": {
         const box = await h.boxed?.(input.m.dir, input.cmd, d.cfg.doerOnly?.[r.provider] ?? {}) ?? { why: "this command line makes none" };
-        if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${input.m.p}/${input.m.s}`, input.stream, box.why), refused: true };
+        if ("why" in box) return { rc: 127, out: "", notRun: noBox(`${input.m.p}/${input.m.s}`, input.stream, box.why, r.open), refused: true };
         try { return await h.check(input.m.dir, box.cmd, secs); } finally { box.end(); }
       }
       case "remote": return h.checkOn ? h.checkOn(r.far, input.cmd, secs) : { rc: 127, out: "", notRun: `this command line reaches no other host (the lead is on host ${r.far.name}), not run` };
