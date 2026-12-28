@@ -54,34 +54,70 @@ export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] =
 /** The reviewers of a mission, the oldest first: by the birth tag, which only Mission gives. A label alone makes none. */
 export const reviewersIn = <A extends Listed>(all: readonly A[], key: string): A[] =>
   uniqueDoers(all.filter((a) => bornAs(a).key === key && bornAs(a).role === "reviewer" && a.labels?.role !== "retired")).sort(byAge);
-/** A place names an exact agent. A conflicting mission on either the birth record or the labels
- *  rules it out, even when a stale place or the handoff page still names it. */
+/** Another mission's live claim wins over a stale place, including an adoption
+ *  interrupted before it could update the agent's birth tag. */
+function otherPlaces(store: LaunchStore, list: (dir: string) => string[] | null, dir: string, key: string) {
+  const ids = new Set<string>();
+  for (const p of list(dir) ?? []) {
+    if (p.startsWith(".")) continue;
+    for (const file of list(dir + "/" + p) ?? []) {
+      const [, s, kind] = /^\.(.+)\.(crew|reviewer)$/.exec(file) ?? [];
+      if (!s || p + "/" + s === key) continue;
+      const places = crewBook(store, dir, { p, s }, line => { throw new Error(line); }, kind === "crew" ? "doer" : "reviewer").look();
+      if (typeof places !== "string") for (const place of places) ids.add(place.agentId);
+    }
+  }
+  return ids;
+}
+
+export interface RetireFacts {
+  elsewhere: ReadonlySet<string>;
+  spaces: readonly { id: string; metadata: Record<string, unknown> }[];
+}
+
+/** Look up only the saved workspaces on ports that route to several daemons.
+ *  If the daemon cannot be confirmed, leave that agent running. */
+export async function retireFacts(port: { workspaces(view: "all"): Promise<RetireFacts["spaces"]>; workspaceHost?(id: string): Promise<string> },
+  store: LaunchStore, list: (dir: string) => string[] | null, dir: string, key: string, places: Places | "gone" | "bad"): Promise<RetireFacts> {
+  const elsewhere = otherPlaces(store, list, dir, key), spaces = await port.workspaces("all");
+  if (port.workspaceHost && typeof places !== "string") for (const p of places) {
+    if (!p.workspaceId) continue;
+    const host = await port.workspaceHost(p.workspaceId).catch(() => null);
+    if (host !== (p.serverId || "home")) elsewhere.add(p.agentId);
+  }
+  return { spaces, elsewhere };
+}
+
+/** A place names an exact agent. Check its current ownership before archiving,
+ *  even if the page and the place still agree. */
 export function retireCrew<A extends Listed & { labels: Record<string, string>; status: string }>(
   all: readonly A[], m: { p: string; s: string }, named: A | undefined, places: Places | "gone" | "bad",
-  leads: readonly string[], ours: (parent: string) => boolean,
+  leads: readonly string[], ours: (parent: string) => boolean, facts: RetireFacts,
 ) {
-  const key = m.p + "/" + m.s, ids = new Set(typeof places === "string" ? [] : places.map(p => p.agentId));
+  const key = m.p + "/" + m.s, crew = typeof places === "string" ? [] : places;
   const archive = new Map<string, A>(), running: string[] = [];
   const child = (parent: string) => !!parent && (leads.includes(parent) || ours(parent));
-  const eligible = (a: A) => {
-    const l = a.labels, t = bornAs(a);
-    return !leads.includes(a.id) && l.role !== "lead" && l.role !== "retired" && t.role !== "lead" &&
-      (!l.project || l.project === m.p) && (!l.mission || l.mission === m.s) &&
-      (!t.key || t.key === key) && (!t.project || t.project === m.p) && (!t.slug || t.slug === m.s);
+  const agrees = (t: Record<string, unknown>) => (!t.key || t.key === key) && (!t.project || t.project === m.p) && (!t.slug || t.slug === m.s);
+  const eligible = (a: A, place: Place | undefined) => {
+    const l = a.labels, t = bornAs(a), parent = parentOf(a);
+    if (leads.includes(a.id) || l.role === "lead" || l.role === "retired" || t.role === "lead" || facts.elsewhere.has(a.id)) return false;
+    if ((l.project && l.project !== m.p) || (l.mission && l.mission !== m.s) || !agrees(t)) return false;
+    if (parent && !child(parent)) return false;
+    if ((place?.workspaceId && place.workspaceId !== a.workspaceId) || (t.workspace && t.workspace !== a.workspaceId)) return false;
+    return facts.spaces.filter(w => w.id === a.workspaceId).every(w => {
+      const host = w.metadata["mission.host"], owner = w.metadata["mission.onHost"];
+      return agrees(bornAs(w)) && (!owner || owner === key) && (!place || !host || host === place.serverId);
+    });
   };
   for (const a of all) {
-    const l = a.labels;
-    if (eligible(a) && (ids.has(a.id) || (l.role === "doer" && l.project === m.p && l.mission === m.s))) archive.set(a.id, a);
-  }
-  for (const a of reviewersIn(all, key)) if (eligible(a)) archive.set(a.id, a);
-  if (named && eligible(named)) {
-    const l = named.labels;
-    if ((l.project === m.p && l.mission === m.s) || (!l.project && !l.mission && child(parentOf(named)))) archive.set(named.id, named);
-  }
-  for (const a of all) {
-    if (a.status !== "running" || archive.has(a.id)) continue;
-    const parent = parentOf(a);
-    if (child(parent)) running.push(`still running: agent ${a.id} (parent ${parent})`);
+    const l = a.labels, parent = parentOf(a), place = placeOf(crew, a.id);
+    const labelledHere = l.project === m.p && l.mission === m.s;
+    const reviewer = bornAs(a).key === key && bornAs(a).role === "reviewer";
+    const page = named === a && (labelledHere || (!l.project && !l.mission && child(parent)));
+    const candidate = place || page || reviewer || (labelledHere && l.role === "doer");
+    if (candidate && eligible(a, place)) archive.set(a.id, a);
+    else if (a.status === "running" && (candidate || child(parent)))
+      running.push(`still running: agent ${a.id}` + (parent ? ` (parent ${parent})` : ""));
   }
   return { archive: [...archive.values()], running };
 }

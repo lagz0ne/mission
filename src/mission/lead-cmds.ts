@@ -4,7 +4,7 @@ import { cameHome, farLines, farSpace, farTrees, HERE } from "../../shared/far-l
 import { scheduleOf } from "../../shared/names.ts";
 import { homeLaunch, RELEASE_MS, releaseArgs, RISK } from "../../shared/home-launch.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
-import { crewBook } from "../../shared/crew.ts";
+import { crewBook, retireFacts } from "../../shared/crew.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
 import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, reporterMessage, validId, verifyReporter } from "../../shared/project-chat.ts";
@@ -1697,7 +1697,8 @@ export const cmdRetire = operation({
     const A = joined.filter((x) => !missing.has(x.id) && !missing.has(x.labels["paseo.parent-agent-id"] ?? "")), on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
     for (const { B, list } of looks.values()) for (const x of list) if (!on.has(x.id)) { A.push(x); on.set(x.id, B); }
     const went: string[] = [];
-    const retiring = d.doersToRetire.run({ input: { A, m, places: doers.look(), page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } });
+    const places = doers.look(), facts = await retireFacts(P, h.launchStore, path => h.list(path), d.cfg.ledgerDir, key, places);
+    const retiring = d.doersToRetire.run({ input: { A, m, facts, places, page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } });
     for (const line of retiring.running) h.say(line);
     for (const x of retiring.archive) {
       let at = "";

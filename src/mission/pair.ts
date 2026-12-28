@@ -4,7 +4,7 @@
 // The same as server/core/pair.ts doerOf.
 import { type Operation, operation } from "@tinkered/core";
 
-import { placedDoer, type Places, retireCrew } from "../../shared/crew.ts";
+import { placedDoer, type Places, retireCrew, type RetireFacts } from "../../shared/crew.ts";
 import { pageIds } from "../../shared/doer-slots.ts";
 import { contextTokens } from "./agents.ts";
 import { agentRecords } from "./ctx.ts";
@@ -53,10 +53,10 @@ export const only = operation({
 export const doersToRetire = operation({
   label: "pair.doersToRetire",
   depends: { pageDoer, only },
-  run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string; leads: readonly string[]; ours: (parent: string) => boolean; places: Places | "gone" | "bad" }>) => {
+  run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string; leads: readonly string[]; ours: (parent: string) => boolean; places: Places | "gone" | "bad"; facts: RetireFacts }>) => {
     const { A, m, page, leads, ours, places } = input;
     const id = d.pageDoer.run({ input: page }), named = id === "" ? undefined : d.only.run({ input: { A, id } });
-    return retireCrew(A, m, named, places, leads, ours);
+    return retireCrew(A, m, named, places, leads, ours, input.facts);
   },
 });
 

@@ -9,7 +9,7 @@ import { endMoves } from "../../shared/move-request.ts";
 import { farLeads } from "../lead-tokens.ts";
 import { firstDoerAsk, noController, type Placed } from "../../shared/first-doer.ts";
 import { launchStore } from "./launch-store.ts";
-import { crewBook } from "../../shared/crew.ts";
+import { crewBook, retireFacts } from "../../shared/crew.ts";
 import { controllerOf, first } from "./first-doer.ts";
 import { noMail } from "../../shared/review.ts";
 import { coordination, leadSource, verifiedManager } from "../../shared/manager-send.ts";
@@ -689,7 +689,9 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // background doers too (view all), and the one the page names (pair.ts doersToRetire)
   const ofMission = (pid: string): boolean => { const r = agentRecord(c.cfg, pid); return r?.labels?.project === m.p && r?.labels?.mission === m.s; };
   const went: string[] = [];
-  const retiring = doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission, doers.look());
+  const list = (dir: string) => { try { return readdirSync(dir); } catch { return null; } };
+  const places = doers.look(), facts = await retireFacts(P, launchStore, list, c.cfg.ledgerDir, m.p + "/" + m.s, places);
+  const retiring = doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission, places, facts);
   for (const line of retiring.running) c.w(line);
   for (const d of retiring.archive) {
     let at = "";

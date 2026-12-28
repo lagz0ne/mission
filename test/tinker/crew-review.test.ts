@@ -106,8 +106,8 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
   };
   /** The same words in the plugin's core. */
   const deps = () => ({ cfg: cfg(), tty: false, cwd: wt, now: () => Date.now(), paseo: async () => port, check: async () => ({ rc: 0, out: "" }) });
-  const core = async (id: string, argv: string[]): Promise<Said> => {
-    const r = await runCli(argv, { ...deps(), agentId: id });
+  const core = async (id: string, argv: string[], more: { tty?: boolean } = {}): Promise<Said> => {
+    const r = await runCli(argv, { ...deps(), ...more, agentId: id });
     return { code: r.code === 0 ? 0 : 1, out: r.stdout, err: r.stderr };
   };
   /** The mission tool that the plugin gives an agent. */
@@ -792,4 +792,28 @@ for (const core of ["app", "core"] as const) test(core + ": places three to five
   fifth.reason = "";
   writeFileSync(f, JSON.stringify(book));
   expect((await take()).err).toContain("needs a reason on the page");
+});
+
+for (const core of ["app", "core"] as const) test(core + ": retire leaves stale places alone and names each conflict", async () => {
+  for (const conflict of ["parent", "workspace", "adoption", "daemon", "route", "place"]) {
+    const w = world();
+    well(await w.app(LEAD, ["doer", "start", KEY, "work"]));
+    const a = w.agents[1]!, p = w.places("crew")[0]!;
+    a.metadata = {}; a.labels = {}; a.status = "running";
+    if (conflict === "parent") {
+      const other = w.add("other-lead", { project: "proj", mission: "two", role: "lead" }, {}, "ws-two", w.proj);
+      a.labels["paseo.parent-agent-id"] = other.id;
+    }
+    if (conflict === "workspace") w.spaces[0].metadata = { mission: { key: "proj/two" } };
+    if (conflict === "adoption") writeFileSync(join(w.ledgers, "proj", ".two.crew"),
+      JSON.stringify({ version: 1, mission: "proj/two", places: [{ ...p, how: "adopt" }] }));
+    if (conflict === "daemon") w.spaces[0].metadata["mission.host"] = "away";
+    if (conflict === "route") w.port.workspaceHost = async () => "away";
+    if (conflict === "place") writeFileSync(join(w.ledgers, "proj", ".one.crew"),
+      JSON.stringify({ version: 1, mission: KEY, places: [{ ...p, workspaceId: "elsewhere" }] }));
+    w.record(a);
+    const r = await w[core]("", ["retire", KEY], { tty: true });
+    expect(r.code).toBe(0);
+    expect([conflict, a.status, r.out.includes("still running: agent " + a.id)]).toEqual([conflict, "running", true]);
+  }
 });

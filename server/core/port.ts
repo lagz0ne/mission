@@ -224,6 +224,7 @@ export function remember(p: PaseoPort): PaseoPort {
   return {
     ...(p.localAgent ? { localAgent: p.localAgent.bind(p) } : {}),
     ...(p.workspacePort ? { workspacePort: p.workspacePort.bind(p) } : {}),
+    ...(p.workspaceHost ? { workspaceHost: p.workspaceHost.bind(p) } : {}),
     ...(p.connected ? { connected: p.connected.bind(p) } : {}),
     ...(p.serverId ? { serverId: p.serverId.bind(p) } : {}),
     ...(p.startsOnce ? { startsOnce: p.startsOnce.bind(p) } : {}),
