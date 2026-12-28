@@ -158,3 +158,15 @@ test("restart releases exactly the refused ask after a memory write failure", as
   restored.person("home", agent(), "ink", "sky", "move-bbbbbbbbbbbbbbbb");
   expect(await accountMemory(() => T0 + 13 * MIN, store, undefined, holds).move("rotation", "home", port, agent(), "sun", async () => {})).toBe("its move is asked already");
 });
+
+test("without letGo only a personal withdrawal waits, and a failed read always waits", async () => {
+  const m = accountMemory(() => T0);
+  m.takesOut("home", "one");
+  expect(await m.behind("home", "one", async () => { throw new Error("offline"); })).toEqual({ n: -1, went: false });
+  expect(await m.behind("home", "one", undefined)).toEqual({ n: 0, went: false });
+  expect(await m.behind("home", "one", undefined)).toBeNull();
+  m.takesOut("home", "one");
+  m.personStays("home", "one");
+  expect(await m.behind("home", "one", undefined)).toEqual({ n: -1, went: false });
+  expect(await m.behind("home", "one", async () => ({ n: 1, went: true }))).toEqual({ n: 1, went: true });
+});

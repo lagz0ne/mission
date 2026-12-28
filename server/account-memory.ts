@@ -500,7 +500,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       if (!waits.has(key) || promoting.has(key) || (persons?.agent(host, id) && !withdrawn.has(key))) return null;
       promoting.add(key);
       try {
-        const r = letGo && await letGo(id).catch(() => null);
+        const r = letGo ? await letGo(id).catch(() => null) : withdrawn.has(key) ? null : { n: 0, went: false };
         if (!r) return { n: -1, went: false };
         waits.delete(key);
         withdrawn.delete(key);
