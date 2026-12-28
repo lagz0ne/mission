@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
-import { DOER_MODES, reviewerOf, type ReviewerWord, startAccounts } from "../../shared/provider-mode.ts";
+import { DOER_MODES, type DoerOnly, doerOnlyFault, doerOnlyOf, reviewerOf, type ReviewerWord, startAccounts } from "../../shared/provider-mode.ts";
 import { type RoleWords, roleWordsOf } from "../../shared/role-defaults.ts";
 import { type RotationStrategy, rotationStrategyOf } from "../../shared/rotation-strategy.ts";
 
@@ -23,6 +23,8 @@ export interface Config extends RoleWords {
   doer?: string;
   /** the modes a lead may give its doer (roles.md Grants: the mode cap); a mode above it is the human's; none: DOER_MODES */
   doerModes?: string[];
+  /** providers for doers only, and what their doers run on and in (shared/provider-mode.ts) */
+  doerOnly?: Record<string, DoerOnly>;
   /** what a new reviewer runs on (mission doer start --reviewer); none: the start asks for --model */
   reviewer?: ReviewerWord;
   mode: string;
@@ -247,6 +249,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const paseoHome = tilde(env.PASEO_HOME || str("paseoHome", "~/.paseo"), home);
   const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 10;
   if (mediator !== "off" && mediator !== "shadow" && mediator !== "on") throw new Error(`config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`);
+  const misplaced = doerOnlyFault({ ...raw, ...(env.MISSION_LEAD ? { lead: env.MISSION_LEAD } : {}) });
+  if (misplaced !== "") throw new Error(`config file ${file}: ${misplaced}`);
   if (raw.place !== undefined && raw.place !== "home") throw new Error(`config file ${file}: "place" is "home" or left out, not ${JSON.stringify(raw.place)}`);
   if (!(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) throw new Error(`config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`);
   return {
@@ -256,6 +260,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ...(typeof raw.doer === "string" && raw.doer !== "" ? { doer: raw.doer } : {}),
     doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
     ...reviewerOf(raw.reviewer),
+    ...doerOnlyOf(raw.doerOnly),
     ...roleWordsOf(raw),
     mode: env.MISSION_MODE || str("mode", "auto"),
     thinking: env.MISSION_THINKING || str("thinking", "high"),

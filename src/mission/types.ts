@@ -19,6 +19,8 @@ export interface Config extends RoleWords {
   doer?: string;
   /** the modes a lead may give its doer (roles.md Grants: the mode cap); none: DOER_MODES of server/core/config.ts */
   doerModes?: string[];
+  /** providers for doers only (shared/provider-mode.ts) */
+  doerOnly?: Record<string, { models: string[]; effort: string; read?: string[]; path?: string }>;
   /** what a new reviewer runs on (mission doer start --reviewer); none: the start asks for --model */
   reviewer?: ReviewerWord;
   mode: string;

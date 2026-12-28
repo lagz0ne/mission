@@ -23,7 +23,7 @@ import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { namesFileAt, portArgvOf } from "../server/names-file.ts";
-import { reviewerOf } from "../shared/provider-mode.ts";
+import { doerOnlyFault, doerOnlyOf, reviewerOf } from "../shared/provider-mode.ts";
 import { roleWordsOf } from "../shared/role-defaults.ts";
 import { rotationStrategyOf } from "../shared/rotation-strategy.ts";
 import { hostOf } from "../src/mission/deps.ts";
@@ -95,6 +95,9 @@ if (bad === "" && daemonWord !== "" && daemonWord !== "own") bad = `config file 
 const mediator = raw.mediator ?? "off", mediatorWindow = raw.mediatorWindow ?? 10;
 if (bad === "" && mediator !== "off" && mediator !== "shadow" && mediator !== "on") bad = `config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`;
 if (bad === "" && !(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) bad = `config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`;
+// "doerOnly": a provider in it takes no lead, project chat, reviewer or rotation, and no doer that does not name it (shared/provider-mode.ts)
+const misplaced = doerOnlyFault({ ...raw, ...(env.MISSION_LEAD ? { lead: env.MISSION_LEAD } : {}) });
+if (bad === "" && misplaced !== "") bad = `config file ${file}: ${misplaced}`;
 // the live daemon's home: the paseoHome word, not PASEO_HOME (in a lead on Mission's daemon that is this home)
 const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
 const base: Config = {
@@ -106,6 +109,7 @@ const base: Config = {
   ...(words.doer !== undefined ? { doer: words.doer } : {}),
   ...(doerModes !== null ? { doerModes } : {}),
   ...reviewerOf(raw.reviewer),
+  ...doerOnlyOf(raw.doerOnly),
   // "reporter", "reporterMode", "doerThinking", "doerMode": what a new project chat and a new doer run on
   ...roleWordsOf(raw),
   reporterThinking: env.MISSION_REPORTER_THINKING || (words.reporterThinking ?? "high"),
