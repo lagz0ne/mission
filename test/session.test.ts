@@ -46,6 +46,38 @@ const agreed = (key: string, wt: string, br: string, mail?: number): string => {
 const FIRST = (slug: string, goal: string, long: boolean) => `${slug}: ${goal}.\n${long ? "Long run. Repeat until stopped.\n" : ""}Write the mission page at the top of docs/handoff/${slug}.md. Use docs/handoff/README.md for the rest.\nGet the human's yes before anyone builds.\n`;
 
 describe("a lead's session on Mission's daemon", () => {
+  test("rules --roles --json returns both system prompts exactly as started and keeps plain rules intact", async () => {
+    owned();
+    const flags = ["--roles", "--json"];
+    expect((await run(["start", "gamma/solo"])).code).toBe(0);
+    const lead = lastRun()?.session?.systemPrompt;
+    expect((await run(["reporter", "gamma"])).code).toBe(0);
+    const manager = lastRun()?.session?.systemPrompt;
+    const r = await run(["rules", "gamma/solo", ...flags]);
+    expect(r.code).toBe(0);
+    const data = JSON.parse(r.stdout);
+    expect(data).toEqual({ version: 1, command: expect.stringMatching(/^[a-f0-9]{40}$/), roles: [
+      { role: "manager", given: "system", text: manager },
+      { role: "lead", given: "system", text: lead },
+      { role: "doer", given: "first-message", text: expect.any(String) },
+      { role: "reviewer", given: "first-message", text: expect.any(String) },
+    ] });
+    expect((await run(["rules", "gamma/solo"])).stdout).toBe(lead + "\n");
+    const reporter = JSON.parse((await run(["rules", "gamma/reporter", ...flags])).stdout);
+    expect(reporter.roles[1].text).toContain("Plan the work.");
+    const generic = JSON.parse((await run(["rules", ...flags])).stdout);
+    expect(generic.roles[0].text).toContain("<project>/reporter");
+    expect(generic.roles[1].text).toContain("<project>/<slug>");
+  });
+  test("rules --roles --json fails in one line without partial output", async () => {
+    owned();
+    for (const key of ["unknown/fresh", "gamma/", "gamma/x/y"]) {
+      const r = await run(["rules", key, "--roles", "--json"]);
+      expect([r.code, r.stdout, r.stderr]).toEqual([1, "", expect.stringMatching(/^mission: .+\n$/)]);
+    }
+    const r = await runApp({ argv: ["rules", "gamma/solo", "--roles", "--json"] }, NOW, { far: { mission: "gamma/solo" } });
+    expect([r.code, r.stdout, r.stderr]).toEqual([1, "", expect.stringMatching(/^mission: .*home.*\n$/)]);
+  });
   test("start: its id chosen here, the rules of its mission as the system prompt, the mission tools told the id, home and config", async () => {
     owned();
     const r = await run(["start", "gamma/solo"]);

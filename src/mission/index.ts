@@ -101,6 +101,11 @@ const main = operation({
       }
       return typeof code === "number" ? code : 0;
     } catch (e) {
+      if (input.argv[0] === "rules" && input.argv.includes("--roles")) {
+        const why = e instanceof Die ? e.message.replace(/[\r\n]+/g, " ") : "could not read all four role prompts";
+        d.host.get().err(`mission: ${why}\n`);
+        return 1;
+      }
       if (input.argv[0] === "move") { d.host.get().err("The mission could not be checked. Give its exact key.\n"); return 2; }
       if (e instanceof Die) { if (!e.silent) d.host.get().err(`mission: ${e.message}\n`); return e.code; }
       // a call to Paseo failed where the bash CLI has no word of its own: it ends there, with the line of the paseo CLI

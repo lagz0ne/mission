@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 
+import { commandSha } from "../../cmds/revision.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { runCli } from "../../server/core/cli.ts";
 import { loadConfig } from "../../server/core/config.ts";
@@ -99,7 +100,7 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
     const said = { out: "", err: "" };
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, check: async (at, cmd, s) => (w.cut === "log" && cmd.includes("'log' '-g'") ? { rc: 128, out: "" } : disk.check(at, cmd, s)), out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
     const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
-    const a = missionApp({ cfg: { ...cfg(), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
+    const a = missionApp({ cfg: { ...cfg(), ...(argv.includes("--roles") ? { commandSha: commandSha() } : {}), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
     const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
     try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: wt, tty: more.tty ?? false, tool: more.tool ?? id === LEAD } }); return { code: code === 0 ? 0 : 1, ...said }; } finally { await live.close(); }
   };
@@ -146,6 +147,15 @@ test("start --reviewer: a place and a worktree of its own, on the config's model
   expect([w.places("crew").length, w.places().length]).toEqual([2, 1]);
   const d1 = w.agents[2]!.id.slice(0, 7), d2 = w.agents[3]!.id.slice(0, 7);
   for (const cmd of ["status", "road"]) for (const of of [w.app, w.core]) expect((await of(LEAD, [cmd, KEY])).out.split("\n").map((l) => l.trim()).filter((l) => /^(doers|reviewer) /.test(l) || l.startsWith("reviewer:"))).toEqual([`doers 2 of 5: ${d1}, home · ${d2}, home on one-br-d2`, `reviewer: ${id}, home`]);
+});
+
+test("rules --roles --json gives the exact prefixes of both first messages", async () => {
+  const w = world();
+  well(await w.start());
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  const { roles } = JSON.parse(well(await w.app(LEAD, ["rules", KEY, "--roles", "--json"])).out);
+  expect(w.runs[0].prompt).toBe(roles[3].text + "review leg build");
+  expect(w.runs[1].prompt).toBe(roles[2].text + "build it");
 });
 
 test("start --reviewer: the words it refuses, and the model it runs on", async () => {

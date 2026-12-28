@@ -12,6 +12,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+import { commandSha } from "../cmds/revision.ts";
 import pkg from "../package.json";
 
 const args = process.argv.slice(2), root = join(import.meta.dir, ".."), at = args.indexOf("--out");
@@ -31,6 +32,8 @@ const known = ["--bytecode", ...(at === -1 ? [] : ["--out", args[at + 1] ?? ""])
 if (odd.length > 0 || (at !== -1 && !args[at + 1])) { console.error("build: bun scripts/build.ts [--bytecode] [--out <file>]"); process.exit(1); }
 mkdirSync(dirname(out), { recursive: true });
 const kind = args.includes("--bytecode") ? "--bytecode" : "--aot", more = ["--no-compile-autoload-dotenv", ...(kind === "--aot" ? ["--no-compile-autoload-bunfig"] : [])];
-const r = spawnSync(process.execPath, ["build", "--compile", kind, ...more, "--format", "esm", "--minify", join(root, "cmds", "mission.ts"), "--outfile", out], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+const revision = commandSha() || process.env.MISSION_BUILD_SHA || "";
+const sha = /^[0-9a-f]{40}$/.test(revision) ? revision : "";
+const r = spawnSync(process.execPath, ["build", "--compile", kind, ...more, "--define", `MISSION_BUILD_SHA=${JSON.stringify(sha)}`, "--format", "esm", "--minify", join(root, "cmds", "mission.ts"), "--outfile", out], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 if (r.status !== 0) { console.error(r.stdout + r.stderr); process.exit(r.status || 1); }
 console.log(`${out}: ${kind.slice(2)}, Bun ${Bun.version}, ${Math.round(statSync(out).size / 1e6)} MB`);

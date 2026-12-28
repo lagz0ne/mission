@@ -1,3 +1,5 @@
+import { DOER_ROLE, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
+import { Die } from "./fail.ts";
 import { projectChatPrompt } from "../../shared/project-chat.ts";
 // The texts a lead gets: its rules, and the first message of a new lead.
 import { type Operation, operation } from "@tinkered/core";
@@ -9,7 +11,7 @@ import { pinLines } from "./pins.ts";
 import { rulesLead, rulesReporter } from "./texts.ts";
 
 /** The home machine's Cloudflare choice does not follow a lead to a different host. */
-export type RuleMission = Mission & { away?: boolean };
+export type RuleMission = Mission & { away?: boolean; asLead?: boolean };
 
 /** The rules of this mission, as a new lead gets them; with mediator on, a lead's rules have the mailbox lines. */
 export const rules = operation({
@@ -17,7 +19,7 @@ export const rules = operation({
   depends: { cfg, host: host.required, rulesLead, rulesReporter },
   run: ({ cfg, host, rulesLead, rulesReporter }, { input: m }: { input: RuleMission }): string => {
     const v = { p: m.p, s: m.s, dir: m.dir, hd: m.hd, id: "", wt: m.wt, br: m.br, ...(cfg.mediator === "on" ? { mail: cfg.mediatorWindow ?? 10 } : {}) };
-    const base = m.s === "reporter" ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
+    const base = m.s === "reporter" && !m.asLead ? rulesReporter.run({ input: v }) : rulesLead.run({ input: v });
     const hint = !m.away && host.get().cloudflare?.hint(m.p);
     return hint ? base.trimEnd() + "\n" + hint : base;
   },
@@ -26,8 +28,28 @@ export const rules = operation({
 /** rules <project>/<slug> */
 export const cmdRules = operation({
   label: "cmd.rules",
-  depends: { host: host.required, caller, split, hostNote, rules },
+  depends: { cfg, host: host.required, caller, split, hostNote, rules },
   run: (d, { input: a }: Operation.Ctx<string[]>): void => {
+    if (a.includes("--roles") || a.includes("--json")) {
+      if (d.caller.remote || d.cfg.linkedHost || d.cfg.selfWhy === "remote")
+        throw new Die("role prompts are available only on the home machine, not on a linked host");
+      const key = a.length === 3 ? a[0] : undefined;
+      if ((a.length !== 2 && a.length !== 3) || a.at(-2) !== "--roles" || a.at(-1) !== "--json" ||
+          (key !== undefined && !/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(key)))
+        throw new Die("use mission rules [<project>/<slug>] --roles --json");
+      const command = d.cfg.commandSha;
+      if (!command || !/^[0-9a-f]{40}$/.test(command)) throw new Die("this command has no build revision");
+      const m = key ? d.split.run({ input: key }) : { p: "<project>", s: "<slug>", dir: "<directory>", hd: "<directory>" };
+      const manager = key ? d.split.run({ input: m.p + "/reporter" }) : { ...m, s: "reporter", hd: "<ledgerDir>/_reporter/<project>" };
+      const roles = [
+        { role: "manager", given: "system", text: d.rules.run({ input: manager }) },
+        { role: "lead", given: "system", text: d.rules.run({ input: { ...m, asLead: true } }) },
+        { role: "doer", given: "first-message", text: DOER_ROLE },
+        { role: "reviewer", given: "first-message", text: REVIEWER_ROLE },
+      ];
+      d.host.get().say(JSON.stringify({ version: 1, command, roles }));
+      return;
+    }
     const m = d.split.run({ input: a[0] });
     const remote = d.caller.remote?.mission === `${m.p}/${m.s}` ? d.caller.remote : undefined;
     let checkout = remote?.checkout;

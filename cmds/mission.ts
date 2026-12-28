@@ -35,6 +35,7 @@ import { disk } from "../server/disk.ts";
 import { daemonPids, procFs, providerCalls } from "../server/provider-call.ts";
 import { quit } from "../server/quit.ts";
 import { type Opener, paseoLink } from "./link.ts";
+import { commandSha } from "./revision.ts";
 import { spoolDisk } from "./spool.ts";
 
 const env = process.env, home = env.HOME || homedir();
@@ -160,6 +161,10 @@ const tele: TeleConfig | null = checkingMove || env.MISSION_TELEMETRY === "off" 
 // link), and the shell's Claude login does not reach the daemon
 if (bad === "" && raw.linkedHost !== undefined && typeof raw.linkedHost !== "boolean") bad = `config file ${file}: "linkedHost" is true, false or left out, not ${JSON.stringify(raw.linkedHost)}`;
 const linkedHost = raw.linkedHost === true;
+if (argv[0] === "rules" && argv.includes("--roles")) {
+  cfg.linkedHost = linkedHost || Boolean(env.PASEO_HOST || env.MISSION_FAR_SENDER);
+  cfg.commandSha = commandSha();
+}
 if (bad === "" && process.argv[2] === "daemon") {
   const w = {
     home: daemonHome,
@@ -272,7 +277,7 @@ if (bad === "" && argv[0] === "doctor") {
   for (const line of accountRows({ paseoHomes: [cfg.paseoHome, liveHome, daemonHome], claudeHome: resolve(cfg.claudeHome), home, ledgerDir: cfg.ledgerDir })) process.stdout.write(line + "\n");
   if (missing.length > 0) { process.stdout.write(`${depLines(missing).join("\n")}\n`); await quit(2); }
 }
-if (bad !== "") process.stderr.write(checkingMove ? "The mission settings could not be read.\n" : `mission: ${bad}\n`);
+if (bad !== "") process.stderr.write(argv[0] === "rules" && argv.includes("--roles") ? "mission: could not read the settings for role prompts\n" : checkingMove ? "The mission settings could not be read.\n" : `mission: ${bad}\n`);
 else {
   // a lead on another host, as the lead MCP names it from its token (server/lead-mcp.ts): taken only when the tokens
   // file has that lead, so two words in the environment name no mission by themselves

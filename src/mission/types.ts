@@ -11,6 +11,8 @@ import type { RotationStrategy } from "../../shared/rotation-strategy.ts";
 
 /** With the words of a new project chat and a new doer (shared/role-defaults.ts). */
 export interface Config extends RoleWords {
+  commandSha?: string;
+  linkedHost?: boolean;
   /** project name -> its folder */
   projects: Record<string, string>;
   ledgerDir: string;
