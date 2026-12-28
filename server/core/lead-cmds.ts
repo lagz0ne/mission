@@ -657,7 +657,9 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // always under the lock, taken before Paseo is read, as src/mission does it: no start, move or launch of the mission runs beside this.
   // The ledger is ended after the archive, so a lead that started between the two would lose its claims. A first doer that is still
   // asked for ends with its lead, and its record is written only under the lock; a lead launch that nobody can speak for is settled there too
-  const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand)), free = await lock(c, m);
+  const asked = first(c, m), launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
+  const book = (hand: "doer" | "reviewer") => crewBook(launchStore, c.cfg.ledgerDir, m, die, hand);
+  const doers = book("doer"), crews = [doers, book("reviewer")], free = await lock(c, m);
   try {
   // its lead on another host is not in this core's lists: a retire here would leave it live, with its claims free. Under the lock, so a
   // start on a host that ran when this came is in it
@@ -684,7 +686,7 @@ export async function cmdRetire(c: Ctx, a: string[]): Promise<void> {
   // background doers too (view all), and the one the page names (pair.ts doersToRetire)
   const ofMission = (pid: string): boolean => { const r = agentRecord(c.cfg, pid); return r?.labels?.project === m.p && r?.labels?.mission === m.s; };
   const went: string[] = [];
-  const retiring = doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission, crews[0]!.look());
+  const retiring = doersToRetire(await P.agents("all"), m, pageText(m), ids, ofMission, doers.look());
   for (const line of retiring.running) c.w(line);
   for (const d of retiring.archive) {
     let at = "";

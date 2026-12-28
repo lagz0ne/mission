@@ -1617,7 +1617,9 @@ export const cmdRetire = operation({
     // always under the lock, taken before Paseo is read: no start, move or launch of the mission runs beside this. A first
     // doer that is still asked for ends with its lead, and its record is written only under the lock; a lead launch that
     // nobody can speak for is settled there too
-    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m), crews = (["doer", "reviewer"] as const).map((hand) => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand)), free = await d.retireLock.run({ input: m });
+    const asked = d.first.run({ input: m }), launch = homeLaunch(h.launchStore, d.cfg.ledgerDir, m);
+    const book = (hand: "doer" | "reviewer") => crewBook(h.launchStore, d.cfg.ledgerDir, m, (line) => { throw new Die(line); }, hand);
+    const doers = book("doer"), crews = [doers, book("reviewer")], free = await d.retireLock.run({ input: m });
     try {
     const now = t.iso(clock.currentTimeMillis()), P = await d.paseo.get().open();
     const key = `${m.p}/${m.s}`, far = h.farLeadOf?.(key) ?? null, helds = h.heldOf?.(key) ?? [], held1 = helds[0];
@@ -1699,7 +1701,7 @@ export const cmdRetire = operation({
     const A = joined.filter((x) => !missing.has(x.id) && !missing.has(x.labels["paseo.parent-agent-id"] ?? "")), on = new Map<string, PaseoPort>(joined.map((x) => [x.id, P]));
     for (const { B, list } of looks.values()) for (const x of list) if (!on.has(x.id)) { A.push(x); on.set(x.id, B); }
     const went: string[] = [];
-    const retiring = d.doersToRetire.run({ input: { A, m, places: crews[0]!.look(), page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } });
+    const retiring = d.doersToRetire.run({ input: { A, m, places: doers.look(), page: d.pageText.run({ input: m }), leads: [...new Set([...ids, ...aways.map((y) => y.agentId)])], ours: ofMission } });
     for (const line of retiring.running) h.say(line);
     for (const x of retiring.archive) {
       let at = "";
