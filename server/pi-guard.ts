@@ -10,7 +10,7 @@ import { createBashTool, createEditTool, createReadTool, createWriteTool, type T
 import { GUARDED } from "../shared/provider-mode.ts";
 import { loadConfig } from "./core/config.ts";
 import { boxAt, boxLine, boxTmp, BWRAP_ENV, endTmp } from "./doer-box.ts";
-import { layerOf, layersIn, type Ran, ranIn, sweep } from "./doer-git.ts";
+import { layerOf, layersIn, type Ran, ranIn } from "./doer-git.ts";
 import { doerOf, missionTools } from "./pi-mission.ts";
 
 const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, only = { off: null, minimal: null, low: null, medium: null, high: "high", xhigh: null, max: null };
@@ -56,7 +56,7 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
   if (!doer.works()) return quiet();
   pi.on("input", () => (doer.works() ? undefined : { action: "handled" }));
   const cwd = realpathSync(at), tmp = boxTmp(), layers = layersIn({ ...env, HOME: home });
-  const { box, layer } = (() => { try { const box = boxAt(cwd, words, tmp, [keysFile, layers], home), layer = layerOf(box.at, layers, box.args); sweep(layers); return { box, layer }; } catch (e) { endTmp(tmp); throw e; } })();
+  const { box, layer } = (() => { try { const box = boxAt(cwd, words, tmp, [keysFile, layers], home), layer = layerOf(box.at, layers, box.args); return { box, layer }; } catch (e) { endTmp(tmp); throw e; } })();
   const top = box.at.top, mission = missionTools(program, env, "pi", cfg.ledgerDir);
   // Pi says this once for each session it ends, also when it goes on with another: that one loads this file anew. A tool that still runs has its folder until it ends
   let busy = 0, over = false;
@@ -65,7 +65,8 @@ export default function guard(pi: any, argv: readonly string[] = process.argv, e
   pi.on("session_shutdown", () => { over = true; mission.end(); end(); });
   // The commands go one after the other, as only one box at a time may have the layer of git. A session that was cut left a step to do
   let told = "", last: Promise<unknown> = layer.open() ? during(() => layer.hold(async () => { if (layer.open()) told = await layer.after(); })).catch(() => { /* the next command does it */ }) : Promise.resolve();
-  const inRow = <T>(f: () => Promise<T>): Promise<T> => { const r = during(() => last.then(() => layer.hold(f))); last = r.catch(() => { /* it said so itself */ }); return r; };
+  const lives = (): void => { if (over) throw new Error("mission guard: the session ended, so this command did not run"); };
+  const inRow = <T>(f: () => Promise<T>): Promise<T> => { const r = during(() => last.then(() => { lives(); return layer.hold(() => { lives(); return f(); }); })); last = r.catch(() => { /* it said so itself */ }); return r; };
   // Pi keeps the whole of a long output in a file and names it to the model: it is moved to where the box has its /tmp, and named as the box sees it.
   // TMPDIR stays as it was: Pi's loader keeps the code of this file, compiled, in that folder, and takes it from there again
   const moved = (out: any): any => {

@@ -244,6 +244,17 @@ inBox("a second session of the same worktree waits for a command of the first; o
   } finally { MOST.wait = wait; end({}); w.on.session_shutdown({}); }
 });
 
+inBox("a command that waits when the session ends does not start; the one that runs goes to its end", async () => {
+  const w = world(), run = (command: string) => w.tools.bash.execute("1", { command }, undefined, undefined, w.ctx);
+  w.open("--model", GO, "--thinking", "high");
+  let go = (): void => {}; const there = new Promise<void>((ok) => { gate = () => { ok(); return new Promise<void>((done) => { go = done; }); }; });
+  const one = run("one"), two = run("two");
+  await there; gate = () => {}; w.on.session_shutdown({ reason: "quit" }); go();
+  expect((await one).content).toEqual([]);
+  await expect(two).rejects.toThrow("mission guard: the session ended, so this command did not run");
+  expect(ran).toHaveLength(1);
+});
+
 test("a tool that runs when the session ends keeps its folder until it is done", async () => {
   const w = world(), before = boxes();
   w.open("--model", GO, "--thinking", "high");
