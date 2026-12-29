@@ -1,3 +1,4 @@
+import { missedDoers } from "../server/doer-heal.ts";
 import { RecoveryRefused } from "../server/recovery-receipt.ts";
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -1819,4 +1820,21 @@ test("a stopped doer outside rotation warns the lead once and never resumes by i
   expect(w.events[0].text).toContain("pi is outside the rotation");
   expect(w.events[0].text).toContain("will not resume automatically");
   expect(w.logs.filter(l => l.includes("pi is outside the rotation"))).toHaveLength(1);
+});
+
+test("a delivered warning needs no further page or worktree lookup", async () => {
+  const w = world(), memory = accountMemory(() => now);
+  Object.assign(w.a, { status: "error", busy: false, lastError: "usage limit reached", labels: {}, metadata: {} });
+  let reads = 0;
+  const cfg = { ...w.cfg, get projects() { reads++; return w.cfg.projects; } };
+  const warn = missedDoers(cfg, "home", "home", w.local, memory, [w.lead], [], () => {});
+  expect(await warn(w.a, "missing labels")).toBe(true);
+  expect(reads).toBeGreaterThan(0);
+  reads = 0;
+  expect(await warn(w.a, "missing labels")).toBe(true);
+  expect(reads).toBe(0);
+  w.a.lastError = "usage limit reached again";
+  expect(await warn(w.a, "missing labels")).toBe(true);
+  expect(reads).toBeGreaterThan(0);
+  expect(w.events.map(e => e.to)).toEqual([boss, boss]);
 });

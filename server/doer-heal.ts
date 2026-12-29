@@ -56,13 +56,15 @@ export function missedDoers(c: Config, name: string, host: string, port: PaseoPo
   leads: PortAgent[], plans: Plan[], once: (a: PortAgent, line: string, reason?: string) => void) {
   return async (a: PortAgent, why: string): Promise<boolean> => {
     if (!stoppedOnAccount(a)) return false;
+    // Delivery is per host, doer and failure. Only an unsent warning needs
+    // the current lead, whose page lookup can read an entire ledger.
+    const failure = hash([a.lastUserMessageAt ?? "", a.lastError]), state = memory.warning(host, a.id, failure);
+    if (state === "sent") return true;
     const lead = leads.find(l => {
       const { project: p, mission: s } = l.labels;
       return l.status !== "closed" && !!p && !!s && s !== "reporter" && pageHand(a, p, s, pageHands(c, p, s), true);
     });
     if (!lead) return false;
-    const failure = hash([a.lastUserMessageAt ?? "", a.lastError]), state = memory.warning(host, a.id, failure);
-    if (state === "sent") return true;
     const text = "Doer " + short(a.id) + " stopped on its account. Account recovery cannot resume it because " + why + ".";
     const prefix = "accounts: " + keyOf(lead) + " on " + name + ": ";
     if (state === "new") {
