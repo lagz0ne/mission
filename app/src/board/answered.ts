@@ -51,6 +51,7 @@ const protectAnswers = resource({
       const why = "Page reloaded. Check before trying again.";
       return {
         ...one,
+        retry: true,
         failed: one.noted ? { kind: "failed", error: why } : { kind: "refused", why },
       };
     };
