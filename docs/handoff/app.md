@@ -41,25 +41,25 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    every switch, phone, over 5 s, the new mission opens but stays empty. Four mends are in, on `168a4f2c`, head `67027e31`: one ask per first visit,
    no wait after a return, the newest 20 items first, a busy line is not cut. Telemetry is out of 51 on purpose.
    Astra returned `67027e31`. Doer 2 writes test and commit for each point, in this order; the code for the first three is in its tree and I read it:
-   a. a socket proves itself by its first message, accept-and-close backs off 0.5, 1, 2, 4, 5 s (`offline-socket.ts`);
-   b. the page in the HTML belongs to this server only (`feed.ts`, seeded);
-   c. reading back by itself stops at 400 items (`feed.ts`, reach and back);
-   d. four casts in `chat.test.ts` and two weak tests in `wake.test.tsx` (327, 374).
-   Then: `tinker check --write` once on the committed tree (a job from 02:46 UTC waits in the heavy line, exit file `switch-speed/tinker-write.exit`;
-   its result is void if files changed meanwhile), commit the graph, "ready for check <sha>", second look by Astra at the four points only,
-   word to the reporter, full check, push, ship, live look.
+   State 03:35 UTC: these four review points are closed (`37a482f5`, `4bf556e7`, `456ebc66`, `2d48ef11`). Astra's second look left two small ones, with doer 2 now:
+   the 400 lines hold while the chat streams (`feed.ts` before), and the backoff tests check 1 ms before each deadline.
+   Then: `tinker check --no-tests` clean, `tinker check --write` once on the committed tree (`switch-speed/tinker-write.sh`), commit the graph,
+   "ready for check <sha>", a short look by Astra at the last commit, word to the reporter, full check, push, ship, live look.
    Proof for the human: `switch-speed/run-live.sh` with `switch-speed.ts`, fast and slow, same settings as `switch-speed/0a-*.json`.
    Before, fast line: first message after 2.9 to 6.7 s. Each chat was asked two to three times; now it must be once.
 2. `answer-send`, doer 1, branch `mission-app/answer-send`, release 52. The human: "Send didn't work" on a pinned question. Cause: after a return the
    page fails calls for 0.5 to 5 s with a fault that says nothing was sent, and the reply was thrown away. `869b2324` came back from Astra with three
-   findings. The code for all three is in the tree, not committed; doer 1 writes a red test and a commit for each: (1) the question check uses
-   `questionOf`, and the pin's name goes with the card; (2) Remove and then the same words again; (3) the text field under a pinned ask, `board/answer.ts`.
+   findings, all closed up to `c4af47e9`. Its second look found three more, checked by the lead, with doer 1 now: (1) an answer kept because its question
+   changed is lost on reload; (2) two cards under one ask share the wrong pin; (3) the check after a wait reads the tab's old copy: one server call
+   `question.stands` after each wait. The full order is on the leg.
    Then code check, second review, and `woken-grid-probe.ts` on its build: all 15 sends must arrive exactly once. Delete `$cache/m-answer-send-build` after it.
 3. `ask-flow-ok`, Q83, with the human since 02:36 UTC. "The pinned question and answer ux is impossible to use." 17 pictures in `ask-flow/pic/`.
    After a yes: `ask-flow-build`. The app draws the choices itself, not the plugin. Own answer and Close work also while the choices load.
 4. `doers-in-list`: "they should be shown in the chat list". A phone picture for the human first.
 5. `composer-line`: vendor icon, small model name, account number as a badge on the ring at half past four. The words of the human are on the leg.
    Phone and desktop pictures first.
+   After it `role-settings`: a page where the human sets lead, doer and reviewer (model, login) and sees which setting holds. The human's words are on
+   the leg. No build before mission/mediator-2 gives the format; a phone picture for the human first.
 6. `find-cost`: a find in a chat can stop all of Mission's Paseo for 48 s.
 
 | Leg | Branch, commit | State | Next |
