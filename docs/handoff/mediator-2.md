@@ -1,5 +1,15 @@
 # Mission: mediator-2
 
+### Resume 2026-12-29 07:03 UTC
+
+This update supersedes earlier staffing and batch instructions. The human approved this exact replacement at 07:01 UTC through the reporter on claim-text. Running-lead refresh is separate.
+
+> Work and test only in the worktrees of this mission: <worktree> on <branch>, and each further doer in its own. Files there need no claim.
+
+The primary checkout is on m-mediator-2. Its previous tip is preserved as m-mediator-2-preserved-1229. Batch-51 at 6228184b passed Tinker but failed two binary tests and the agreed lead text test. See dist/mediator-2/batch/final-6228184b. Require green checks and Fable review, then notify the reporter before a push. Release 51 is out.
+
+The human requested the Codex sign-in at 06:59 UTC through the reporter. Wait for confirmation that device authentication is enabled before starting the private session. Never forward the code. Tell the reporter when sign-in finishes so they can arrange the package trial. Read dist/mediator-2/handoff-next.md and the latest notes before acting.
+
 ### For a new lead, 2026-12-29, about 05:45 UTC
 
 This replaces the staffing notes of 12-28. Start with `mission road mission/mediator-2`, then the notes of the legs that are now. Both earlier doers and the reviewer ended with the retire: start your own (one first).
@@ -150,7 +160,9 @@ Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a 
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
-Doer: none since the change of lead on 12-29; start one and write its id here. Before: 346dfe6d and 33f00740 (2026-12-28), order 132, the repairs of move-account, is independent of the first doer's small legs and needs a worktree of its own. Both Codex Astra high. Before them the DeepSeek doers 58aa4a50 and e4418a01, stopped 12-28 16:29, and 1a0340b5. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
+Doer: 2b846a0a-8281-45ea-976f-b7eec619cb17 (2026-12-29)
+
+Previous staff closed at retirement. Before: 346dfe6d and 33f00740 (2026-12-28), order 132, the repairs of move-account, is independent of the first doer's small legs and needs a worktree of its own. Both Codex Astra high. Before them the DeepSeek doers 58aa4a50 and e4418a01, stopped 12-28 16:29, and 1a0340b5. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Roles (the human, 12-22 04:2x): "approved. do that now" — the final design docs/research/mediator-2/roles.md, with the new command mission doer start|stop|set.
 CLI output changed by roles-build.2 under that yes: a write below the caller's level is refused with one line and its next step ("a doer cannot cut a leg of <key>. Put it in your report to the lead."); a doer's now, done, open, close, claim and free follow roles.md; a lead that mission start did not tag, and a caller with no agent id and no terminal, read only (MISSION_HUMAN=1 says a script with no id is the human's). Golden "board of a day": its untagged lead's line is the human's now.
 CLI output changed by roles-build.3 under that yes: an agent's shell refuses steer and gate ("an agent's shell cannot cut a leg of <key>: use the mission tool mission_leg."); retire is the human's ("only the human may retire <key>. Ask the human."); new tool mission_inbox, and mission_leg takes under.
