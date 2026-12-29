@@ -532,6 +532,7 @@ paseo.chat.find found writes{paseo.chat.finds}
 paseo.chat.find stale writes{paseo.chat.finds}
 paseo.chat.find.toggle closed writes{paseo.chat.finds}
 paseo.chat.find.toggle opened writes{paseo.chat.finds}
+paseo.chat.listed value writes{}
 paseo.chat.mark value writes{}
 paseo.chat.model.choose chosen writes{paseo.chat.pickTurn,paseo.chat.picks}
 paseo.chat.model.choose failed writes{paseo.chat.pickTurn,paseo.chat.picks}
