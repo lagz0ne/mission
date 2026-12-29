@@ -1,17 +1,18 @@
 import { operation } from "@tinkered/core";
-import { questionCheck } from "@/board/question-stands";
 import { z } from "zod/mini";
 
+import { questionCheck } from "@/board/question-stands";
+
 import { bridge } from "./bridge";
+import { cardQuestion } from "./card-sends";
 import { chatPlace } from "./chat-place";
 import { humanMessagePrefix } from "./contract";
 import { isCommand, pictures, say, type Picture } from "./feed";
 import { picture, sentFile } from "./file-contract";
 import { homes, turnOf } from "./homes";
+import { linkTurn, linkWake, waitLinkWhy } from "./link-wake";
 import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
-import { cardQuestion } from "./card-sends";
-import { linkTurn, linkWake, waitLinkWhy } from "./link-wake";
 import { filesUp, messageFiles, moveFiles, sweepFiles } from "./send-files";
 import { took, turnFor } from "./send-order";
 import { nextProfiles, selection } from "./tune";
