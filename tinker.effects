@@ -10,6 +10,7 @@ account.moves value writes{}
 account.pick value writes{}
 account.refusalOuts value writes{}
 account.resumes value writes{}
+account.role value writes{}
 account.rooms value writes{}
 account.rooms-at value writes{}
 account.roomy value writes{}
