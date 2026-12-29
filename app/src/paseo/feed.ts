@@ -894,6 +894,7 @@ const following = resource({
           .run({ input: { agent, ...where, limit, before: { epoch, seq: first.at } } })
           .catch((error: unknown) => String(error));
         if (closed || mine !== opened || typeof page === "string" || page.reset) return false;
+        if (shown[0]?.id !== first.id) return false;
 
         // a "Compacting…" whose end the chat already shows, or that this page ends below it, is that end: Paseo keeps both
         const later = [
@@ -911,14 +912,15 @@ const following = resource({
               ),
           )
           .map(lineOf);
-        shown.unshift(...made);
+        const kept = grow ? made : made.slice(Math.max(0, made.length - Math.max(0, cap - shown.length)));
+        shown.unshift(...kept);
         // one write with one copy of the cell for the whole page (setMany, Core ADR 0211)
         const wrote = feed.together(() => {
-          if (made.length) lines.setMany(made);
+          if (kept.length) lines.setMany(kept);
         });
-        if (grow) cap += made.length;
-        older = page.hasOlder && made.length > 0;
-        return wrote && made.length > 0;
+        if (grow) cap += kept.length;
+        older = (page.hasOlder || kept.length < made.length) && made.length > 0;
+        return wrote && kept.length > 0;
       },
 
       // A first look with none of the agent's words reads back until it has some, as far as the chat keeps.

@@ -1034,10 +1034,11 @@ test("a first look without the agent's words stops at 400 lines", async () => {
     fake.before[at] = pageOf(range(from, to), true);
   }
   fake.before[21] = pageOf(range(1, 20), false);
-  const timeline = fake.link.timeline.bind(fake.link);
-  const held = Promise.withResolvers<Awaited<ReturnType<typeof timeline>>>();
+  fake.before[22] = pageOf(range(1, 21), false);
+  const readTimeline = fake.link.timeline.bind(fake.link);
+  const held = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
   fake.link.timeline = async (agent, limit, after, earlier, server) => {
-    const got = await timeline(agent, limit, after, earlier, server);
+    const got = await readTimeline(agent, limit, after, earlier, server);
     return earlier?.seq === 81 ? await held.promise : got;
   };
   const { live, tab } = await start(fake);
@@ -1054,8 +1055,14 @@ test("a first look without the agent's words stops at 400 lines", async () => {
     { epoch: "e1", seq: 161 },
     { epoch: "e1", seq: 81 },
   ]);
+  fake.emit(streamed(421, timeline({ type: "user_message", text: "New", messageId: "u421" })));
+  await expect.poll(() => tab.pending()).toBe(1);
+  await tab.draw();
   held.resolve(pageOf(range(21, 80), true));
   await expect.poll(() => live.resolve(lines.where({ agent: "a1" })).get().length).toBe(400);
+  const kept = [...live.resolve(lines.where({ agent: "a1" })).get()].map((one) => Number(one.id)).sort((a, b) => a - b);
+  expect(kept[0]).toBe(22);
+  expect(kept.every((id, at) => at === 0 || id === (kept[at - 1] ?? 0) + 1)).toBe(true);
   const asks = fake.limits.length;
   await new Promise((done) => setTimeout(done, 50));
   expect(fake.limits.length).toBe(asks);
@@ -1063,9 +1070,56 @@ test("a first look without the agent's words stops at 400 lines", async () => {
 
   const feed = await live.resolve(follow({ agent: "a1" })).get();
   expect(await feed.back()).toBe(true);
-  expect(live.resolve(lines.where({ agent: "a1" })).get().length).toBe(420);
+  expect(live.resolve(lines.where({ agent: "a1" })).get().length).toBe(421);
   expect(fake.limits).toEqual([20, 80, 80, 80, 80, 60, 80]);
 
+  chat.release();
+  await live.close();
+});
+
+test("a held older page is dropped when the stream trims the line it belongs to", async () => {
+  const user = (seq: number): [number, object] => [
+    seq,
+    { type: "user_message", text: `Line ${seq}`, messageId: `u${seq}` },
+  ];
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, at) => user(from + at));
+  const fake = fakeDaemon();
+  fake.head.page = pageOf(range(401, 420), true);
+  for (const [at, from, to] of [
+    [401, 321, 400],
+    [321, 241, 320],
+    [241, 161, 240],
+    [161, 81, 160],
+  ] as const) {
+    fake.before[at] = pageOf(range(from, to), true);
+  }
+  fake.before[81] = pageOf(range(21, 80), true);
+  fake.before[21] = pageOf(range(1, 20), false);
+  fake.before[22] = pageOf(range(1, 20), false);
+  const readTimeline = fake.link.timeline.bind(fake.link);
+  const held = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
+  let hold = false;
+  fake.link.timeline = async (agent, limit, after, earlier, server) => {
+    if (hold && earlier?.seq === 21) return await held.promise;
+    return await readTimeline(agent, limit, after, earlier, server);
+  };
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => live.resolve(lines.where({ agent: "a1" })).get().length).toBe(400);
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+  hold = true;
+  const page = feed.back();
+  fake.emit(streamed(421, timeline({ type: "user_message", text: "New", messageId: "u421" })));
+  await expect.poll(() => tab.pending()).toBeGreaterThan(0);
+  await tab.draw();
+  held.resolve(pageOf(range(1, 20), false));
+  expect(await page).toBe(false);
+  const again = feed.back();
+  await tab.draw();
+  expect(await again).toBe(true);
+  expect(fake.behind.at(-1)).toEqual({ epoch: "e1", seq: 22 });
   chat.release();
   await live.close();
 });
@@ -1086,7 +1140,7 @@ test("a page asked for before the chat opened again is dropped: Show older, and 
 
   /** Holds the page that `ask` reads, opens the chat again on a newer page, then lets it go. */
   const late = async (ask: () => Promise<boolean>, newest: [number, object][]) => {
-    const held = Promise.withResolvers<Awaited<ReturnType<typeof timeline>>>();
+    const held = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
     fake.link.timeline = () => held.promise;
     const asked = ask();
     await tab.draw();

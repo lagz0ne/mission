@@ -568,8 +568,12 @@ test("accept and close five times backs off 0.5, 1, 2, 4, 5 s; one message prove
   if (!dial) throw new Error("no socket dial");
   const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = { generation: 0 };
   const make = () => new EventTarget();
-  const wait = async (ms: number, count: number) => {
-    clock.advance(ms);
+  const wait = async (ms: number, before: number, count: number) => {
+    clock.advance(ms - 1);
+    await new Promise((done) => setTimeout(done, 30));
+    expect(times.length).toBe(before);
+
+    clock.advance(1);
     await new Promise((done) => setTimeout(done, 30));
     await expect.poll(() => times.length).toBe(count);
   };
@@ -578,7 +582,7 @@ test("accept and close five times backs off 0.5, 1, 2, 4, 5 s; one message prove
       const socket = dial("ws://x", wire, events, false, make);
       socket.dispatchEvent(new Event("open"));
       socket.dispatchEvent(new CloseEvent("close", { code: 1006 }));
-      await wait(ms, at + 1);
+      await wait(ms, at, at + 1);
     }
 
     const proved = dial("ws://x", wire, events, false, make);
@@ -588,7 +592,7 @@ test("accept and close five times backs off 0.5, 1, 2, 4, 5 s; one message prove
     const failed = dial("ws://x", wire, events, false, make);
     failed.dispatchEvent(new Event("open"));
     failed.dispatchEvent(new CloseEvent("close", { code: 1006 }));
-    await wait(500, 6);
+    await wait(500, 5, 6);
     expect(times).toEqual([500, 1_500, 3_500, 7_500, 12_500, 13_000]);
   } finally {
     probe.mockRestore();
@@ -621,7 +625,11 @@ test("a dead server is looked at after 0.5, 1, 2, 4 and 5 s", async () => {
     events.dispatchEvent(new Event("failed"));
 
     for (const [at, ms] of [500, 1_000, 2_000, 4_000, 5_000].entries()) {
-      clock.advance(ms);
+      clock.advance(ms - 1);
+      await new Promise((done) => setTimeout(done, 30));
+      expect(times.length).toBe(at);
+
+      clock.advance(1);
       await new Promise((done) => setTimeout(done, 30));
       await expect.poll(() => times.length).toBe(at + 1);
     }
