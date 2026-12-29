@@ -196,8 +196,10 @@ const answerSending = operation({
   run: ({ outbox }, { input }) => {
     const row = outbox.of({ agent: input.agent, id: input.id }).get();
 
-    if (!row) return;
+    if (!row) return false;
     outbox.set({ ...row, stand: "sending", waitingLink: false, error: "", reason: "" });
+
+    return true;
   },
 });
 
@@ -282,8 +284,14 @@ const answerWaitOne = operation({
     key: z.string(),
     mark: z.number(),
   }),
-  depends: { wait: answerWait, check: answerCheck, askKey: askKeyFor, failed: answerFailed },
-  run: async ({ wait, check, askKey, failed }, { input }) => {
+  depends: {
+    wait: answerWait,
+    check: answerCheck,
+    askKey: askKeyFor,
+    failed: answerFailed,
+    wake: linkWake,
+  },
+  run: async ({ wait, check, askKey, failed, wake }, { input }) => {
     const waited = await wait.run({ input: { ...input.line, mark: input.mark } });
 
     if (waited.kind !== "go") {
@@ -295,12 +303,13 @@ const answerWaitOne = operation({
       } as const;
     }
     const key = askKey.run({ input: { mode: input.mode, key: input.key, reply: input.reply } });
+    const mark = wake.seen();
     const checked = await check.run({
       input: { mode: input.mode, askKey: key, line: input.line },
     });
 
-    if (checked.kind === "link") return { kind: "link" } as const;
-    if (checked.kind === "proceed") return { kind: "proceed" } as const;
+    if (checked.kind === "link") return { kind: "link", mark } as const;
+    if (checked.kind === "proceed") return { kind: "proceed", mark } as const;
     return {
       kind: "stop",
       result: failed.run({ input: { mode: input.mode, why: checked.why } }),
@@ -319,34 +328,55 @@ const answerTry = operation({
     answered: z.string(),
     key: z.string(),
   }),
-  depends: { step: answerStep, wake: linkWake, waitOne: answerWaitOne, sending: answerSending },
-  run: async ({ step, wake, waitOne, sending }, { input }) => {
-    for (;;) {
-      const done = await step.run({ input });
+  depends: {
+    step: answerStep,
+    wake: linkWake,
+    waitOne: answerWaitOne,
+    sending: answerSending,
+    failed: answerFailed,
+  },
+  run: async ({ step, wake, waitOne, sending, failed }, { input }) => {
+    let mark: number | undefined;
 
-      if (done.kind === "done") return done.result;
-      if (!input.line) return done.result;
+    const waitForGo = async (start: number, line: { agent: string; id: string }) => {
+      let current = start;
 
-      let mark = wake.seen();
       for (;;) {
         const one = await waitOne.run({
           input: {
             mode: input.mode,
             reply: input.reply,
-            line: input.line,
+            line,
             key: input.key,
-            mark,
+            mark: current,
           },
         });
 
         if (one.kind === "link") {
-          mark = wake.seen();
+          current = one.mark;
           continue;
         }
-        if (one.kind === "stop") return one.result;
-        break;
+        if (one.kind === "stop") return { kind: "stop", result: one.result } as const;
+
+        return { kind: "go", mark: one.mark } as const;
       }
-      sending.run({ input: input.line });
+    };
+
+    for (;;) {
+      const done = await step.run({ input });
+
+      if (done.kind === "done") return done.result;
+      if (!input.line) return done.result;
+      const line = input.line;
+
+      if (mark === undefined) mark = wake.seen();
+      const waited = await waitForGo(mark, line);
+      if (waited.kind === "stop") return waited.result;
+      mark = waited.mark;
+
+      if (!sending.run({ input: line })) {
+        return failed.run({ input: { mode: input.mode, why: "Not sent." } });
+      }
     }
   },
 });
@@ -466,7 +496,12 @@ const noteRefused = operation({
   depends: { keep: keepChanged, outbox: outbox.controller, put: answerPut },
   run: ({ keep, outbox, put }, { input }) => {
     const { note, held, line } = input;
+    const gone = () => line !== undefined && !outbox.of(line).get();
 
+    if (gone()) {
+      put.run({ input: { key: held.key } });
+      return note;
+    }
     if (note.why.includes("The question changed.") && line) {
       if (keep.run({ input: { ...line, ask: held.key } })) {
         put.run({ input: { key: held.key } });
@@ -494,6 +529,10 @@ const tellFailed = operation({
   run: ({ keep, outbox, put }, { input }) => {
     const { sent, held, line } = input;
 
+    if (!outbox.of(line).get()) {
+      put.run({ input: { key: held.key } });
+      return sent;
+    }
     if (sent.error.includes("The question changed.")) {
       if (keep.run({ input: { ...line, ask: held.key } })) {
         put.run({ input: { key: held.key } });

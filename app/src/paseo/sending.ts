@@ -285,13 +285,17 @@ const carryWait = operation({
     named: carryNamedOf,
   },
   run: async ({ outbox, turn, check, wake, named }, { input }) => {
-    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+    const ready = (one: Outgoing | undefined) =>
+      !one
+        ? ({ kind: "gone" } as const)
+        : !one.waitingLink
+          ? ({ kind: "go", mark: wake.seen() } as const)
+          : undefined;
 
-    if (!row) return { kind: "gone" } as const;
-    if (!row.waitingLink) return { kind: "go" } as const;
+    const early = ready(outbox.of({ agent: input.agent, id: input.id }).get());
+    if (early) return early;
 
-    const afterCheck = (kind: "stands" | "changed" | "link" | "failed", now: Outgoing) => {
-      if (kind === "link") return { kind: "link" } as const;
+    const afterCheck = (kind: "stands" | "changed" | "failed", now: Outgoing) => {
       if (kind === "stands") return { kind: "go" } as const;
 
       if (kind === "failed") {
@@ -332,20 +336,38 @@ const carryWait = operation({
       } as const;
     };
 
+    const checkedNow = async (now: Outgoing) => {
+      const before = wake.seen();
+      const checked = await check.run({ input: { ask: now.ask, pin: now.pin } });
+      const still = outbox.of({ agent: input.agent, id: input.id }).get();
+
+      if (!still) return { kind: "gone" } as const;
+      if (checked.kind === "link") return { kind: "link", mark: before } as const;
+
+      const next = afterCheck(checked.kind, still);
+
+      return next.kind === "go" ? ({ kind: "go", mark: before } as const) : next;
+    };
+
     let mark = input.mark;
     for (;;) {
       const step = await turn.run({ input: { agent: input.agent, id: input.id, mark } });
-      if (step.kind !== "go") return step;
+      if (step.kind === "gone") return { kind: "gone" } as const;
+      if (step.kind === "late") return { kind: "late" } as const;
 
       const now = outbox.of({ agent: input.agent, id: input.id }).get();
       if (!now) return { kind: "gone" } as const;
-      if (!named.run({ input: { ask: now.ask, pin: now.pin } })) return { kind: "go" } as const;
+      if (!named.run({ input: { ask: now.ask, pin: now.pin } })) {
+        return { kind: "go", mark: wake.seen() } as const;
+      }
 
-      const checked = await check.run({ input: { ask: now.ask, pin: now.pin } });
-      const next = afterCheck(checked.kind, now);
-      if (next.kind !== "link") return next;
+      const next = await checkedNow(now);
+      if (next.kind === "link") {
+        mark = next.mark;
+        continue;
+      }
 
-      mark = wake.seen();
+      return next;
     }
   },
 });
@@ -452,7 +474,7 @@ export const carry = operation({
       }
       if (step.kind === "failed") return step;
 
-      mark = wake.seen();
+      mark = step.mark;
       const turn = await attempt.run({ input });
       if (turn.kind === "stop") return turn.result;
 

@@ -213,32 +213,42 @@ const cardWait = operation({
     outbox: outbox.controller,
     turn: linkTurn,
     check: questionCheck,
+    wake: linkWake,
     named: cardNamedOf,
     failed: cardWaitFailed,
     changed: cardWaitChanged,
   },
-  run: async ({ outbox, turn, check, named, failed, changed }, { input }) => {
+  run: async ({ outbox, turn, check, wake, named, failed, changed }, { input }) => {
     const row = outbox.of({ agent: input.agent, id: input.id }).get();
 
     if (!row) return { kind: "gone" } as const;
-    if (!row.waitingLink) return { kind: "go" } as const;
+    if (!row.waitingLink) return { kind: "go", mark: wake.seen() } as const;
 
     const step = await turn.run({
       input: { agent: input.agent, id: input.id, mark: input.mark },
     });
 
-    if (step.kind !== "go") return step;
+    if (step.kind === "gone") return { kind: "gone" } as const;
+    if (step.kind === "late") return { kind: "late" } as const;
 
-    if (!named.run({ input: { ask: input.ask, pin: input.pin } })) return { kind: "go" } as const;
-
-    const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
-    if (checked.kind === "link") return { kind: "link" } as const;
-    if (checked.kind === "stands") return { kind: "go" } as const;
-    if (checked.kind === "failed") {
-      return failed.run({ input: { agent: input.agent, id: input.id } });
+    if (!named.run({ input: { ask: input.ask, pin: input.pin } })) {
+      return { kind: "go", mark: wake.seen() } as const;
     }
 
-    return changed.run({ input: { agent: input.agent, id: input.id } });
+    const checkedNow = async () => {
+      const mark = wake.seen();
+      const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
+
+      if (checked.kind === "link") return { kind: "link", mark } as const;
+      if (checked.kind === "stands") return { kind: "go", mark } as const;
+      if (checked.kind === "failed") {
+        return failed.run({ input: { agent: input.agent, id: input.id } });
+      }
+
+      return changed.run({ input: { agent: input.agent, id: input.id } });
+    };
+
+    return checkedNow();
   },
 });
 
@@ -449,14 +459,15 @@ export const cardSends = resource({
           input: { agent, id: queued.id, ask, pin, mark },
         });
 
-        const next = outcome.run({ input: { kind: waited.kind } });
-        if (next.kind === "stop") return next.answer;
-        if (next.kind === "link") {
-          mark = wake.seen();
+        if (waited.kind === "link") {
+          mark = waited.mark;
           continue;
         }
+        if (waited.kind === "go") mark = waited.mark;
 
-        mark = wake.seen();
+        const next = outcome.run({ input: { kind: waited.kind } });
+        if (next.kind === "stop") return next.answer;
+
         const answer = await attempt.run({
           input: { call: input, agent, id: queued.id, text },
         });
