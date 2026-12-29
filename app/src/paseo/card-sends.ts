@@ -3,6 +3,7 @@ import { z } from "zod/mini";
 
 import { board } from "@/board";
 import { questionOf, unsent } from "@/board/answered";
+import { readAskKey, readPinKey } from "@/board/question-key";
 
 import { bridge } from "./bridge";
 import { chatPlace } from "./chat-place";
@@ -102,26 +103,22 @@ const askStillOpen = operation({
   input: z.object({ ask: z.string() }),
   depends: { missions: board.live.missions.where({}), questionOf },
   run: ({ missions, questionOf }, { input }) => {
-    const got = /^([^/]+)\/(\S+) (\S+) (\S+)$/.exec(input.ask);
-
-    if (!got) return false;
-    const [, project, slug, leg, since] = got;
+    const key = readAskKey(input.ask);
+    if (!key) return false;
 
     return missions
       .get()
       .some(
         (mission) =>
-          mission.project === project &&
-          mission.slug === slug &&
+          mission.project === key.project &&
+          mission.slug === key.slug &&
           mission.legs.some((one) => {
             const asked = questionOf(one);
-            return one.leg === leg && asked.state === "ask" && asked.since === since;
+            return one.leg === key.leg && asked.state === "ask" && asked.since === key.since;
           }),
       );
   },
 });
-
-const pinKey = z.tuple([z.string(), z.string(), z.string(), z.string(), z.string()]);
 
 /** Whether a Project chat pin, as its panel key names it, still stands with the same line. */
 const pinStillOpen = operation({
@@ -129,21 +126,13 @@ const pinStillOpen = operation({
   input: z.object({ pin: z.string() }),
   depends: { chats: board.live.pins.where({}) },
   run: ({ chats }, { input }) => {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(input.pin);
-    } catch {
-      return false;
-    }
-    const got = pinKey.safeParse(raw);
-
-    if (!got.success) return false;
-    const [project, slug, , name, at] = got.data;
+    const key = readPinKey(input.pin);
+    if (!key) return false;
     const chat = chats
       .get()
-      .find((one) => one.project === project && one.slug === slug);
+      .find((one) => one.project === key.project && one.slug === key.slug);
 
-    return !!chat?.pins.some((one) => one.pin === name && one.at === at);
+    return !!chat?.pins.some((one) => one.pin === key.name && one.at === key.at);
   },
 });
 

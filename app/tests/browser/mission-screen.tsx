@@ -26,6 +26,7 @@ import {
   type Mission,
 } from "@/board/contract";
 import { menus } from "@/board/order";
+import { readAskKey, readPinKey } from "@/board/question-key";
 import { MissionChat } from "@/chats/mission-chat";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
@@ -509,8 +510,39 @@ export async function openMission(
     },
     given.spaces,
   );
+  let missionsNow: () => readonly Mission[] = () => [];
+  let pinsNow: () => readonly ChatPins[] = () => given.pins ?? [];
   const api = board.api({
     implement: {
+      "question.stands": operation({
+        label: "test.screen.stands",
+        input: boardApi["question.stands"].input,
+        run: (_, { input }) => {
+          const ask = input.ask === undefined ? undefined : readAskKey(input.ask);
+          const pin = input.pin === undefined ? undefined : readPinKey(input.pin);
+          if ((input.ask !== undefined && !ask) || (input.pin !== undefined && !pin)) {
+            return { kind: "changed", newer: false } as const;
+          }
+          if (!ask && !pin) return { kind: "stands" } as const;
+          if (ask) {
+            const mission = missionsNow().find(
+              (one) => one.project === ask.project && one.slug === ask.slug,
+            );
+            const leg = mission?.legs.find((one) => one.leg === ask.leg);
+            if (leg?.state !== "ask") return { kind: "changed", newer: false } as const;
+            if ((leg.textAt ?? leg.since) !== ask.since) return { kind: "changed", newer: true } as const;
+          }
+          if (pin) {
+            const chat = pinsNow().find(
+              (one) => one.project === pin.project && one.slug === pin.slug,
+            );
+            if (!chat?.pins.some((one) => one.pin === pin.name && one.at === pin.at)) {
+              return { kind: "changed", newer: false } as const;
+            }
+          }
+          return { kind: "stands" } as const;
+        },
+      }),
       "board.read": operation({
         label: "test.screen.read",
         input: boardApi["board.read"].input,
@@ -655,6 +687,8 @@ export async function openMission(
     presets: [...paseoSide.presets, ...pinning.disk, ...offOf(given.farOff)],
   }).ready;
   const write = server.controller(missions);
+  missionsNow = () => write.get();
+  pinsNow = () => pinning.now();
   for (const one of given.missions) write.set(one);
   const { slow, paseoTab } = await linkOf(server, given);
 
@@ -900,6 +934,7 @@ function pinSide(given: { pins?: ChatPins[]; unpinRefuses?: string; questions?: 
     keeps: files ? [keeper] : [],
     disk: files ? [preset(questionDisk, async () => diskOf(files))] : [],
     unpins,
+    now: () => held.write?.get() ?? given.pins ?? [],
     /** The server's pins from here on: the given ones, and what the test writes. */
     start: <Write extends { get(): readonly ChatPins[]; set(one: ChatPins): void }>(
       write: Write,

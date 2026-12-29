@@ -281,7 +281,7 @@ export type Lifecycle = (typeof lifecycle)[number];
  *  effort or mode. */
 
 /** A project or a slug as the command line takes it: no slash, and no dash first (it would read as an option). */
-const word = z.string().check(z.regex(/^[a-z0-9][a-z0-9._-]{0,63}$/));
+export const word = z.string().check(z.regex(/^[a-z0-9][a-z0-9._-]{0,63}$/));
 
 export const doerCommands = ["start", "stop", "set"] as const;
 
@@ -510,6 +510,13 @@ export const boardApi = rpc({
   "mission.read": {
     input: z.object({ project: z.string(), slug: z.string() }),
     output: detail,
+  },
+  "question.stands": {
+    input: z.object({ ask: z.optional(z.string()), pin: z.optional(z.string()) }),
+    output: z.union([
+      z.object({ kind: z.literal("stands") }),
+      z.object({ kind: z.literal("changed"), newer: z.boolean() }),
+    ]),
   },
   "ask.answer": {
     input: z.object({
