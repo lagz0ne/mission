@@ -117,18 +117,6 @@ const noteTry = operation({
   },
 });
 
-/** Whether the panel's question is still the one this reply names. */
-const legChanged = operation({
-  label: "board.answer.legChanged",
-  input: reply,
-  depends: { currentLeg },
-  run: ({ currentLeg }, { input }) => {
-    const now = currentLeg.run({ input });
-
-    return now?.state === "ask" && now.since !== input.since;
-  },
-});
-
 /** A failed saying is a link wait only when delivered says it sent nothing. */
 const tellOutcome = operation({
   label: "board.answer.tellOutcome",
@@ -164,8 +152,9 @@ const tellTry = operation({
         expectedServer: row.server ?? "",
       },
     });
-    if (result.kind !== "failed")
+    if (result.kind !== "failed") {
       return { kind: "done", result: { kind: "sent" } as const } as const;
+    }
 
     const told = outcome.run({ input: result });
     return told.kind === "link" ? ({ kind: "link", result } as const) : told;
@@ -212,6 +201,113 @@ const answerSending = operation({
   },
 });
 
+type Refused = { kind: "refused"; why: string };
+type Failed = { kind: "failed"; error: string };
+
+const answerFailed = operation({
+  label: "board.answer.failedWords",
+  input: z.object({ mode: z.enum(["note", "tell"]), why: z.string() }),
+  run: (_, { input }): Refused | Failed =>
+    input.mode === "note"
+      ? { kind: "refused", why: input.why }
+      : { kind: "failed", error: input.why },
+});
+
+const askKeyFor = operation({
+  label: "board.answer.askKey",
+  input: z.object({ mode: z.enum(["note", "tell"]), key: z.string(), reply }),
+  run: (_, { input }) =>
+    input.mode === "note"
+      ? input.key
+      : `${input.reply.project}/${input.reply.slug} ${input.reply.leg} ${input.reply.since}`,
+});
+
+/** The row could not be checked: Not sent, not over, Send again allowed. */
+const answerCheckFailed = operation({
+  label: "board.answer.checkFailed",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    const row = outbox.of(input).get();
+
+    if (row) {
+      outbox.set({
+        ...row,
+        stand: "unsent",
+        waitingLink: false,
+        waitingAt: undefined,
+        error: "Could not check the question.",
+        reason: "",
+        over: false,
+      });
+    }
+    return { kind: "failed", why: "Could not check the question." } as const;
+  },
+});
+
+/** One server check of a waited answer: go, wait again, or stop with the words for the human. */
+const answerCheck = operation({
+  label: "board.answer.check",
+  input: z.object({
+    mode: z.enum(["note", "tell"]),
+    askKey: z.string(),
+    line: z.object({ agent: z.string(), id: z.string() }),
+  }),
+  depends: { check: questionCheck, failed: answerCheckFailed },
+  run: async ({ check, failed }, { input }) => {
+    const checked = await check.run({ input: { ask: input.askKey } });
+
+    if (checked.kind === "failed") return failed.run({ input: input.line });
+    if (checked.kind === "link") return { kind: "link" } as const;
+    if (checked.kind === "stands") return { kind: "proceed" } as const;
+
+    const changed = input.mode === "note" || checked.newer;
+    if (changed) {
+      return {
+        kind: "refused",
+        why: "The question changed. Check it before trying again.",
+      } as const;
+    }
+    return { kind: "proceed" } as const;
+  },
+});
+
+/** One wait for the link, then one check of the question: proceed, wait again, or stop. */
+const answerWaitOne = operation({
+  label: "board.answer.waitOne",
+  input: z.object({
+    mode: z.enum(["note", "tell"]),
+    reply,
+    line: z.object({ agent: z.string(), id: z.string() }),
+    key: z.string(),
+    mark: z.number(),
+  }),
+  depends: { wait: answerWait, check: answerCheck, askKey: askKeyFor, failed: answerFailed },
+  run: async ({ wait, check, askKey, failed }, { input }) => {
+    const waited = await wait.run({ input: { ...input.line, mark: input.mark } });
+
+    if (waited.kind !== "go") {
+      return {
+        kind: "stop",
+        result: failed.run({
+          input: { mode: input.mode, why: waited.kind === "late" ? waitLinkWhy : "Not sent." },
+        }),
+      } as const;
+    }
+    const key = askKey.run({ input: { mode: input.mode, key: input.key, reply: input.reply } });
+    const checked = await check.run({
+      input: { mode: input.mode, askKey: key, line: input.line },
+    });
+
+    if (checked.kind === "link") return { kind: "link" } as const;
+    if (checked.kind === "proceed") return { kind: "proceed" } as const;
+    return {
+      kind: "stop",
+      result: failed.run({ input: { mode: input.mode, why: checked.why } }),
+    } as const;
+  },
+});
+
 /** Try a note or the telling until the link carries it, using linkTurn for any wait. */
 const answerTry = operation({
   label: "board.answer.try",
@@ -223,15 +319,8 @@ const answerTry = operation({
     answered: z.string(),
     key: z.string(),
   }),
-  depends: {
-    step: answerStep,
-    wake: linkWake,
-    wait: answerWait,
-    sending: answerSending,
-    check: questionCheck,
-    outbox: outbox.controller,
-  },
-  run: async ({ step, wake, wait, sending, check, outbox }, { input }) => {
+  depends: { step: answerStep, wake: linkWake, waitOne: answerWaitOne, sending: answerSending },
+  run: async ({ step, wake, waitOne, sending }, { input }) => {
     for (;;) {
       const done = await step.run({ input });
 
@@ -239,56 +328,25 @@ const answerTry = operation({
       if (!input.line) return done.result;
 
       let mark = wake.seen();
-      let proceed = false;
-      while (!proceed) {
-        const waited = await wait.run({ input: { ...input.line, mark } });
-        if (waited.kind !== "go") {
-          const why = waited.kind === "late" ? waitLinkWhy : "Not sent.";
-          return input.mode === "note"
-            ? ({ kind: "refused", why } as const)
-            : ({ kind: "failed", error: why } as const);
-        }
-        const askKey =
-          input.mode === "note"
-            ? input.key
-            : `${input.reply.project}/${input.reply.slug} ${input.reply.leg} ${input.reply.since}`;
-        const checked = await check.run({ input: { ask: askKey } });
-        if (checked.kind === "link") {
+      for (;;) {
+        const one = await waitOne.run({
+          input: {
+            mode: input.mode,
+            reply: input.reply,
+            line: input.line,
+            key: input.key,
+            mark,
+          },
+        });
+
+        if (one.kind === "link") {
           mark = wake.seen();
           continue;
         }
-        if (checked.kind === "failed") {
-          const row = outbox.of(input.line).get();
-          if (row) {
-            outbox.set({
-              ...row,
-              stand: "unsent",
-              waitingLink: false,
-              waitingAt: undefined,
-              error: "Could not check the question.",
-              reason: "",
-              over: false,
-            });
-          }
-          return input.mode === "note"
-            ? ({ kind: "refused", why: "Could not check the question." } as const)
-            : ({ kind: "failed", error: "Could not check the question." } as const);
-        }
-        if (checked.kind === "changed") {
-          const changed = input.mode === "note" || checked.newer;
-          if (changed) {
-            return input.mode === "note"
-              ? ({
-                  kind: "refused",
-                  why: "The question changed. Check it before trying again.",
-                } as const)
-              : ({ kind: "failed", error: "The question changed." } as const);
-          }
-        }
-        proceed = true;
+        if (one.kind === "stop") return one.result;
+        break;
       }
       sending.run({ input: input.line });
-      continue;
     }
   },
 });
@@ -386,6 +444,72 @@ const keepChanged = operation({
   },
 });
 
+const answerPut = operation({
+  label: "board.answer.put",
+  input: z.object({ key: z.string(), one: z.optional(z.custom<Unsent>()) }),
+  depends: { unsent: unsent.controller },
+  run: ({ unsent }, { input }) => {
+    unsent.update((all) => [
+      ...all.filter((row) => row.key !== input.key),
+      ...(input.one ? [input.one] : []),
+    ]);
+  },
+});
+
+const noteRefused = operation({
+  label: "board.answer.noteRefused",
+  input: z.object({
+    note: z.object({ kind: z.literal("refused"), why: z.string() }),
+    held: z.custom<Unsent>(),
+    line: z.optional(z.object({ agent: z.string(), id: z.string() })),
+  }),
+  depends: { keep: keepChanged, outbox: outbox.controller, put: answerPut },
+  run: ({ keep, outbox, put }, { input }) => {
+    const { note, held, line } = input;
+
+    if (note.why.includes("The question changed.") && line) {
+      if (keep.run({ input: { ...line, ask: held.key } })) {
+        put.run({ input: { key: held.key } });
+        return { kind: "refused", why: "The question changed." } as const;
+      }
+    }
+    if (note.why.includes("Could not check the question.")) {
+      put.run({ input: { key: held.key, one: { ...held, failed: note } } });
+      return note;
+    }
+    if (line && !note.why.includes("The question changed.")) outbox.delete(line);
+    put.run({ input: { key: held.key, one: { ...held, failed: note } } });
+    return note;
+  },
+});
+
+const tellFailed = operation({
+  label: "board.answer.tellFailed",
+  input: z.object({
+    sent: z.object({ kind: z.literal("failed"), error: z.string() }),
+    held: z.custom<Unsent>(),
+    line: z.object({ agent: z.string(), id: z.string() }),
+  }),
+  depends: { keep: keepChanged, outbox: outbox.controller, put: answerPut },
+  run: ({ keep, outbox, put }, { input }) => {
+    const { sent, held, line } = input;
+
+    if (sent.error.includes("The question changed.")) {
+      if (keep.run({ input: { ...line, ask: held.key } })) {
+        put.run({ input: { key: held.key } });
+        return { kind: "failed", error: "The question changed." } as const;
+      }
+    }
+    if (sent.error.includes("Could not check the question.")) {
+      put.run({ input: { key: held.key, one: { ...held, noted: true, failed: sent } } });
+      return sent;
+    }
+    if (!sent.error.includes("The question changed.")) outbox.delete(line);
+    put.run({ input: { key: held.key, one: { ...held, noted: true, failed: sent } } });
+    return sent;
+  },
+});
+
 export const answer = operation({
   label: "board.answer",
   input: reply,
@@ -394,15 +518,12 @@ export const answer = operation({
     saveNote,
     tellLead,
     took,
-    keep: keepChanged,
-    outbox: outbox.controller,
-    unsent: unsent.controller,
+    noteRefused,
+    tellFailed,
+    put: answerPut,
   },
-  run: async ({ holdAsk, saveNote, tellLead, took, keep, outbox, unsent }, { input }) => {
+  run: async ({ holdAsk, saveNote, tellLead, took, noteRefused, tellFailed, put }, { input }) => {
     const { held, line } = holdAsk.run({ input });
-
-    const put = (one?: Unsent) =>
-      unsent.update((all) => [...all.filter((row) => row.key !== held.key), ...(one ? [one] : [])]);
     const note = await saveNote.run({ input: { held, line, reply: input } }).catch(
       () =>
         ({
@@ -410,26 +531,16 @@ export const answer = operation({
           why: "Note not confirmed. Check before trying again.",
         }) as const,
     );
+
     if (note.kind === "refused") {
-      if (note.why.includes("The question changed.") && line) {
-        if (keep.run({ input: { ...line, ask: held.key } })) {
-          put();
-          return { kind: "refused", why: "The question changed." } as const;
-        }
-      }
-      if (note.why.includes("Could not check the question.")) {
-        put({ ...held, failed: note });
-        return note;
-      }
-      if (line && !note.why.includes("The question changed.")) outbox.delete(line);
-      put({ ...held, failed: note });
-      return note;
+      return noteRefused.run({ input: { note, held, line } });
     }
     if (!line) {
-      put();
+      put.run({ input: { key: held.key } });
       return note;
     }
-    put({ ...held, noted: true });
+
+    put.run({ input: { key: held.key, one: { ...held, noted: true } } });
     const sent = await tellLead.run({ input: { reply: input, line } }).catch(
       () =>
         ({
@@ -437,24 +548,13 @@ export const answer = operation({
           error: "Delivery not confirmed.",
         }) as const,
     );
+
     if (sent.kind === "failed") {
-      if (sent.error.includes("The question changed.")) {
-        if (keep.run({ input: { ...line, ask: held.key } })) {
-          put();
-          return { kind: "failed", error: "The question changed." } as const;
-        }
-      }
-      if (sent.error.includes("Could not check the question.")) {
-        put({ ...held, noted: true, failed: sent });
-        return sent;
-      }
-      if (!sent.error.includes("The question changed.")) outbox.delete(line);
-      put({ ...held, noted: true, failed: sent });
-      return sent;
+      return tellFailed.run({ input: { sent, held, line } });
     }
 
     took.run({ input: line });
-    put();
+    put.run({ input: { key: held.key } });
     return { kind: "sent" } as const;
   },
 });
