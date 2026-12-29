@@ -4,25 +4,19 @@
 This mission runs on Mission's own Paseo since 28 December, 16:16 UTC. The branches below are only in this repo, unless a line says live.
 Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 
+Release 51 shipped at 94198eb5. The human restarted mission/app on Codex at 07:00 UTC. The prior workers and reviewer are archived.
+Read the road and newest answer-send notes. Verify the owner and subscribe before assigning work.
+Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29)
+Release 52 is answer-send. Only use m-app on branch m-app, fast-forwarded to the inherited 9a1a733c. Older branch and worker instructions below are historical.
+The first checkpoint covers ledgers.server.ts and the board tests. Resolve ledger failures before shipping. Before each ship run git fetch then git rebase origin/main.
+Keep q83-ask-flow and q63-door-go pinned. Q84 is B. Do not ask again.
+The independent reviewer role is vacant. Fable 5.2 high is preferred.
+The reviewer prompt is in `docs/missions/app.md`, "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
+**History of the lead change, completed at 07:00 UTC**
 **The lead moves to Codex after release 51 is live.** The human, 02:57 UTC: "when the claude is about to be 50% of its usage, swap the role with codex. So codex to
 be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on". **Limit: at 98 % of the shared Claude login's week the lead stops at a clean point, also if 51 is not live** (reporter, 05:10 UTC; it stood at 96 %).
 Then the new lead finishes 51 from the table below. At 04:26 UTC an order to move at once came and was taken back:
 "nvm, missed 5 hours with weekly". So the old order holds: release 51 first. The reporter says so before it starts. Commit often until then.
-Retire then archives both doers and the reviewer. If you read this as the new lead, that is you:
-1. Read `mission road mission/app`, then the newest notes of `answer-send`. Release 51 (`switch-speed`) is live and closed; release 52 is `answer-send`.
-2. Start new doers in `m-app` and `m-app-d2` on the branches below and write their ids in the Doer line, one line for both.
-- Doers: DeepSeek high while it works, else Codex Astra high.
-- Reviewer: Fable 5.2 high, in a chat that did not build the work. Until `168a4f2c` runs, a Claude reviewer has no Mission tools: its verdict is its last message.
-- The human's pins stay: `q83-ask-flow` (my pick A) and `q63-door-go`. Q84 is answered: B. Ask none of them again.
-
-Doer: d0b632c8-4db8-43fe-8d1f-d69613fb847d (12-29); second: 8c7cb6ac-8704-45c5-8c0f-5fcb05e4f98e (12-29) both complaints of the human move at once
-The first works in `m-app` on `answer-send`, the second in `m-app-d2` on `switch-speed`. Keep the Doer line in this one-line form, else the ledger refuses the second doer.
-Reviewer: adca33fe-4b28-49a7-b062-b79576a63647 (Astra, read only), worktree `m-app-r`.
-Subscribe to both doers first: their prompts wait for the lead. Answer each with `mission_doer` answer. If it says "no open prompt" after a timeout,
-the first answer went through. Prompts can be waiting from the minutes of the move.
-
-Start each worker fresh as a registered doer, never by a switch of an old chat. Check that each can use its tools before it gets work.
-The reviewer prompt is in `docs/missions/app.md`, "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
 
 **How to work with a DeepSeek builder.** It runs in a box: no network, no home, no Chromium. Each command outside asks the lead; read it before you allow it.
 Answers do not always reach it, so send the words as a message too. It ends turns early: give one narrow task with file and line, the red tests by name,
