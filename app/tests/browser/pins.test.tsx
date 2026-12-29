@@ -1064,14 +1064,19 @@ test.each(["since", "textAt"])(
     expect(chip("date")?.textContent).not.toContain("Answered");
     expect(find("[data-strip-asks]")?.textContent).toBe("1");
     release();
-    await expect.poll(() => find("[data-outgoing]")).toBeNull();
+    const old = () => find("[data-outgoing]");
+    await expect.poll(() => old()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    expect(old()?.textContent).toContain("Not sent.");
+    expect(old()?.textContent).toContain("The question changed.");
+    expect(old()?.textContent).toContain("Yes to date");
     expect(sends).toHaveLength(0);
     expect.soft(chip("date")?.textContent).not.toContain("Answered");
     expect(find("[data-strip-asks]")?.textContent).toBe("1");
 
     expect(field("date")?.value).toBe("");
     await send("date", "Yes to date");
-    await expect.poll(() => sends.length).toBe(1);
+    await expect.poll(() => sends.length, { timeout: 3000 }).toBe(1);
+    expect(old()?.textContent).toContain("The question changed.");
   },
 );
 
@@ -2732,5 +2737,64 @@ test("Send again after the question changed is refused", async () => {
     expect(sent).toBe(0);
   } finally {
     await chat.close();
+  }
+});
+
+test("a plain chat message after a changed row goes at once", async () => {
+  const { send, release, write, find, element, sends } = await answering("", true);
+  await send("date", "Yes to date");
+  await act(async () => write.set(mission("app", [leg("date", "ask", "Publish now?", { textAt: "2026-12-11T10:30:00Z" })])));
+  release();
+  await expect.poll(() => find("[data-outgoing] [data-trouble=unsent]")).not.toBeNull();
+
+  const normal = element.querySelector<HTMLTextAreaElement>("[data-composer] textarea");
+  if (!normal) throw Error("Missing composer");
+  await userEvent.fill(normal, "plain after changed");
+  await act(async () => normal.form?.requestSubmit());
+  await expect
+    .poll(() => sends.some((text) => text.includes("plain after changed")), { timeout: 3000 })
+    .toBe(true);
+});
+
+test("a changed-question Not sent answer survives reload; Edit gives words back; Send again is gone", async () => {
+  const first = await open({
+    missions: [mission("app", [leg("date", "ask", "Show the date?")])],
+    leads: { app: "idle" },
+    presets: [
+      preset(answerNoteCall, async () => {
+        throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a3"), { sent: false });
+      }),
+    ],
+  });
+  await click(first.find("[data-ask='date'] > button"));
+  const box = first.element.querySelector<HTMLTextAreaElement>("[data-ask-panel='date'] textarea");
+  if (!box) throw Error("Missing answer field");
+  await userEvent.fill(box, "Use today");
+  await act(async () => box.form?.requestSubmit());
+  await expect.poll(() => first.find("[data-outgoing] [data-waits=link]")?.textContent).toBe("Waiting for the connection");
+  await act(async () => {
+    first.write.set(mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })]));
+  });
+  await act(async () => first.tab.controller(pongRounds).set(1));
+  await expect.poll(() => first.find("[data-outgoing] [data-trouble=unsent]")).not.toBeNull();
+  window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  await first.close();
+
+  const fresh = await open({
+    missions: [mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })])],
+    leads: { app: "idle" },
+  });
+  try {
+    const row = () => fresh.find("[data-outgoing]");
+    await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    expect(row()?.textContent).toContain("Not sent.");
+    expect(row()?.textContent).toContain("The question changed.");
+    expect(row()?.textContent).toContain("Use today");
+    expect(row()?.querySelector("[data-again]")).toBeNull();
+    await act(async () => row()?.querySelector<HTMLButtonElement>("[data-edit]")?.click());
+    expect(fresh.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.value ?? "").toContain("Use today");
+  } finally {
+    await fresh.close();
+    sessionStorage.removeItem("mission.pending-sends");
   }
 });

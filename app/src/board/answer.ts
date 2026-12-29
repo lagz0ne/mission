@@ -338,6 +338,8 @@ const keepChanged = operation({
       error: "The question changed.",
       reason: "",
       ask: input.ask,
+      answer: false,
+      over: true,
     });
     return true;
   },

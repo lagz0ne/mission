@@ -196,6 +196,8 @@ const cardWait = operation({
         waitingAt: undefined,
         error: "The question changed.",
         reason: "",
+        answer: false,
+        over: true,
       });
     }
     return { kind: "changed" } as const;
