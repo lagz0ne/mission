@@ -11,6 +11,8 @@ export const RESTARTED = "restarted: mission start";
 export function isParked(lines: readonly Line[]): boolean {
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
+    if (!l) continue;
+
     // Before explicit restarts, a retained checkout or adoption left only the
     // lead's road edits. Reporters also record outgoing sends. Incoming mail,
     // notes and their generated rechecks or worker resumes prove no restart.

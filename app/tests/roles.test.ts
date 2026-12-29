@@ -90,6 +90,7 @@ test("a held config lock asks both save paths to try again and leaves the file a
   const lead = await w.row("lead");
   const release = await tryFlock(configLock(w.file), 0);
   if (release === "busy") throw Error("Expected to hold the config lock");
+
   try {
     const why = "Somebody else is saving, try again";
     const [role, project] = await Promise.all([w.save(lead, { model: "sonnet" }), w.add()]);
@@ -108,6 +109,7 @@ test("an edit alongside the watch preserves roleStarts and the winner's change",
   const was = JSON.stringify({ ...JSON.parse(w.text()), roleStarts });
   writeFileSync(w.file, was);
   const lead = await w.row("lead");
+
   const [saved, watched] = await Promise.all([
     w.save(lead, { model: "sonnet" }),
     writeWatchedConfig(w.file, was, JSON.stringify({ ...JSON.parse(was), watch: true })).then(

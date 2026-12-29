@@ -142,20 +142,25 @@ export const configPut = operation({
 
     const temp = `${real}.${random.uuid()}.tmp`;
     let free: (() => Promise<void>) | undefined;
-    try {
+    const write = async () => {
       fs.mkdirSync(real.slice(0, real.lastIndexOf("/")), { recursive: true });
       const lock = await disk.flock(configLock(real), 20);
-      if (lock === "busy") return "busy";
+      if (lock === "busy") return "busy" as const;
       free = lock;
-      if ((await linkEnd.run({ input: file })) !== real) return "moved";
+      if ((await linkEnd.run({ input: file })) !== real) return "moved" as const;
+
       const mode = fs.existsSync(real) ? fs.statSync(real).mode & 0o777 : 0o600;
       fs.writeFileSync(temp, text, { mode: 0o600 });
       fs.chmodSync(temp, mode);
 
       // the last look, right before the one step: also catches a manual edit
-      if (disk.read(file, true) !== was) return "moved";
+      if (disk.read(file, true) !== was) return "moved" as const;
+
       fs.renameSync(temp, real);
-      return "put";
+      return "put" as const;
+    };
+    try {
+      return await write();
     } catch {
       return "failed";
     } finally {
