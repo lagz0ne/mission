@@ -688,3 +688,46 @@ test("stated proof reads only the newest four eligible replies in a look", async
   await t.look();
   expect(reads).toEqual(["agent-24", "agent-23", "agent-22", "agent-21"]);
 });
+
+for (const id of ["codex-mission", "claude-b"]) test("a later answer ends a five-hour guess on " + id, async () => {
+  for (const legacy of [false, true]) {
+    const t = box(), error = NOW - HOUR, until = error + 5 * HOUR;
+    const hit = t.add("hit", id, "error");
+    t.fail(hit, error - 2000, "You've hit your usage limit");
+    const ok = t.add("ok", id, "idle");
+    t.answer(ok, NOW - MIN);
+    const m = accountMemory(() => NOW, legacy ? { read: () => ({ version: 1, outs: [["home", [[id, { at: error, until }]]]] }), write: () => {} } : undefined);
+    const limit = { id, agent: hit.id, asked: error - 2000, said: hit.lastError!, until: NOW + 5 * HOUR };
+    const look = async (agents: PortAgent[]) => m.limits("home", await m.news("home", t.port, legacy ? [] : [limit], ({ at }) => at + 5 * HOUR, agents), [id]);
+    expect(await look([hit])).toHaveLength(1);
+    expect(await look([hit, ok])).toHaveLength(0);
+  }
+});
+
+for (const change of ["time", "text", "unread"]) test("a background failure cannot reuse an answered date after a change of " + change, async () => {
+  const t = box(), hit = t.add("hit", "claude", "error", { labels: {} });
+  t.fail(hit, NOW - HOUR, ACCOUNT_RESET);
+  t.answer(t.add("ok", "claude", "idle", { labels: {} }), NOW - MIN);
+  const held = () => t.memory.limits("home", [], ["claude"]);
+  await t.look();
+  expect(held()).toHaveLength(0);
+  if (change === "text") hit.lastError = "You've hit your session limit · resets 1pm (UTC)";
+  else hit.updatedAt = iso(NOW - 1000);
+  if (change === "unread") t.port.timeline = async () => { throw Error("offline"); };
+  t.item(hit, { type: "assistant_message", at: iso(NOW - 1000), error: true, turnId: "background" });
+  await t.look();
+  expect(held()).toHaveLength(1);
+});
+
+test("a pending prompt leaves an earlier matching turn visible up to the last provider switch", async () => {
+  for (const switched of [false, true]) {
+    const t = box(), a = t.add("ok", "claude", "running", { labels: {}, lastUserMessageAt: iso(NOW) });
+    t.fail(t.add("hit", "claude", "error", { labels: {} }), NOW - HOUR, ACCOUNT_RESET);
+    t.item(a, { type: "user_message", at: iso(NOW - MIN), proof: "prompt", turnId: "a" });
+    t.item(a, { type: "assistant_message", at: iso(NOW - 5000), proof: "reply", turnId: "a" });
+    if (switched) t.item(a, { type: "provider_switch", at: iso(NOW - 3000) });
+    t.item(a, { type: "user_message", at: iso(NOW), proof: "prompt", turnId: "b" });
+    await t.look();
+    expect(t.memory.limits("home", [], ["claude"])).toHaveLength(Number(switched));
+  }
+});

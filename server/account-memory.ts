@@ -153,20 +153,22 @@ const SENT_MS = 7 * 86_400_000;
 
 /** One account that is out: until when, and when that was found. stated: the latest reset an error stated. */
 interface Hold { until: number; stated?: number }
-/** Separate dated errors from guesses and undated holds on the same slot. Keep the totals for older readers. */
+/** Separate errors with timeline evidence or an identity from other holds on the same slot. Keep the totals for older readers. */
 // An error without a date keeps its agent and prompt identity until the date can be read.
-type Timed = [failed: number | string, until: number];
-const identity = (l: Limit) => l.stated && l.agent && l.asked ? JSON.stringify([l.agent, l.asked]) : undefined;
+type Timed = [failed: number | string, until: number, guess?: true];
+const identity = (l: Limit) => l.agent && l.asked ? JSON.stringify([l.agent, l.asked]) : undefined;
 interface Out extends Hold { at: number; timed?: Timed[]; other?: Hold }
 function total(at: number, other: Hold | undefined, timed: Timed[]): Out | undefined {
   if (!timed.length) return other && { at, ...other };
-  const stated = Math.max(other?.stated ?? 0, ...timed.map(([, until]) => until));
-  return { at, until: Math.max(other?.until ?? 0, stated), stated, timed, ...(other ? { other } : {}) };
+  const stated = Math.max(other?.stated ?? 0, ...timed.map(([, until, guess]) => guess ? 0 : until));
+  return { at, until: Math.max(other?.until ?? 0, ...timed.map(t => t[1])), ...(stated ? { stated } : {}), timed, ...(other ? { other } : {}) };
 }
 // Without sound dates, keep the entire original hold.
 function restore(x: Out, raw: unknown): Out {
   const timed = get(raw, "timed"), other = get(raw, "other");
-  if (!Array.isArray(timed) || !timed.length || !timed.every(t => Array.isArray(t) && t.length === 2 && (typeof t[0] === "string" || (Number.isFinite(t[0]) && t[0] > 0)) && Number.isFinite(t[1]) && t[1] > 0)) return x;
+  // Older files kept only the expiry of a five-hour guess. Both providers use the same interval.
+  if (timed === undefined && !x.stated && x.until > SESSION_MS) return { ...x, timed: [[x.until - SESSION_MS, x.until, true]] };
+  if (!Array.isArray(timed) || !timed.length || !timed.every(t => Array.isArray(t) && (t.length === 2 || (t.length === 3 && t[2] === true)) && (typeof t[0] === "string" || (Number.isFinite(t[0]) && t[0] > 0)) && Number.isFinite(t[1]) && t[1] > 0)) return x;
   const until = get(other, "until"), stated = get(other, "stated");
   if (other !== undefined && (typeof until !== "number" || (stated !== undefined && typeof stated !== "number"))) return x;
   const restored = total(x.at, typeof until === "number" ? { until, ...(typeof stated === "number" ? { stated } : {}) } : undefined, timed);
@@ -413,37 +415,37 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     return was ? of(was) && asked <= was.asked : of(well);
   };
   const refused = (host: string): { id: string; at: number }[] => ofHost(refusals, host);
-  // when the error of an agent's prompt came, by its timeline: read once
+  // A background turn can fail without changing the last user prompt.
   type Read = (id: string) => Promise<PortTimelineItem[] | undefined>;
-  const dates = new Map<string, { asked: number; at: number }>();
+  const dates = new Map<string, { asked: number; at: number; changed?: number; said?: string }>();
   /** The time of the error of an agent's prompt; 0: its timeline read and does not show one; null: it did not read. */
-  const errorAt = async (key: string, read: Read, agent: string, asked: number): Promise<number | null> => {
+  const errorAt = async (key: string, read: Read, agent: string, asked: number, changed?: number, said?: string): Promise<number | null> => {
     const known = dates.get(key);
-    if (known?.asked === asked) return known.at;
+    if (known?.asked === asked && known.said === said && known.changed === changed) return known.at;
     const items = await read(agent);
     if (!items) return null;
     const at = Math.max(0, ...items.filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
-    if (at > 0) dates.set(key, { asked, at });
+    if (known?.asked === asked && said && known.said && known.said !== said && at <= known.at) return null;
+    if (at > 0) dates.set(key, { asked, at, changed, said });
     return at;
   };
-  // the first reading of a limit whose error the timeline does not show, by agent. sure: the timeline read, and is not asked again
-  const firsts = new Map<string, { asked: number; until: number; sure: boolean }>();
-  const dated = async (host: string, read: Read, l: Limit, reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit> => {
+  // the first reading of a limit whose error the timeline does not show, by agent. retry an empty page if a reply could now count
+  const firsts = new Map<string, { asked: number; until: number; said: string; empty: boolean }>();
+  const dated = async (host: string, read: Read, l: Limit, agents: PortAgent[] | undefined, reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit> => {
     // over by its latest reading: also by an earlier one
     if (!l.agent || !l.asked || !l.said || l.until <= now()) return l;
-    const key = keyOf(host, l.agent), first = firsts.get(key), was = first?.asked === l.asked ? first : undefined;
-    const at = was?.sure ? 0 : await errorAt(key, read, l.agent, l.asked);
-    if (at) return { ...l, until: await reset({ text: l.said, at }), ...(l.stated ? { failedAt: at } : {}) };
+    const key = keyOf(host, l.agent), first = firsts.get(key), was = first?.asked === l.asked && first.said === l.said ? first : undefined;
+    const retry = !was?.empty || agents?.some(a => a.provider === l.id && !a.lastError && Date.parse(a.lastUserMessageAt ?? "") > l.asked!);
+    const at = retry ? await errorAt(key, read, l.agent, l.asked, l.changed, l.said) : 0;
+    if (at) {
+      firsts.delete(key);
+      return { ...l, until: await reset({ text: l.said, at }), failedAt: at };
+    }
     const until = Math.min(l.until, was?.until ?? Infinity);
-    firsts.set(key, { asked: l.asked, until, sure: at === 0 });
+    firsts.set(key, { asked: l.asked, until, said: l.said, empty: at === 0 });
     return { ...l, until };
   };
   const superseded = (key: string, failed: number | string | undefined): boolean => typeof failed === "number" && failed > 0 && failed < (answered.get(key)?.prompt ?? 0);
-  // Codex's five-hour guess encodes the host error time. Never apply that arithmetic to a stated reset or login refusal.
-  const failedAt = (slot: string, x: Hold | Limit) => {
-    if ("id" in x && (x.failedAt || x.refused !== undefined)) return x.failedAt;
-    return slot === "codex" && !x.stated && x.until > SESSION_MS ? x.until - SESSION_MS : undefined;
-  };
   const replies = async (host: string, read: Read, limits: Limit[], agents: PortAgent[]): Promise<void> => {
     const pending = new Map<string, number>();
     const add = (slot: string, failed: number, until: number) => {
@@ -451,13 +453,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     };
     for (const [slot, x] of outs.get(host) ?? []) {
       for (const [failed, until] of x.timed ?? []) if (typeof failed === "number") add(slot, failed, until);
-      const at = failedAt(slot, x);
-      if (at) add(slot, at, x.until);
     }
-    for (const l of limits) {
-      const slot = slotOf(l), at = failedAt(slot, l);
-      if (at) add(slot, at, l.until);
-    }
+    for (const l of limits) if (l.failedAt) add(slotOf(l), l.failedAt, l.until);
     if (!pending.size) return;
     // Roster publication can lag the prompt. Use it only to shortlist the newest candidates.
     const turns = agents.filter(a => !a.lastError)
@@ -474,12 +471,17 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       left--;
       const tail = await read(a.id);
       if (!tail) continue;
-      const start = tail.findLastIndex(i => i.type === "user_message"), question = tail[start];
-      if (question?.proof !== "prompt" || question.error) continue;
-      const prompt = Date.parse(question.at), after = tail.slice(start + 1);
-      if (!(prompt <= published) || after.some(i => i.type === "provider_switch")) continue;
-      if (!after.some(i => i.type === "assistant_message" && i.proof === "reply" && !i.error &&
-        (!question.turnId || !i.turnId || question.turnId === i.turnId) && Date.parse(i.at) > prompt)) continue;
+      let prompt = 0, end = tail.length;
+      for (let i = tail.length - 1; i >= 0; i--) {
+        const q = tail[i]!;
+        if (q.type === "provider_switch") break;
+        if (q.type !== "user_message") continue;
+        const at = Date.parse(q.at);
+        if (q.proof === "prompt" && !q.error && at <= published && tail.slice(i + 1, end).some(r =>
+          r.type === "assistant_message" && r.proof === "reply" && !r.error && Date.parse(r.at) > at &&
+          (!q.turnId || !r.turnId || q.turnId === r.turnId))) { prompt = at; break; }
+        end = i;
+      }
       for (const [slot, failed] of matches) {
         if (!(prompt > failed)) continue;
         const key = keyOf(host, slot);
@@ -497,7 +499,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     };
     for (const [key, x] of answered) if (x.until <= now()) answered.delete(key);
     const limits = (await Promise.all(found.map(async (l): Promise<Limit[]> => {
-      if (l.refused === undefined) return [await dated(host, read, l, reset)];
+      if (l.refused === undefined) return [await dated(host, read, l, agents, reset)];
       if (heard(host, l)) return [];
       if (!l.agent || !l.asked) return [l];
       const asked = l.asked, at = await errorAt(keyOf(host, l.agent), read, l.agent, asked) ?? 0;
@@ -518,10 +520,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       }
     }
     if (agents) await replies(host, read, limits, agents);
-    return limits.filter(l => {
-      const slot = slotOf(l);
-      return !superseded(keyOf(host, slot), failedAt(slot, l));
-    });
+    return limits.filter(l => !superseded(keyOf(host, slotOf(l)), l.failedAt));
   };
   return {
     news, refused,
@@ -559,15 +558,18 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         }
         if (l.failedAt && superseded(key, l.failedAt)) continue;
         old.delete(key);
-        const was = have.get(slot), timed = new Map(was?.timed);
+        const was = have.get(slot), timed = [...was?.timed ?? []];
         let other: Hold | undefined = was?.timed ? was.other : was && { until: was.until, ...(was.stated ? { stated: was.stated } : {}) };
         const failure = l.failedAt ?? identity(l);
-        if (failure) timed.set(failure, Math.max(l.until, timed.get(failure) ?? 0));
-        else {
+        if (failure) {
+          const prior = timed.find(t => t[0] === failure && Boolean(t[2]) === !l.stated);
+          if (prior) prior[1] = Math.max(l.until, prior[1]);
+          else timed.push(l.stated ? [failure, l.until] : [failure, l.until, true]);
+        } else {
           const stated = l.stated ? Math.max(other?.stated ?? 0, l.until) : other?.stated;
           other = { until: Math.max(other?.until ?? 0, l.until), ...(stated ? { stated } : {}) };
         }
-        have.set(slot, total(!was || l.until > was.until ? now() : was.at, other, [...timed])!);
+        have.set(slot, total(!was || l.until > was.until ? now() : was.at, other, timed)!);
       }
       for (const g of good ?? []) {
         const key = keyOf(host, g.id);
@@ -589,14 +591,14 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       for (const [id, held] of have) {
         const key = keyOf(host, id);
         const x = held.timed ? total(held.at, held.other, held.timed.filter(([at, until]) => until > now() && !superseded(key, at))) : held;
-        if (!x || x.until <= now() || superseded(key, failedAt(id, x))) { drop(id); continue; }
+        if (!x || x.until <= now()) { drop(id); continue; }
         have.set(id, x);
         if (old.has(keyOf(host, id)) && good?.some((g) => g.id === id && g.at >= x.at + TOLD_MS)) {
           // what the error stated holds; a longer guess goes
           if (!x.stated || x.stated <= now()) { drop(id); back?.(id, false); }
           else if (x.until > x.stated) {
             const other = x.other?.stated;
-            have.set(id, x.timed ? total(x.at, other ? { until: other, stated: other } : undefined, x.timed)! : { ...x, until: x.stated });
+            have.set(id, x.timed ? total(x.at, other ? { until: other, stated: other } : undefined, x.timed.filter(t => !t[2]))! : { ...x, until: x.stated });
           }
         }
       }
