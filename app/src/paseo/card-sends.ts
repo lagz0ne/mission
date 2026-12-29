@@ -367,7 +367,7 @@ const cardAttempt = operation({
 const cardOutcome = operation({
   label: "paseo.cardSends.outcome",
   input: z.object({
-    kind: z.enum(["gone", "go", "late", "link", "changed", "failed"]),
+    kind: z.enum(["gone", "go", "late", "changed", "failed"]),
   }),
   run: (_, { input }) => {
     if (input.kind === "gone") {
@@ -401,8 +401,6 @@ const cardOutcome = operation({
         },
       } as const;
     }
-    if (input.kind === "link") return { kind: "link" } as const;
-
     return { kind: "go" } as const;
   },
 });
