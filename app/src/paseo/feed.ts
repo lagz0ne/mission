@@ -235,8 +235,6 @@ const following = resource({
   depends: (c) => ({
     isMessage,
     local: agents.controller,
-    leads: bridge.live.farLeads.where({}),
-    doers: bridge.live.farDoers.where({}),
     views: hostViews.controller,
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
@@ -255,8 +253,6 @@ const following = resource({
     {
       isMessage,
       local,
-      leads,
-      doers,
       views,
       timeline,
       stream,
@@ -408,7 +404,7 @@ const following = resource({
         const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === agent);
         if (!server) return mine(local.get());
 
-        const far = [...leads.get(), ...doers.get()].find(
+        const far = [...bridge.live.farLeads.where({}).get(), ...bridge.live.farDoers.where({}).get()].find(
           (one) => one.server === server && one.agent.id === agent,
         );
         if (far) return far.stale ? undefined : far.agent;

@@ -6,6 +6,7 @@ import { expect, test, vi } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
+import { farDoers } from "@/paseo/far";
 import { chatPlaces } from "@/paseo/far-homes";
 import {
   feeds,
@@ -31,7 +32,7 @@ import { linkRounds } from "@/shell/connection";
 import { pongRounds } from "@/shell/wake";
 
 import { inOrder } from "./browser/in-order";
-import { fakeLink, joined } from "./browser/paseo-side";
+import { fakeLink, joining } from "./browser/paseo-side";
 
 // The daemon's shapes, as JSON: a test gives the fields a chat reads, not all the daemon sends.
 const entry = JSON.parse(
@@ -217,7 +218,7 @@ async function start(
     go: () => undefined,
     seed: seeded ?? null,
   });
-  const live = await joined(fake.link, {
+  const { live, server } = await joining(fake.link, {
     first: () => exits({ file: process.env.TINKER_EXITS }),
     observe,
     clock,
@@ -228,7 +229,7 @@ async function start(
       preset(screen, () => tab.screen),
     ],
   });
-  return { backend, live, tab };
+  return { backend, live, tab, server };
 }
 
 /** What a live cell of the server says once it says `want`; reading it holds its stream open. */
@@ -1808,4 +1809,75 @@ test("one bulk write replaces a chat page, retaining identical rows and the firs
     release();
     await live.close();
   }
+});
+
+
+test("a chat's first answer is kept and drawn when its server becomes known as the same one and doers are told", async () => {
+  const fake = fakeDaemon();
+  const firstRead = Promise.withResolvers<object>();
+  const timeline = fake.link.timeline.bind(fake.link);
+  let asks = 0;
+  fake.link.timeline = (...args) => {
+    asks += 1;
+    return asks === 1 ? (firstRead.promise as ReturnType<typeof timeline>) : timeline(...args);
+  };
+  const { live, tab, server, backend } = await start(fake);
+  await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
+  live.resolve(chatPlaces).of([{ agent: "a1", server: "srv-far" }])(null);
+  const first = switchTo(live, "a1");
+  tab.step();
+  await expect.poll(() => asks).toBe(1);
+  const chat = openChat(live);
+
+  // the screen mounts, the chat's server is known as the same one, and the far doers change
+  server.controller(farDoers).set({
+    agent: { ...entry.agent, id: "d1", labels: { ...entry.agent.labels, role: "doer" } },
+    server: "srv-far",
+    host: "vibea",
+    stale: false,
+  });
+  await new Promise((done) => setTimeout(done, 50));
+
+  expect(asks).toBe(1);
+  firstRead.resolve(JSON.parse(JSON.stringify(page)));
+  expect(await first).toBe(true);
+  await tab.draw();
+
+  expect(asks).toBe(1);
+  expect(chat.order()).toBe("10 11");
+  chat.release();
+  await live.close();
+});
+
+test("a chat's old answer in flight is not drawn when its server really differs", async () => {
+  const fake = fakeDaemon();
+  const firstRead = Promise.withResolvers<object>();
+  const timeline = fake.link.timeline.bind(fake.link);
+  let asks = 0;
+  const other = JSON.parse(JSON.stringify(page));
+  other.entries = [
+    { seqStart: 20, timestamp: "t20", item: { type: "user_message", text: "Other", messageId: "u20" } },
+    { seqStart: 21, timestamp: "t21", item: { type: "assistant_message", text: "Server." } },
+  ];
+  other.endCursor = { epoch: "e2", seq: 21 };
+  fake.link.timeline = (...args) => {
+    asks += 1;
+    return asks === 1
+      ? (firstRead.promise as ReturnType<typeof timeline>)
+      : (Promise.resolve(other) as ReturnType<typeof timeline>);
+  };
+  const { live, tab } = await start(fake);
+  const first = switchTo(live, "a1");
+  tab.step();
+  await expect.poll(() => asks).toBe(1);
+  const chat = openChat(live);
+  live.resolve(chatPlaces).of([{ agent: "a1", server: "srv-far" }])(null);
+  await tab.draw();
+  firstRead.resolve(JSON.parse(JSON.stringify(page)));
+  await tab.draw();
+
+  expect(asks).toBeGreaterThanOrEqual(2);
+  expect(chat.order()).toBe("20 21");
+  chat.release();
+  await live.close();
 });
