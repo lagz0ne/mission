@@ -62,6 +62,8 @@ export type Outgoing = {
   server?: string;
   /** a reload brought it back: its chat shows it, whatever server it was for */
   restored?: boolean;
+  /** one retry holds this row through its question check; a late result must not touch another row */
+  hold?: string;
   /** when the daemon took it, by the tab's clock; 0: not yet */
   took: number;
   /** the words and pictures, behind a reader, so an inspection of the cell does not print them */
@@ -238,7 +240,7 @@ export const protectSends = resource({
 
       outbox.set({
         ...item,
-        stand: item.over ? "unsent" : uncertain ? "unclear" : "unsent",
+        stand: uncertain ? "unclear" : "unsent",
         landed: false,
         restored: true,
         took: 0,

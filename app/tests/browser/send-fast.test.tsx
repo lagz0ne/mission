@@ -1168,7 +1168,9 @@ test("a send that left without an answer is not sent again by itself", async () 
     await act(async () => ui.live.controller(pongRounds).set(1));
     await new Promise((done) => setTimeout(done, 600));
     expect(ui.held).toHaveLength(1);
-    expect(ui.host.querySelector("[data-trouble=unclear]")?.textContent).toContain("Could not confirm");
+    expect(ui.host.querySelector("[data-trouble=unclear]")?.textContent).toContain(
+      "Could not confirm",
+    );
   } finally {
     await ui.close();
   }
@@ -1358,7 +1360,6 @@ test("a message waiting across a hidden sleep past two minutes is Not sent on sh
   }
 });
 
-
 test("Remove while waiting, the same words again at once, link back: exactly one arrives, the second id", async () => {
   const link = { down: true };
   const ui = await open({ link });
@@ -1383,7 +1384,9 @@ test("Remove while waiting, the same words again at once, link back: exactly one
 
     link.down = false;
     await act(async () => ui.live.controller(pongRounds).set(1));
-    await expect.poll(() => ui.held.map((one) => one.text), { timeout: 3000 }).toEqual(["same again"]);
+    await expect
+      .poll(() => ui.held.map((one) => one.text), { timeout: 3000 })
+      .toEqual(["same again"]);
     expect(ui.held).toHaveLength(1);
     expect(ui.held[0]?.id).toBe(second);
   } finally {
@@ -1391,7 +1394,6 @@ test("Remove while waiting, the same words again at once, link back: exactly one
     await ui.close();
   }
 });
-
 
 test("Send again of a plain message left Not sent goes", async () => {
   const clock = makeTestClock({ now: 1_000 });
@@ -1403,14 +1405,89 @@ test("Send again of a plain message left Not sent goes", async () => {
       .poll(() => ui.row("plain again")?.querySelector("[data-waits=link]")?.textContent)
       .toBe("Waiting for the connection");
     await act(async () => clock.advance(121_000));
-    await expect.poll(() => ui.row("plain again")?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    await expect
+      .poll(() => ui.row("plain again")?.querySelector("[data-trouble=unsent]"))
+      .not.toBeNull();
 
     link.down = false;
-    await act(async () => ui.row("plain again")?.querySelector<HTMLButtonElement>("[data-again]")?.click());
-    await expect.poll(() => ui.held.map((one) => one.text), { timeout: 3000 }).toEqual(["plain again"]);
+    await act(async () =>
+      ui.row("plain again")?.querySelector<HTMLButtonElement>("[data-again]")?.click(),
+    );
+    await expect
+      .poll(() => ui.held.map((one) => one.text), { timeout: 3000 })
+      .toEqual(["plain again"]);
     expect(ui.held).toHaveLength(1);
   } finally {
     link.down = false;
     await ui.close();
+  }
+});
+
+test("a restored unclear row stays unclear across reload; link return sends nothing; explicit retry keeps id", async () => {
+  sessionStorage.removeItem("mission.pending-sends");
+  const id = "mission-human-" + crypto.randomUUID();
+  const overId = "mission-human-" + crypto.randomUUID();
+  const first = await open();
+  try {
+    first.live.controller(outbox).set({
+      agent: "a1",
+      id,
+      at: 1,
+      stand: "unclear",
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "No reply",
+      body: () => ({ text: "still unsure", images: [] }),
+    });
+    first.live.controller(outbox).set({
+      agent: "a1",
+      id: overId,
+      at: 2,
+      stand: "unclear",
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "The question changed.",
+      over: true,
+      body: () => ({ text: "changed unsure", images: [] }),
+    });
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  } finally {
+    await first.close();
+  }
+
+  const fresh = await open();
+  try {
+    const row = (text: string) => fresh.row(text);
+    await expect
+      .poll(() => row("still unsure")?.querySelector("[data-trouble=unclear]"))
+      .not.toBeNull();
+    expect(row("still unsure")?.textContent).toContain("Could not confirm");
+    expect(row("still unsure")?.textContent).toContain("Page reloaded.");
+    await expect
+      .poll(() => row("changed unsure")?.querySelector("[data-trouble=unclear]"))
+      .not.toBeNull();
+    expect(row("changed unsure")?.textContent).toContain("The question changed.");
+    expect(row("changed unsure")?.querySelector("[data-again]")).toBeNull();
+
+    await act(async () => fresh.live.controller(pongRounds).set(1));
+    await new Promise((done) => setTimeout(done, 100));
+    expect(fresh.held).toHaveLength(0);
+
+    await act(async () =>
+      row("still unsure")?.querySelector<HTMLButtonElement>("[data-again]")?.click(),
+    );
+    await expect
+      .poll(() => fresh.held.map((one) => one.text), { timeout: 3000 })
+      .toEqual(["still unsure"]);
+    expect(fresh.held[0]?.id).toBe(id);
+    await fresh.answer(0);
+    await expect.poll(() => row("still unsure")?.querySelector("[data-trouble]")).toBeNull();
+  } finally {
+    await fresh.close();
+    sessionStorage.removeItem("mission.pending-sends");
   }
 });

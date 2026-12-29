@@ -320,6 +320,7 @@ function Mend({ one, again = false }: { one: Outgoing; again?: boolean }) {
             size="sm"
             variant="ghost"
             data-again
+            disabled={resend.status === "pending"}
             className="max-sm:h-9"
             onClick={() => resend.run({ input: key })}
           >

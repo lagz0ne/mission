@@ -3234,3 +3234,81 @@ for (const one of [
     }
   });
 }
+
+test("return2 card retry browser double tap: one held check and one dispatch", async () => {
+  const genui = lastGenui();
+  let calls = 0;
+  let checks = 0;
+  const sent: unknown[][] = [];
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  const chat = await open({
+    missions: [mission("app", [leg("menu", "ask", "Which side?")])],
+    leads: { app: "idle" },
+    daemon: null,
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+      sendAgentMessage: (args) => void sent.push([...args]),
+    },
+    presets: [
+      preset(cardCall, async (_, { input }) => {
+        if (input.method !== "sendAgentMessage") {
+          return { kind: "failed", error: `no ${input.method}` } as const;
+        }
+        calls += 1;
+        if (calls === 1) {
+          throw Object.assign(
+            bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "cr2"),
+            { sent: false },
+          );
+        }
+        sent.push([...input.args]);
+        return { kind: "done", value: undefined } as const;
+      }),
+      preset(questionCheck, async () => {
+        checks += 1;
+        if (checks === 1) return { kind: "failed" } as const;
+        started.resolve();
+        await release.promise;
+        return { kind: "stands" } as const;
+      }),
+    ],
+    pins: [pinned(pin("menu", "Which side?", 1, { card: question, leg: "menu" }))],
+  });
+  try {
+    await click(chat.find("[data-ask='menu'] button"));
+    const panel = () => chat.find("[data-ask-panel='menu']:not([hidden])");
+    await expect.poll(() => pressable(panel(), "Take left"), { timeout: 15000 }).toBeTruthy();
+    await click(pressable(panel(), "Take left"));
+    const row = () => outgoingRow(chat.element, "Menu: left");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    const again = row()?.querySelector<HTMLButtonElement>("[data-again]");
+    expect(again).toBeTruthy();
+    await act(async () => {
+      again?.click();
+      again?.click();
+    });
+    await started.promise;
+    await new Promise((done) => setTimeout(done, 30));
+    expect(checks).toBe(2);
+    expect(sent).toHaveLength(0);
+    expect(row()?.querySelector("[data-again]")).toBeNull();
+
+    release.resolve();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(checks).toBe(2);
+    expect(calls).toBe(1);
+    await new Promise((done) => setTimeout(done, 80));
+    expect(sent).toHaveLength(1);
+  } finally {
+    release.resolve();
+    await chat.close();
+  }
+});

@@ -1806,3 +1806,366 @@ test("return1 wake initial tell: wake inside first failed tell retries promptly 
     await env.close();
   }
 });
+
+const retryRowOf = (
+  id: string,
+  stand: "unsent" | "unclear",
+  extra: Record<string, unknown> = {},
+) => ({
+  agent: "lead-app",
+  id,
+  at: 1,
+  stand,
+  queue: false,
+  command: false,
+  landed: false,
+  took: 0,
+  error: stand === "unclear" ? "No reply" : "Could not check the question.",
+  ask: askKey,
+  body: () => ({ text: "Menu: left", images: [] }),
+  ...extra,
+});
+
+for (const outcome of ["stands", "changed", "failed", "link"] as const) {
+  test(`return2 sendAgain concurrent taps (${outcome}): one held check, one action`, async () => {
+    let checks = 0;
+    let says = 0;
+    const ids: (string | undefined)[] = [];
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const row = retryRowOf(`mission-human-r2-taps-${outcome}`, "unsent");
+
+    const env = await open(
+      [
+        preset(say, async (_, { input }) => {
+          says += 1;
+          ids.push(input.messageId);
+          return { kind: "sent" } as const;
+        }),
+        preset(questionCheck, async () => {
+          checks += 1;
+          if (checks === 1) {
+            started.resolve();
+            await release.promise;
+            return outcome === "link" ? ({ kind: "link" } as const) : checkOf(outcome);
+          }
+          return { kind: "stands" } as const;
+        }),
+      ],
+      { mission: true },
+    );
+    let one: Promise<unknown> | undefined;
+    let two: Promise<unknown> | undefined;
+
+    try {
+      await expect.poll(() => env.missionRows.get().length).toBe(1);
+      env.live.controller(outbox).set(row);
+      one = env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+      two = env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+      await started.promise;
+      await new Promise((done) => setTimeout(done, 20));
+
+      expect(checks).toBe(1);
+      const held = need(env.live.controller(outbox).get()[0], "no held retry row");
+      expect(held.stand).toBe("waiting");
+      expect(held.error).toBe("");
+
+      release.resolve();
+      if (outcome === "link") {
+        await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+        expect(says).toBe(0);
+        env.live.controller(pongRounds).set(1);
+      }
+
+      await Promise.all([one, two]);
+      if (outcome === "stands" || outcome === "link") {
+        expect(says).toBe(1);
+        expect(ids).toEqual([row.id]);
+        const after = need(env.live.controller(outbox).get()[0], "no sent retry row");
+        expect(after.id).toBe(row.id);
+        expect(after.stand).toBe("sent");
+      } else {
+        expect(says).toBe(0);
+
+        const after = need(env.live.controller(outbox).get()[0], "no failed retry row");
+        expect(after.id).toBe(row.id);
+        expect(after.stand).toBe("unsent");
+        expect(after.error).toBe(
+          outcome === "changed" ? "The question changed." : "Could not check the question.",
+        );
+        expect(after.over ?? false).toBe(outcome === "changed");
+      }
+
+      expect(checks).toBe(outcome === "link" ? 2 : 1);
+    } finally {
+      release.resolve();
+      await Promise.allSettled([one, two]);
+      await env.close();
+    }
+  });
+}
+
+for (const state of ["removed", "replaced", "sent", "queued"] as const) {
+  for (const outcome of ["stands", "changed", "failed"] as const) {
+    test(`return2 sendAgain late ${outcome} leaves a ${state} row alone`, async () => {
+      let checks = 0;
+      let says = 0;
+      const started = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const row = retryRowOf(`mission-human-r2-late-${state}-${outcome}`, "unsent");
+
+      const env = await open(
+        [
+          preset(say, async () => {
+            says += 1;
+            return { kind: "sent" } as const;
+          }),
+          preset(questionCheck, async () => {
+            checks += 1;
+            started.resolve();
+            await release.promise;
+            return checkOf(outcome);
+          }),
+        ],
+        { mission: true },
+      );
+      let run: Promise<unknown> | undefined;
+
+      try {
+        await expect.poll(() => env.missionRows.get().length).toBe(1);
+        env.live.controller(outbox).set(row);
+        run = env.live
+          .run(sendAgain, { input: { agent: row.agent, id: row.id } })
+          .catch((error: unknown) => ({ kind: "error", error }));
+        await started.promise;
+
+        if (state === "removed") {
+          expect(env.live.run(takeBack, { input: { agent: row.agent, id: row.id } }).kind).toBe(
+            "taken",
+          );
+        } else if (state === "replaced") {
+          env.live.controller(outbox).set({
+            ...row,
+            at: 2,
+            stand: "unsent" as const,
+            error: "fresh",
+            body: () => ({ text: "Fresh", images: [] }),
+          });
+        } else {
+          env.live.controller(outbox).set({ ...row, stand: state, took: 5 });
+        }
+
+        release.resolve();
+        expect(await run).toEqual({ kind: "gone" });
+        expect(checks).toBe(1);
+        expect(says).toBe(0);
+        if (state === "removed") {
+          expect(env.live.controller(outbox).get()).toEqual([]);
+        } else if (state === "replaced") {
+          const after = need(env.live.controller(outbox).get()[0], "no replaced row");
+          expect(after.at).toBe(2);
+          expect(after.stand).toBe("unsent");
+          expect(after.error).toBe("fresh");
+          expect(after.body().text).toBe("Fresh");
+        } else {
+          const after = need(env.live.controller(outbox).get()[0], "no terminal row");
+          expect(after.stand).toBe(state);
+          expect(after.took).toBe(5);
+        }
+      } finally {
+        release.resolve();
+        await Promise.allSettled([run]);
+        await env.close();
+      }
+    });
+  }
+}
+
+test("return2 sendAgain concurrent ordinary taps: one dispatch", async () => {
+  let says = 0;
+  const ids: (string | undefined)[] = [];
+  const row = retryRowOf("mission-human-r2-plain-taps", "unsent", { ask: undefined });
+  const env = await open([
+    preset(say, async (_, { input }) => {
+      says += 1;
+      ids.push(input.messageId);
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  let one: Promise<unknown> | undefined;
+  let two: Promise<unknown> | undefined;
+
+  try {
+    env.live.controller(outbox).set(row);
+    one = env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+    two = env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+    await Promise.all([one, two]);
+
+    expect(says).toBe(1);
+    expect(ids).toEqual([row.id]);
+    const after = need(env.live.controller(outbox).get()[0], "no sent plain retry row");
+    expect(after.stand).toBe("sent");
+  } finally {
+    await Promise.allSettled([one, two]);
+    await env.close();
+  }
+});
+
+test("return2 unclear retry failed check keeps unclear, then explicit retry sends once", async () => {
+  let checks = 0;
+  let says = 0;
+  const ids: (string | undefined)[] = [];
+  const row = retryRowOf("mission-human-r2-unclear-failed", "unclear");
+  const env = await open(
+    [
+      preset(say, async (_, { input }) => {
+        says += 1;
+        ids.push(input.messageId);
+        return { kind: "sent" } as const;
+      }),
+      preset(questionCheck, async () => {
+        checks += 1;
+        return checks === 1 ? ({ kind: "failed" } as const) : ({ kind: "stands" } as const);
+      }),
+    ],
+    { mission: true },
+  );
+
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    env.live.controller(outbox).set(row);
+    const first = await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+
+    expect(first).toEqual({
+      kind: "failed",
+      error: "Could not check the question.",
+      unsent: false,
+      plain: "Could not check the question.",
+    });
+    expect(checks).toBe(1);
+    expect(says).toBe(0);
+    const after = need(env.live.controller(outbox).get()[0], "no unclear row after failed check");
+    expect(after.id).toBe(row.id);
+    expect(after.stand).toBe("unclear");
+    expect(after.error).toBe("Could not check the question.");
+    expect(after.over ?? false).toBe(false);
+    expect(after.waitingLink ?? false).toBe(false);
+
+    await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+    expect(checks).toBe(2);
+    expect(says).toBe(1);
+    expect(ids).toEqual([row.id]);
+    const sent = need(env.live.controller(outbox).get()[0], "no sent retry row");
+    expect(sent.id).toBe(row.id);
+    expect(sent.stand).toBe("sent");
+  } finally {
+    await env.close();
+  }
+});
+
+test("return2 unclear retry changed check keeps unclear and over, no dispatch", async () => {
+  let checks = 0;
+  let says = 0;
+  const row = retryRowOf("mission-human-r2-unclear-changed", "unclear");
+  const env = await open(
+    [
+      preset(say, async () => {
+        says += 1;
+        return { kind: "sent" } as const;
+      }),
+      preset(questionCheck, async () => {
+        checks += 1;
+        return { kind: "changed", newer: true } as const;
+      }),
+    ],
+    { mission: true },
+  );
+
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    env.live.controller(outbox).set(row);
+    const result = await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+
+    expect(result).toEqual({
+      kind: "failed",
+      error: "The question changed.",
+      unsent: false,
+      plain: "The question changed.",
+    });
+    expect(checks).toBe(1);
+    expect(says).toBe(0);
+    const after = need(env.live.controller(outbox).get()[0], "no unclear changed row");
+    expect(after.id).toBe(row.id);
+    expect(after.stand).toBe("unclear");
+    expect(after.error).toBe("The question changed.");
+    expect(after.over).toBe(true);
+    expect(after.waitingLink ?? false).toBe(false);
+
+    await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+    expect(checks).toBe(1);
+    expect(says).toBe(0);
+    const still = need(env.live.controller(outbox).get()[0], "no over unclear row");
+    expect(still.stand).toBe("unclear");
+    expect(still.over).toBe(true);
+  } finally {
+    await env.close();
+  }
+});
+
+test("return2 unclear retry offline check keeps unclear; link return sends nothing; explicit retry sends once", async () => {
+  let checks = 0;
+  let says = 0;
+  const ids: (string | undefined)[] = [];
+  const row = retryRowOf("mission-human-r2-unclear-link", "unclear");
+  const env = await open(
+    [
+      preset(say, async (_, { input }) => {
+        says += 1;
+        ids.push(input.messageId);
+        return { kind: "sent" } as const;
+      }),
+      preset(questionCheck, async () => {
+        checks += 1;
+        return checks === 1 ? ({ kind: "link" } as const) : ({ kind: "stands" } as const);
+      }),
+    ],
+    { mission: true },
+  );
+
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    env.live.controller(outbox).set(row);
+    const first = await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+
+    expect(first).toEqual({
+      kind: "failed",
+      error: "Could not check the question.",
+      unsent: false,
+      plain: "Could not check the question.",
+    });
+    expect(checks).toBe(1);
+    expect(says).toBe(0);
+    const after = need(env.live.controller(outbox).get()[0], "no unclear row after link check");
+    expect(after.stand).toBe("unclear");
+    expect(after.error).toBe("Could not check the question.");
+    expect(after.waitingLink ?? false).toBe(false);
+
+    env.live.controller(pongRounds).set(1);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(checks).toBe(1);
+    expect(says).toBe(0);
+    expect(need(env.live.controller(outbox).get()[0], "no row after link return").stand).toBe(
+      "unclear",
+    );
+
+    await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+    expect(checks).toBe(2);
+    expect(says).toBe(1);
+    expect(ids).toEqual([row.id]);
+    const sent = need(env.live.controller(outbox).get()[0], "no sent row after explicit retry");
+    expect(sent.id).toBe(row.id);
+    expect(sent.stand).toBe("sent");
+  } finally {
+    await env.close();
+  }
+});
