@@ -9,6 +9,7 @@ import type { ChatPins, Mission } from "@/board/contract";
 import { tapWaits } from "@/components/tap";
 import { bridge } from "@/paseo/bridge";
 import { cardCall } from "@/paseo/card-sends";
+import { answerNoteCall } from "@/board/answer";
 import { filePanel } from "@/paseo/files";
 import { homes } from "@/paseo/homes";
 import { outbox } from "@/paseo/outbox";
@@ -2453,5 +2454,47 @@ test("a waiting Project pin reply does not go when its pin is taken off or repla
     expect(sent).toHaveLength(0);
   } finally {
     down = false;
+  }
+});
+
+
+test("after the link returns a waiting answer is sending, not waiting, so Remove is gone", async () => {
+  const gate = Promise.withResolvers<void>();
+  let calls = 0;
+  const chat = await open({
+    missions: [mission("app", [leg("date", "ask", "Show the date?")])],
+    leads: { app: "idle" },
+    presets: [
+      preset(answerNoteCall, async () => {
+        calls += 1;
+        if (calls === 1) {
+          throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a1"), {
+            sent: false,
+          });
+        }
+        await gate.promise;
+        return { kind: "noted" } as const;
+      }),
+    ],
+  });
+  try {
+    await click(chat.find("[data-ask='date'] > button"));
+    const box = chat.element.querySelector<HTMLTextAreaElement>("[data-ask-panel='date'] textarea");
+    if (!box) throw Error("Missing answer field");
+    await userEvent.fill(box, "Use today");
+    await act(async () => box.form?.requestSubmit());
+
+    const row = () => chat.find("[data-outgoing]");
+    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe(
+      "Waiting for the connection",
+    );
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect.poll(() => calls).toBe(2);
+    expect(row()?.querySelector("[data-waits=link]")).toBeNull();
+    expect(row()?.querySelector("[data-remove]")).toBeNull();
+    gate.resolve();
+    await expect.poll(() => row()?.querySelector("[data-waits=link]")).toBeNull();
+  } finally {
+    gate.resolve();
   }
 });
