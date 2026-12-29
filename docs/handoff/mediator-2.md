@@ -13,14 +13,14 @@ This replaces the staffing notes of 12-28. Start with `mission road mission/medi
 
 **What stands**
 - **Live: 168a4f2c** on smith, vibea and vibea2 since 12-29 04:34 UTC. Way back and digests: notes on leg live-168a, kit in dist/order-149/install of -d2. Keep src-94d3c4e8 and cli-b10cae2a.
-- **Next batch: branch join-168, 69da3155** on 168a4f2c. Fable passed all but its last commit, the mend of its one finding (a doer on another host can hand over after a passing check at home); look for its verdict on leg after-batch, else one short review. Then role-words on top (only server/stamp.ts conflicts: bun scripts/stamp.ts), the four lows, the full check and the suite, then main, then one install question with the new output words (dist/mediator-2/batch/final-69548442/output.md and designs/role-start-words.md).
+- **Next batch: branch join-168, 69da3155** on 168a4f2c. Fable passed all of it (last verdict 12-29 05:24 on leg after-batch). Next: role-words on top (only server/stamp.ts conflicts: bun scripts/stamp.ts), the four lows, the full check and the suite, then main, then one install question with the new output words (dist/mediator-2/batch/final-69548442/output.md and designs/role-start-words.md).
 - **No push to main until the reporter says release 51 is out.** One heavy run at a time on smith (~/.local/share/mission/heavy.lock); app's check goes first.
 - **Roles (the human, 12-29 02:46 to 03:28).** Leads and builders Codex Astra (gpt-6.3-astra) high, reviewers Fable 5.2 high on claude-dao-anh-duc-dh, DeepSeek builds for mission/app only. Way back of the config: config.json.bak-swap-20261229T0304. The dao profile has an empty shared token in the settings of Mission's Paseo (copy config.json.bak-dao-20261229T0331). Its 5 hours are shared with create's leads on vibea.
 - **All other Claude names on Mission's Paseo are one login** (96 % of its week at 05:07, reset 12-30 14:00 UTC); the controller has no reading of it. Leg role-swap.
 - **Swap order:** this mission first, then app after release 51, the Project chat last.
 - The last commit of role-words after 1df37eae is this page only.
 - State of the first builder: dist/mediator-2/state-346.md. Orders and reviews: dist/mediator-2/astra/ (next-1229-*.md, fable-*.out.md). dist is not in git, so both worktrees must stay: each has a file KEEP.md that is not committed.
-- **The live command refuses "done"** for login-layer, role-words and login-proxy-try although each has a ready line, a passing check on that sha and (the first two) Fable's pass. Their commits are not on main; legs whose commit is on main went through. Cause not read yet: look at shared/review.ts canFinish and passed() before you touch them, and mend it with the batch if it is ours.
+- **"done" before main:** the live command takes a leg as done only when its commit is on origin/main (shared/review.ts:203, found by Fable). So login-layer, role-words and login-proxy-try stay now until they land. The refusal says "needs a checked ready for check", which misleads: say in the batch that the commit must land first.
 - **Never begin a note with "decided: mission changed"** unless the goal did change: the live command sends all done legs back.
 
 For each review, give the registered reviewer
