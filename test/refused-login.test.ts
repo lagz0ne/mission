@@ -580,7 +580,6 @@ test("a stated limit stops moving a lead once the profile answers a later prompt
   for (const limit of [ACCOUNT_RESET, OPUS_RESET]) for (const answered of [false, true]) {
     const t = box(), old = t.add("old", "claude", "error", { labels: {} });
     t.fail(old, NOW - HOUR, limit);
-    old.updatedAt = iso(NOW); // A rename after the reply cannot date the error.
     t.add("lead", "claude", "running", { activeTurnId: "turn" });
     if (answered) t.answer(t.add("good", "claude", "idle", { labels: {}, runtimeModel: OPUS }), NOW - MIN);
     await t.look();
@@ -589,10 +588,11 @@ test("a stated limit stops moving a lead once the profile answers a later prompt
 });
 
 test("only an answer after the error, on the profile and limited family, supersedes a stated reset", async () => {
-  for (const why of ["earlier", "equal", "running", "busy", "profile", "model", "unknown model", "no error time", "no reply", "system error", "tool", "switch", "unread", "heartbeat", "account"]) {
+  for (const why of ["earlier", "equal", "running", "busy", "profile", "model", "unknown model", "no error row", "no change time", "no reply", "system error", "tool", "switch", "unread", "heartbeat", "account"]) {
     const t = box(), old = t.add("old", "claude", "error", { labels: {} });
     t.fail(old, NOW - MIN, why === "account" ? ACCOUNT_RESET : OPUS_RESET);
-    if (why === "no error time") t.w.items.old = [];
+    if (why === "no error row") t.w.items.old = [];
+    if (why === "no change time") delete old.updatedAt;
     const a = t.add("good", why === "profile" ? "claude-b" : "claude", "idle", {
       labels: why === "heartbeat" ? { role: "heartbeat", account: "claude" } : {},
       runtimeModel: why === "unknown model" ? undefined : ["model", "account"].includes(why) ? "claude-haiku-5-5" : "claude-opus-5-5",
@@ -610,7 +610,7 @@ test("only an answer after the error, on the profile and limited family, superse
       t.port.timeline = async (id, n) => { if (id === a.id) throw new Error("offline"); return read(id, n); };
     }
     await t.look();
-    expect([why, t.memory.limits("home", [], ["claude"]).length]).toEqual([why, ["heartbeat", "account", "running", "busy"].includes(why) ? 0 : 1]);
+    expect([why, t.memory.limits("home", [], ["claude"]).length]).toEqual([why, ["heartbeat", "account", "running", "busy", "no error row"].includes(why) ? 0 : 1]);
   }
 });
 
@@ -659,7 +659,7 @@ for (const mode of ["slash", "empty", "marked", "raw limit", "equal", "earlier",
   });
 }
 
-for (const different of [false, true]) test("stated proof reconciles a failed read for its own prompt only, different=" + different, async () => {
+for (const different of [false, true]) test("a later reply clears older changes even after a failed error read and restart, different prompt=" + different, async () => {
   const dir = mkdtempSync(join(tmpdir(), "undated-")), file = join(dir, "memory");
   try {
     const one = box(10, file), two = () => box(10, file);
@@ -671,7 +671,7 @@ for (const different of [false, true]) test("stated proof reconciles a failed re
     t.fail(t.add("hit", "claude", "error", { labels: {} }), NOW - HOUR + Number(different), OPUS_RESET);
     t.answer(t.add("good", "claude", "idle", { labels: {}, runtimeModel: OPUS }), NOW - MIN);
     await t.look();
-    expect(two().memory.models("home")).toHaveLength(Number(different));
+    expect(two().memory.models("home")).toHaveLength(0);
   } finally { rmSync(dir, { recursive: true }); }
 });
 
@@ -697,7 +697,7 @@ for (const id of ["codex-mission", "claude-b"]) test("a later answer ends a five
     const ok = t.add("ok", id, "idle");
     t.answer(ok, NOW - MIN);
     const m = accountMemory(() => NOW, legacy ? { read: () => ({ version: 1, outs: [["home", [[id, { at: error, until }]]]] }), write: () => {} } : undefined);
-    const limit = { id, agent: hit.id, asked: error - 2000, said: hit.lastError!, until: NOW + 5 * HOUR };
+    const limit = { id, agent: hit.id, asked: error - 2000, changed: error, said: hit.lastError!, until: NOW + 5 * HOUR };
     const look = async (agents: PortAgent[]) => m.limits("home", await m.news("home", t.port, legacy ? [] : [limit], ({ at }) => at + 5 * HOUR, agents), [id]);
     expect(await look([hit])).toHaveLength(1);
     expect(await look([hit, ok])).toHaveLength(0);
@@ -712,7 +712,7 @@ for (const change of ["time", "text", "unread"]) test("a background failure cann
   await t.look();
   expect(held()).toHaveLength(0);
   if (change === "text") hit.lastError = "You've hit your session limit · resets 1pm (UTC)";
-  else hit.updatedAt = iso(NOW - 1000);
+  hit.updatedAt = iso(NOW - 1000);
   if (change === "unread") t.port.timeline = async () => { throw Error("offline"); };
   t.item(hit, { type: "assistant_message", at: iso(NOW - 1000), error: true, turnId: "background" });
   await t.look();
@@ -730,4 +730,28 @@ test("a pending prompt leaves an earlier matching turn visible up to the last pr
     await t.look();
     expect(t.memory.limits("home", [], ["claude"])).toHaveLength(Number(switched));
   }
+});
+
+test("the same error with a newer change holds again without a new row and replaces its saved time", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "same-")), file = join(dir, "memory");
+  try {
+    const t = box(10, file), hit = t.add("hit", "claude", "error", { labels: {} }), ok = t.add("ok", "claude", "idle", { labels: {} });
+    t.fail(hit, NOW - HOUR, ACCOUNT_RESET);
+    t.answer(ok, NOW - MIN);
+    const held = () => box(10, file).memory.limits("home", [], ["claude"]);
+    await t.look();
+    expect(held()).toHaveLength(0);
+    for (const change of [NOW - MIN, NOW - 10000, NOW - 5000]) {
+      hit.updatedAt = iso(change);
+      await t.look();
+      expect(held()).toHaveLength(1);
+      expect(JSON.parse(readFileSync(file, "utf8")).outs[0][1][0][1].timed).toHaveLength(1);
+    }
+    t.answer(ok, NOW - 5000);
+    await t.look();
+    expect(held()).toHaveLength(1);
+    t.answer(ok, NOW - 4999);
+    await t.look();
+    expect(held()).toHaveLength(0);
+  } finally { rmSync(dir, { recursive: true }); }
 });

@@ -21,9 +21,9 @@ import type { PortAgent, PortUsage } from "./types.ts";
  *  heartbeat). stated: the error said that time; else it is a guess. refused: not a limit, its login was refused, then
  *  (ms): it is out until a later turn on it works, and until is only how long that is believed. asked: when the prompt of
  *  that turn came. agent: whose turn it was; beat: a heartbeat's. model: it holds for agents on that model only.
- *  failedAt: when the timeline shows the error, by its host clock.
+ *  changed: the failed agent's last change by its host clock. An identical failure can leave no new timeline row.
  *  doubt: a newer reading says otherwise, but may be another account's (shared/full-window.ts). */
-export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; failedAt?: number; changed?: number; refused?: number; asked?: number; agent?: string; beat?: true; said?: string; doubt?: true }
+export interface Limit { id: string; until: number; model?: string; why?: string; stated?: true; changed?: number; refused?: number; asked?: number; agent?: string; beat?: true; said?: string; doubt?: true }
 
 /** The limit of one model, as the text of a turn's error starts: Claude's ("You've reached your Fable limit for this week",
  *  "Opus weekly limit reached") and Codex's ("You've hit your usage limit for <its name>. Switch to another model now"). The
@@ -160,7 +160,7 @@ export const turnLimits = operation({
   run: (d, { input }: Operation.Ctx<{ agents: PortAgent[]; now: number; all?: boolean }>): Limit[] => {
     const clean = input.all ? [] : d.cleanTurns.run({ input: { agents: input.agents } }).filter((c) => !c.runs);
     return input.agents.flatMap((a): Limit[] => {
-      const id = a.provider, text = a.lastError ?? "", at = Date.parse(a.updatedAt ?? "") || input.now;
+      const id = a.provider, text = a.lastError ?? "", changed = Date.parse(a.updatedAt ?? "") || undefined, at = changed ?? input.now;
       if (!id) return [];
       if (REFUSED.test(text)) {
         const asked = Date.parse(a.lastUserMessageAt ?? "") || 0;
@@ -170,7 +170,7 @@ export const turnLimits = operation({
       const model = limitModel(text), asked = Date.parse(a.lastUserMessageAt ?? ""), stated = STATED.test(text);
       if (model === "" && !LIMIT.test(text)) return [];
       return [{ id, ...(model === "" ? {} : { model }), until: d.limitReset.run({ input: { text, at } }), ...(stated ? { stated: true as const } : {}),
-        ...(input.all && asked > 0 && (stated || !DATED.test(text)) ? { agent: a.id, asked, said: text, changed: at } : {}) }];
+        ...(input.all && asked > 0 && (stated || !DATED.test(text)) ? { agent: a.id, asked, said: text, changed } : {}) }];
     });
   },
 });
