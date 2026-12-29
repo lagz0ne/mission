@@ -509,3 +509,38 @@ test("a hidden dial that never opens does not grow the health delay: the next op
     await app.close();
   }
 });
+
+test("the first dial goes out when ws.client starts after offlineSocket, as browser.tsx does", async () => {
+  const link: { events: EventTarget; dial?: Dial } = { events: new EventTarget() };
+  let dials = 0;
+  const probe = capsule({
+    label: "test.socket.probe",
+    hooks: {
+      async start({ run, next }) {
+        await run(ws.client.call, { input }, { role: "worker", explain: "first dial" }).catch(() => undefined);
+        return next();
+      },
+    },
+  });
+  const app = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      offlineSocket({ link }),
+      ws.client({
+        url: "ws://127.0.0.1:59999/rpc",
+        socket: (url) => {
+          const dial = link.dial;
+          if (!dial) throw new Error("socket dial not ready");
+          dials += 1;
+          return dial(url, { generation: 0 }, link.events, false, (one) => new WebSocket(one));
+        },
+      }),
+      probe,
+    ],
+  }).ready;
+  try {
+    expect(dials).toBe(1);
+  } finally {
+    await app.close();
+  }
+});
