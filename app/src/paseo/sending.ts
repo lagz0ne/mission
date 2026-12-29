@@ -266,32 +266,35 @@ const sendOnce = operation({
   },
 });
 
+/** Whether the row names an ask or a pin to check. */
+const carryNamedOf = operation({
+  label: "paseo.chat.waitNamed",
+  input: z.object({ ask: z.optional(z.string()), pin: z.optional(z.string()) }),
+  run: (_, { input }) => input.ask !== undefined || input.pin !== undefined,
+});
+
 /** Wait for the link when the row waits; a fresh row goes at once. */
 const carryWait = operation({
   label: "paseo.chat.waitTurn",
   input: z.object({ agent: z.string(), id: z.string(), mark: z.number() }),
-  depends: { outbox: outbox.controller, turn: linkTurn, check: questionCheck, wake: linkWake },
-  run: async ({ outbox, turn, check, wake }, { input }) => {
+  depends: {
+    outbox: outbox.controller,
+    turn: linkTurn,
+    check: questionCheck,
+    wake: linkWake,
+    named: carryNamedOf,
+  },
+  run: async ({ outbox, turn, check, wake, named }, { input }) => {
     const row = outbox.of({ agent: input.agent, id: input.id }).get();
 
     if (!row) return { kind: "gone" } as const;
     if (!row.waitingLink) return { kind: "go" } as const;
 
-    let mark = input.mark;
-    for (;;) {
-      const step = await turn.run({ input: { agent: input.agent, id: input.id, mark } });
-      if (step.kind !== "go") return step;
-      const now = outbox.of({ agent: input.agent, id: input.id }).get();
-      if (!now) return { kind: "gone" } as const;
-      if (now.ask === undefined && now.pin === undefined) return { kind: "go" } as const;
+    const afterCheck = (kind: "stands" | "changed" | "link" | "failed", now: Outgoing) => {
+      if (kind === "link") return { kind: "link" } as const;
+      if (kind === "stands") return { kind: "go" } as const;
 
-      const checked = await check.run({ input: { ask: now.ask, pin: now.pin } });
-      if (checked.kind === "link") {
-        mark = wake.seen();
-        continue;
-      }
-      if (checked.kind === "stands") return { kind: "go" } as const;
-      if (checked.kind === "failed") {
+      if (kind === "failed") {
         outbox.set({
           ...now,
           stand: "unsent",
@@ -301,6 +304,7 @@ const carryWait = operation({
           reason: "",
           over: false,
         });
+
         return {
           kind: "failed",
           error: "Could not check the question.",
@@ -308,6 +312,7 @@ const carryWait = operation({
           plain: "Could not check the question.",
         } as const;
       }
+
       outbox.set({
         ...now,
         stand: "unsent",
@@ -318,12 +323,29 @@ const carryWait = operation({
         answer: false,
         over: true,
       });
+
       return {
         kind: "failed",
         error: "The question changed.",
         unsent: true,
         plain: "The question changed.",
       } as const;
+    };
+
+    let mark = input.mark;
+    for (;;) {
+      const step = await turn.run({ input: { agent: input.agent, id: input.id, mark } });
+      if (step.kind !== "go") return step;
+
+      const now = outbox.of({ agent: input.agent, id: input.id }).get();
+      if (!now) return { kind: "gone" } as const;
+      if (!named.run({ input: { ask: now.ask, pin: now.pin } })) return { kind: "go" } as const;
+
+      const checked = await check.run({ input: { ask: now.ask, pin: now.pin } });
+      const next = afterCheck(checked.kind, now);
+      if (next.kind !== "link") return next;
+
+      mark = wake.seen();
     }
   },
 });
