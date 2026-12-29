@@ -69,11 +69,12 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | A kept answer is lost on reload | closed, `3180c631` |
    | Two cards under one ask share the wrong pin | closed, `f4237497` |
    | 3a: the server call `question.stands` | committed, `72861478` |
-   | 3b: ask it after every wait, before the send | code committed and pushed, `d06dad9b`; types clean. The lead read an earlier state of it, not the last one; no reviewer has read it |
+   | 3b: ask it after every wait, before the send | code pushed, head `cdddf0fc`; types clean. No reviewer has read it, and the lead has not read `d06dad9b` and `cdddf0fc` |
    | Tests of 3b | not written: the server says changed while the tab has the old copy (card; text answer between note and telling; Send again that waits); the link lost again during the check; another fault of the check |
-   | `tinker check --no-tests` | red on `d06dad9b`, 26 findings: complexity and body-steps in `answer.ts` (227, 236, 391), `ledgers.server.ts` (575, 592) and others. Move parts into operations of their own; no exception in `tinker.json` |
+   | `tinker check --no-tests` | red on `cdddf0fc`, 22 findings left; `answer.ts` is clean, the next is `ledgers.server.ts` (575, 592). Move parts into operations of their own; no exception in `tinker.json` |
    | Whole files after 3b | not run. Browser: send-fast, pins, send-unconfirmed, any-files, same-id. Server: board, relay, genui-route |
-   | Next command | in `app/`: `node_modules/.bin/tinker check --no-tests`; mend its findings, then the tests above. Rebase on main (`94198eb5`) before the full check |
+   | pins and send-fast browser files on `cdddf0fc` | no result: the command waited for the heavy lock and the doer's tool ended it after 420 s. Start `step.sh` with test files in the background and watch its log |
+   | Next command | give the order in evidence `answer-send/order-52.md` to the new doer, from step 1, second file. It uses `answer-send/step.sh`. Then rebase on main (`94198eb5`) before the full check |
    | Second review by Astra or Fable, full check, probe, ship | open |
 
    Order for 3b: `card-sends.ts` cardWait, `answer.ts` note and tell (tell only when `newer` is true), `sending.ts` carryWait for rows with an ask or pin. A link fault with
