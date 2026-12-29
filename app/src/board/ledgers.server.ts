@@ -13,7 +13,6 @@ import type { Line } from "@repo/src/mission/types.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { readAskKey, readPinKey } from "./question-key";
 import {
   boardApi,
   type ChatPins,
@@ -30,6 +29,7 @@ import {
   pins,
   pinsApi,
 } from "./contract";
+import { readAskKey, readPinKey } from "./question-key";
 
 // The ledgers, read through the mission tools of the repo (`../src/mission`): the same reader and
 // the same road as the command line. Two writes: the human's answer to an ask, as `mission note`, and a pin the human
@@ -567,53 +567,125 @@ export const pinsIn = operation({
   },
 });
 
+/** The ask and pin keys a check names, when they read. */
+const standsKeysOf = operation({
+  label: "ledgers.stands.keys",
+  input: boardApi["question.stands"].input,
+  run: (_, { input }) => {
+    const ask = input.ask === undefined ? undefined : readAskKey(input.ask);
+    const pin = input.pin === undefined ? undefined : readPinKey(input.pin);
+
+    return { ask, pin };
+  },
+});
+
+/** Whether a key the check names did not read. */
+const standsMissingOf = operation({
+  label: "ledgers.stands.missing",
+  input: z.object({
+    asked: z.boolean(),
+    ask: z.boolean(),
+    pinned: z.boolean(),
+    pin: z.boolean(),
+  }),
+  run: (_, { input }) => (input.asked && !input.ask) || (input.pinned && !input.pin),
+});
+
+/** Whether the check names neither an ask nor a pin. */
+const standsNoneOf = operation({
+  label: "ledgers.stands.none",
+  input: z.object({ ask: z.boolean(), pin: z.boolean() }),
+  run: (_, { input }) => !input.ask && !input.pin,
+});
+
+/** Whether the ask a waited reply names still stands, read fresh under the road lock. */
+const askStandOf = operation({
+  label: "ledgers.stands.ask",
+  input: z.object({ project: z.string(), slug: z.string(), leg: z.string(), since: z.string() }),
+  depends: { dir: ledgerDir, host: host.required, readLedger, legs },
+  run: async (d, { input }) => {
+    if (input.slug === "reporter") return "missing" as const;
+
+    const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
+    if (!d.host.get().exists(file)) return "missing" as const;
+
+    const free = await d.host.get().flock(`${file}.road.lock`, 20);
+    if (free === "busy") throw new Error("the road is busy");
+
+    try {
+      const lines = d.readLedger.run({ input: file });
+      const road = d.legs.run({ input: lines });
+      const one = road.find((leg) => leg.leg === input.leg);
+      if (one?.state !== "ask") return "missing" as const;
+
+      return one.at === input.since ? ("stands" as const) : ("newer" as const);
+    } finally {
+      await free();
+    }
+  },
+});
+
+/** Whether the pin a waited reply names still stands, read fresh under the road lock. */
+const pinStandOf = operation({
+  label: "ledgers.stands.pin",
+  input: z.object({ project: z.string(), slug: z.string(), name: z.string(), at: z.string() }),
+  depends: { dir: ledgerDir, host: host.required, pinsIn },
+  run: async (d, { input }) => {
+    const file = `${d.dir}/${input.project}/${input.slug}.jsonl`;
+    if (!d.host.get().exists(file)) return false;
+
+    const free = await d.host.get().flock(`${file}.road.lock`, 20);
+    if (free === "busy") throw new Error("the road is busy");
+
+    try {
+      return d.pinsIn
+        .run({ input: file })
+        .some((one) => one.pin === input.name && one.at === input.at);
+    } finally {
+      await free();
+    }
+  },
+});
+
 /** Whether the ask or pin a waited reply names still stands, read fresh under the road lock. */
 export const standsOf = operation({
   label: "ledgers.stands",
   input: boardApi["question.stands"].input,
-  depends: { dir: ledgerDir, host: host.required, readLedger, legs, pinsIn },
+  depends: {
+    keysOf: standsKeysOf,
+    missingOf: standsMissingOf,
+    noneOf: standsNoneOf,
+    askStand: askStandOf,
+    pinStand: pinStandOf,
+  },
   run: async (d, { input }) => {
-    const ask = input.ask === undefined ? undefined : readAskKey(input.ask);
-    const pin = input.pin === undefined ? undefined : readPinKey(input.pin);
-    const missing = { kind: "changed", newer: false } as const;
-    if ((input.ask !== undefined && !ask) || (input.pin !== undefined && !pin)) return missing;
-    if (!ask && !pin) return { kind: "stands" } as const;
+    const keys = d.keysOf.run({ input });
+    const missing = d.missingOf.run({
+      input: {
+        asked: input.ask !== undefined,
+        ask: keys.ask !== undefined,
+        pinned: input.pin !== undefined,
+        pin: keys.pin !== undefined,
+      },
+    });
+    if (missing) return { kind: "changed", newer: false } as const;
 
-    const locked = async <T>(file: string, look: () => T): Promise<T> => {
-      const free = await d.host.get().flock(`${file}.road.lock`, 20);
-      if (free === "busy") throw new Error("the road is busy");
-      try {
-        return look();
-      } finally {
-        await free();
-      }
-    };
+    const none = d.noneOf.run({
+      input: { ask: keys.ask !== undefined, pin: keys.pin !== undefined },
+    });
+    if (none) return { kind: "stands" } as const;
 
-    if (ask) {
-      if (ask.slug === "reporter") return missing;
-      const file = `${d.dir}/${ask.project}/${ask.slug}.jsonl`;
-      if (!d.host.get().exists(file)) return missing;
-      const state = await locked(file, () => {
-        const lines = d.readLedger.run({ input: file });
-        const road = d.legs.run({ input: lines });
-        return road.find((one) => one.leg === ask.leg)?.state === "ask"
-          ? road.find((one) => one.leg === ask.leg)?.at === ask.since
-            ? ("stands" as const)
-            : ("newer" as const)
-          : ("closed" as const);
-      });
-      if (state === "closed") return missing;
+    if (keys.ask) {
+      const state = await d.askStand.run({ input: keys.ask });
+      if (state === "missing") return { kind: "changed", newer: false } as const;
       if (state === "newer") return { kind: "changed", newer: true } as const;
     }
 
-    if (pin) {
-      const file = `${d.dir}/${pin.project}/${pin.slug}.jsonl`;
-      if (!d.host.get().exists(file)) return missing;
-      const there = await locked(file, () =>
-        d.pinsIn.run({ input: file }).some((one) => one.pin === pin.name && one.at === pin.at),
-      );
-      if (!there) return missing;
+    if (keys.pin) {
+      const there = await d.pinStand.run({ input: keys.pin });
+      if (!there) return { kind: "changed", newer: false } as const;
     }
+
     return { kind: "stands" } as const;
   },
 });
@@ -829,7 +901,14 @@ export const follow = resource({
 export const ledgers = capsule({
   label: "ledgers",
   config: { dir: ledgerDir.required, host: host.required },
-  exports: { read: readBoard, detail: detailOf, stands: standsOf, answer: answerOf, unpin: unpinOf, follow },
+  exports: {
+    read: readBoard,
+    detail: detailOf,
+    stands: standsOf,
+    answer: answerOf,
+    unpin: unpinOf,
+    follow,
+  },
   hooks: {
     async start({ next, load }) {
       const done = await next();
