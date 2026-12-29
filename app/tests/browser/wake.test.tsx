@@ -329,10 +329,13 @@ test("reconnect: messages with no reply are dropped at 12 s, once", async () => 
   try {
     server.controller(lag).set(60_000);
     window.dispatchEvent(new Event("online"));
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 7; i += 1) {
       await pass(1_500);
       wire.current?.dispatchEvent(new Event("message"));
     }
+    expect(dropped()).toBe(0);
+    await pass(1_500);
+    wire.current?.dispatchEvent(new Event("message"));
     await expect.poll(dropped).toBe(1);
     await pass(1_000);
     expect(dropped()).toBe(1);
@@ -373,10 +376,13 @@ test("reconnect: one message at 0.5 s then silence drops at 4.5 s", async () => 
 
 test("reconnect: a page hidden in the wait is not dropped", async () => {
   const { server, close, dropped, pass } = await open();
-  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   try {
     server.controller(lag).set(60_000);
     window.dispatchEvent(new Event("online"));
+    await pass(500);
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
     await pass(4_000);
     expect(dropped()).toBe(0);
   } finally {

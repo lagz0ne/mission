@@ -466,7 +466,7 @@ test("a hidden dial closed on the show is not a failed handshake; the next shown
   }
 });
 
-test("a hidden dial that never opens does not grow the health delay: the next open ends the pause and resets the wait", async () => {
+test("a hidden dial that never opens does not grow the health delay: an open ends the pause but does not reset the wait", async () => {
   const events = new EventTarget();
   const clock = makeTestClock({ now: 0 });
   const sent: string[] = [];

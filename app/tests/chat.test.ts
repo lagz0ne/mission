@@ -1897,12 +1897,12 @@ test("one bulk write replaces a chat page, retaining identical rows and the firs
 
 test("a chat's first answer is kept and drawn when its server becomes known as the same one and doers are told", async () => {
   const fake = fakeDaemon();
-  const firstRead = Promise.withResolvers<object>();
+  const firstRead = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
   const timeline = fake.link.timeline.bind(fake.link);
   let asks = 0;
   fake.link.timeline = (...args) => {
     asks += 1;
-    return asks === 1 ? (firstRead.promise as ReturnType<typeof timeline>) : timeline(...args);
+    return asks === 1 ? firstRead.promise : timeline(...args);
   };
   const { live, tab, server, backend } = await start(fake);
   await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
@@ -1934,7 +1934,7 @@ test("a chat's first answer is kept and drawn when its server becomes known as t
 
 test("a chat's old answer in flight is not drawn when its server really differs", async () => {
   const fake = fakeDaemon();
-  const firstRead = Promise.withResolvers<object>();
+  const firstRead = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
   const timeline = fake.link.timeline.bind(fake.link);
   let asks = 0;
   const other = JSON.parse(JSON.stringify(page));
@@ -1946,8 +1946,8 @@ test("a chat's old answer in flight is not drawn when its server really differs"
   fake.link.timeline = (...args) => {
     asks += 1;
     return asks === 1
-      ? (firstRead.promise as ReturnType<typeof timeline>)
-      : (Promise.resolve(other) as ReturnType<typeof timeline>);
+      ? firstRead.promise
+      : Promise.resolve(other);
   };
   const { live, tab } = await start(fake);
   const first = switchTo(live, "a1");
@@ -1967,12 +1967,12 @@ test("a chat's old answer in flight is not drawn when its server really differs"
 
 test("a chat's first answer is kept when its server becomes known as the same one and far leads are told", async () => {
   const fake = fakeDaemon();
-  const firstRead = Promise.withResolvers<object>();
+  const firstRead = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
   const timeline = fake.link.timeline.bind(fake.link);
   let asks = 0;
   fake.link.timeline = (...args) => {
     asks += 1;
-    return asks === 1 ? (firstRead.promise as ReturnType<typeof timeline>) : timeline(...args);
+    return asks === 1 ? firstRead.promise : timeline(...args);
   };
   const { live, tab, server, backend } = await start(fake);
   await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
