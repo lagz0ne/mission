@@ -55,7 +55,8 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    Then code check, second review, and `woken-grid-probe.ts` on its build: all 15 sends must arrive exactly once. Delete `$cache/m-answer-send-build` after it.
 3. `ask-flow-ok`, Q83, with the human since 02:36 UTC. "The pinned question and answer ux is impossible to use." 17 pictures in `ask-flow/pic/`.
    After a yes: `ask-flow-build`. The app draws the choices itself, not the plugin. Own answer and Close work also while the choices load.
-4. `doers-in-list`: "they should be shown in the chat list". A phone picture for the human first.
+4. `doers-in-list`: the human chose B on 29 December, 04:24 UTC (Q84): doers in the Chats page among the other chats, newest first.
+   Build it as in `doers-in-list/doers-B-light.png`, after release 52.
 5. `composer-line`: vendor icon, small model name, account number as a badge on the ring at half past four. The words of the human are on the leg.
    Phone and desktop pictures first.
    After it `role-settings`: a page where the human sets lead, doer and reviewer (model, login) and sees which setting holds. The human's words are on
