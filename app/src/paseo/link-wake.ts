@@ -21,33 +21,50 @@ export const waitLinkWhy = "Waited too long for the connection.";
  */
 export const linkWake = resource({
   label: "paseo.linkWake",
-  depends: { rounds: linkRounds.controller, pongs: pongRounds.controller, screen },
-  factory: ({ rounds, pongs, screen }, { defer }) => {
+  depends: { rounds: linkRounds.controller, pongs: pongRounds.controller },
+  factory: ({ rounds, pongs }, { defer }) => {
     const waiters = new Set<() => void>();
     let seen = 0;
+    let stopListeners: (() => void) | undefined;
+
     const wake = () => {
       seen += 1;
-      const all = [...waiters];
-      waiters.clear();
-      for (const done of all) done();
+      for (const done of [...waiters]) done();
+    };
+    const stop = () => {
+      if (waiters.size > 0 || !stopListeners) return;
+      stopListeners();
+      stopListeners = undefined;
     };
 
+    const listen = () => {
+      if (stopListeners || typeof document === "undefined") return;
+
+      const stops: (() => void)[] = [];
+      const onVisible = () => {
+        if (document.visibilityState !== "hidden") wake();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      stops.push(() => document.removeEventListener("visibilitychange", onVisible));
+      if (typeof window !== "undefined") {
+        const onSocket = (event: Event) => {
+          if (event instanceof CustomEvent && event.detail === true) return wake();
+        };
+        const onOnline = () => wake();
+        window.addEventListener(socketEvent, onSocket);
+        window.addEventListener("online", onOnline);
+        stops.push(() => {
+          window.removeEventListener(socketEvent, onSocket);
+          window.removeEventListener("online", onOnline);
+        });
+      }
+      stopListeners = () => {
+        for (const each of stops) each();
+      };
+    };
     defer(rounds.watch(wake));
     defer(pongs.watch(wake));
-    defer(screen.watch(() => void (screen.visible() ? wake() : undefined)));
-
-    if (typeof window !== "undefined") {
-      const onSocket = (event: Event) => {
-        if (event instanceof CustomEvent && event.detail === true) return wake();
-      };
-      const onOnline = () => wake();
-      window.addEventListener(socketEvent, onSocket);
-      window.addEventListener("online", onOnline);
-      defer(() => {
-        window.removeEventListener(socketEvent, onSocket);
-        window.removeEventListener("online", onOnline);
-      });
-    }
+    defer(() => stopListeners?.());
     return {
       wait: (signal: AbortSignal) =>
         new Promise<void>((done) => {
@@ -55,10 +72,12 @@ export const linkWake = resource({
             done();
             return;
           }
+          listen();
           const finish = () => {
-            waiters.delete(finish);
+            if (!waiters.delete(finish)) return;
             signal.removeEventListener("abort", finish);
             done();
+            stop();
           };
           waiters.add(finish);
           signal.addEventListener("abort", finish, { once: true });
@@ -114,36 +133,76 @@ const linkState = operation({
   },
 });
 
+/** Whether the row still waits for the link. */
+const linkStill = operation({
+  label: "paseo.linkStill",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    const one = outbox.of({ agent: input.agent, id: input.id }).get();
+
+    return !!one && one.stand === "waiting" && one.waitingLink;
+  },
+});
+
+/** Whether a pause may wait, and for how long. */
+const linkBound = operation({
+  label: "paseo.linkBound",
+  input: z.object({ agent: z.string(), id: z.string(), mark: z.number() }),
+  depends: { still: linkStill, screen, left: linkLeft },
+  run: ({ still, screen, left }, { input }) => {
+    if (!still.run({ input })) return { kind: "gone" } as const;
+
+    const remaining = screen.visible() ? left.run({ input }) : null;
+    if (screen.visible() && remaining === null) return { kind: "gone" } as const;
+    if (remaining !== null && remaining <= 0) return { kind: "go" } as const;
+
+    return { kind: "wait", remaining } as const;
+  },
+});
+
 /** Wait for a link signal, or one slow look while the page shows; none while hidden. */
 const linkPause = operation({
   label: "paseo.linkPause",
   input: z.object({ agent: z.string(), id: z.string(), mark: z.number() }),
-  depends: { wake: linkWake, screen, left: linkLeft },
-  run: async ({ wake, screen, left }, { input, clock, signal }) => {
+  depends: { outbox: outbox.controller, still: linkStill, bound: linkBound, wake: linkWake },
+  run: async ({ outbox, still, bound, wake }, { input, clock, signal }) => {
     if (signal.aborted) return { kind: "gone" } as const;
     if (wake.seen() !== input.mark) return { kind: "go" } as const;
 
-    if (!screen.visible()) {
-      await wake.wait(signal);
-      if (signal.aborted) return { kind: "gone" } as const;
-
-      return { kind: "go" } as const;
-    }
-
-    const remaining = left.run({ input });
-
-    if (remaining === null) return { kind: "gone" } as const;
-    if (remaining <= 0) return { kind: "go" } as const;
+    const ready = bound.run({ input });
+    if (ready.kind !== "wait") return { kind: ready.kind } as const;
 
     const local = new AbortController();
     const stop = AbortSignal.any([signal, local.signal]);
-    const woke = wake.wait(stop);
-    const look = clock.sleep(Math.min(waitLinkLook, remaining), stop);
-    await Promise.race([woke, look.catch(() => undefined)]);
-    local.abort();
-    if (signal.aborted) return { kind: "gone" } as const;
+    let off: (() => void) | undefined;
+    const gone = new Promise<"gone">((done) => {
+      const check = () => {
+        if (!still.run({ input })) done("gone");
+      };
 
-    return { kind: "go" } as const;
+      off = outbox.of({ agent: input.agent, id: input.id }).watch(check);
+      check();
+    });
+    try {
+      const woke = wake.wait(stop);
+      const look =
+        ready.remaining === null
+          ? new Promise<never>(() => undefined)
+          : clock.sleep(Math.min(waitLinkLook, ready.remaining), stop);
+      const result = await Promise.race([
+        gone,
+        woke.then(() => "go" as const),
+        look.catch(() => undefined),
+      ]);
+
+      if (signal.aborted || !still.run({ input })) return { kind: "gone" } as const;
+
+      return { kind: "go" } as const;
+    } finally {
+      off?.();
+      local.abort();
+    }
   },
 });
 
