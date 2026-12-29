@@ -730,8 +730,10 @@ export async function cmdAdopt(c: Ctx, a: string[]): Promise<number> {
     let g = 0;
     for (const x of lsRows(await P.agents("ls"), { project: m.p, mission: m.s })) { const n = x.labels.gen ? Number(x.labels.gen) : 0; if (Number.isFinite(n) && n > g) g = n; }
     const gen = String(g + 1);
+    const file = lfile(c, m), restarting = isParked(readLedger(file));
     await P.updateAgent(me, { name: title(m), labels: { project: m.p, mission: m.s, role: "lead", gen } });
     const row = (await P.agents("ls")).find((x) => x.id === me), w = row ? S(row.workspaceId) : "";
+    if (restarting) append(file, { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: RESTARTED });
     await noteHome(c, P, m, me);
     let mine = await wsFind(P, m);
     if (mine === "") {
@@ -763,6 +765,8 @@ export async function cmdReporter(c: Ctx, a: string[]): Promise<void> {
     mkdirSync(hand, { recursive: true });
     if (!existsSync(`${hand}/README.md`)) writeFileSync(`${hand}/README.md`, REPORTER_README + "\n");
     if (reuse) { c.w(reuse); return; }
+    const file = lfile(c, m), restarting = isParked(readLedger(file));
     await spawn(c, P, m, "1", "", projectChatPrompt(m, existsSync(`${hand}/reporter.md`), rules(m, c.cfg)), true);
+    if (restarting) append(file, { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: RESTARTED });
   } finally { await free(); }
 }

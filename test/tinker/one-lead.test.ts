@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isParked, RESTARTED } from "../../shared/review.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
@@ -1090,3 +1091,29 @@ for (const core of ["run", "old", "linked"] as const) test(core + ": a retired m
   await note("human: try B");
   expect(lines().at(-1)).toMatchObject({ kind: "leg", leg: "c", state: "now", review: "building", worker: "d1" });
 }));
+
+const parkedStep = { t: "2026-12-14T10:00:00Z", by: "human", kind: "step", stream: "-", text: "retired: parked" };
+test("old retained checkout and reporter work show a live lead, unlike notes and incoming mail", () => {
+  const agent = { by: "paseo-1234567" };
+  const quiet = [parkedStep, { ...agent, kind: "msg" }, { ...agent, kind: "note", text: "human: fix" },
+    { by: "human", kind: "note", text: "decided: mission changed" }, { ...agent, kind: "leg", state: "now", worker: "d" }];
+  expect(isParked(quiet)).toBe(true);
+  for (const work of [{ kind: "leg", state: "done" }, { kind: "leg", state: "next" }, { kind: "sent" }]) {
+    const live = [...quiet, { ...agent, ...work }];
+    expect(isParked(live)).toBe(false);
+    expect(isParked([...live, parkedStep])).toBe(true);
+  }
+});
+for (const core of ["run", "old"] as const) for (const action of ["adopt", "reporter"])
+  test(core + ": " + action + " records a restart of a parked mission", inWorld(async w => {
+    const file = join(w.led, action === "adopt" ? "gamma/far.jsonl" : "gamma/reporter.jsonl");
+    writeFileSync(file, JSON.stringify(parkedStep) + "\n");
+    if (action === "adopt") {
+      chatHere(w);
+      expect((await (core === "run" ? adopt(w) : w.oldAs("c4a70001", "adopt", KEY))).code).toBe(0);
+    } else {
+      expect((await w[core]("reporter", "gamma")).code).toBe(0);
+      expect((await w[core]("reporter", "gamma")).code).toBe(0);
+    }
+    expect(readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l).text)).toEqual([parkedStep.text, RESTARTED]);
+  }));
