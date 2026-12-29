@@ -1247,7 +1247,7 @@ test("both keepers remember a superseded stated reset after restart, without hid
     const good = agent("ok", { provider: "claude", lastUserMessageAt: at(-30000), updatedAt: at(-20000) });
     t.h.agents.push(hit);
     t.port.timeline = async id => ({ whole: true, entries: id === "hit" ? [{ type: "assistant_message", error: true, at: hit.updatedAt! }]
-      : [{ type: "user_message", at: good.lastUserMessageAt! }, { type: "assistant_message", at: at(-25000) }] });
+      : [{ type: "user_message", at: good.lastUserMessageAt!, proof: "prompt" }, { type: "assistant_message", at: at(-25000), proof: "reply" }] });
     const held = () => kept.memory.limits("home", [], ["claude"]).length;
     await t[by]();
     expect(held()).toBe(1);
@@ -1262,4 +1262,25 @@ test("both keepers remember a superseded stated reset after restart, without hid
     await t[by]();
     expect(held()).toBe(1);
   }
+});
+
+test("stated proof on a hanging host leaves the next host its watch", async () => {
+  const home = daemon("home"), far = daemon("smith"), t = watch({ hosts: [home, far], callMs: 20 });
+  t.box.pct = 99;
+  home.agents.push(agent("hit", { provider: "claude-longterm", status: "error", lastError: "You've hit your session limit · resets 11am (UTC)", lastUserMessageAt: at(-50000), updatedAt: at(-40000) }),
+    agent("ok", { provider: "claude-longterm", lastUserMessageAt: at(-30000), updatedAt: at(-20000) }));
+  let release!: () => void, enter!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; }), started = new Promise<void>(resolve => { enter = resolve; });
+  let reached = false;
+  home.port.timeline = async id => {
+    if (id === "ok") { enter(); await gate; }
+    return { whole: true, entries: id === "hit" ? [{ type: "assistant_message", error: true, at: at(-40000) }] : [] };
+  };
+  far.port.agents = async () => { reached = true; return far.agents; };
+  const look = t.w.look();
+  try {
+    await started;
+    await Bun.sleep(120);
+    expect(reached).toBe(true);
+  } finally { release(); await look; }
 });

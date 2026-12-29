@@ -64,7 +64,7 @@ const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, (?:\d{4}, )?)?\d{1
 export const REFUSED_MS = REFUSED_WEEK_MS;
 /** An error whose prompt is older than this starts no refusal: its agent only stands there, and the login may work since. */
 export const REFUSED_NEW_MS = 24 * 3600_000;
-const SESSION_MS = 5 * 3600_000;
+export const SESSION_MS = 5 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 /** How long after its turn stopped an agent's last change may come, for a limit whose reset may be a day ahead. */
 const LATE_MS = 5 * 60_000;

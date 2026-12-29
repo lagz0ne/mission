@@ -1446,3 +1446,30 @@ for (const queued of [false, true]) test("late rotation bounds unread history at
     if (!queued) expect(w.calls[2]!.messageId).not.toBe(original);
   } finally { w.close(); }
 });
+
+test("a Codex doer answer after an early weekly reset frees the fallback before the five-hour guess", async () => {
+  const failed = Date.parse("2026-12-28T22:40:00Z"), now = Date.parse("2026-12-28T23:40:00Z");
+  const iso = (time: number) => new Date(time).toISOString(), until = Date.parse("2026-12-29T03:40:00Z");
+  const answer = { ...lead("doer", "codex", "idle"), labels: { role: "doer" }, lastUserMessageAt: iso(now - 10000), updatedAt: iso(now) };
+  const error = { ...lead("hit", "codex", "error"), labels: {}, lastUserMessageAt: iso(failed - 10000), updatedAt: iso(failed), lastError: "You've hit your usage limit" };
+  let replied = false;
+  const moved: string[] = [];
+  const port = { agents: async () => [error, answer, { ...lead("lead", "claude", "running"), mode: "auto" }],
+    usage: async () => [used("claude", [99, iso(now + 3600000)]), used("codex", [0, iso(now + 7 * 86400000)])],
+    providerModes: async () => ({ codex: ["auto-review"] }),
+    timeline: async (id: string) => ({ whole: true, entries: id === "hit" ? [{ type: "assistant_message", at: iso(failed), error: true }]
+      : id === "doer" && replied ? [{ type: "user_message", at: iso(now - 10001), proof: "prompt" }, { type: "assistant_message", at: iso(now - 5000), proof: "reply" }] : [] }),
+    switchProvider: async (id: string, to: { provider: string }) => { moved.push(id + " to " + to.provider); },
+  } as unknown as PaseoPort;
+  const memory = accountMemory(() => now, { read: () => ({ version: 1, outs: [["home", [["codex", { at: failed, until }]]]] }), write: () => {} });
+  const k = keepAccounts({ cfg: { ...base, rotation: { accounts: ["claude"], switchAt: 95, fallback: ["codex"] } }, memory,
+    ports: async () => ({ ports: [{ name: "home", id: "home", port }], close: async () => {} }), now: () => now, everyMs: 0 });
+  try {
+    await k.look();
+    expect(moved).toEqual([]);
+    replied = true;
+    await k.look();
+    expect(moved).toEqual(["lead to codex"]);
+    expect(memory.limits("home", [], ["codex"])).toEqual([]);
+  } finally { k.close(); }
+});

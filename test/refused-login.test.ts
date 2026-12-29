@@ -41,8 +41,8 @@ function box(b = 10, file?: string) {
   };
   const answer = (a: PortAgent, asked = w.now): void => {
     Object.assign(a, { status: "idle", lastError: undefined, lastUserMessageAt: iso(asked), updatedAt: iso(asked + 3000) });
-    item(a, { type: "user_message", at: iso(asked) });
-    item(a, { type: "assistant_message", at: iso(asked + 2000) });
+    item(a, { type: "user_message", at: iso(asked), proof: "prompt" });
+    item(a, { type: "assistant_message", at: iso(asked + 2000), proof: "reply" });
   };
   const turn = (a: PortAgent): void => (w.dead.has(a.provider ?? "") ? fail(a) : answer(a));
   const read = (id: string, usedPct: number): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "w", usedPct, resetsAt: "" }] });
@@ -112,7 +112,7 @@ test("what is no answer after the refusal shows nothing: the prompt, the daemon'
 test("the daemon's word on a failed turn, which it keeps as a message of the model, is marked in the timeline", async () => {
   const entries = [{ type: "user_message", text: "go" }, { type: "assistant_message", text: "[System Error] " + NO_LOGIN }, { type: "assistant_message", text: "It said [System Error] before" }].map((item) => ({ item, timestamp: iso(NOW) }));
   const port = portOn({ fetchAgentTimeline: async () => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, hasOlder: false, entries }) });
-  expect((await port.timeline?.("a", 8))?.entries).toEqual([{ type: "user_message", at: iso(NOW) }, { type: "assistant_message", at: iso(NOW), error: true }, { type: "assistant_message", at: iso(NOW) }]);
+  expect((await port.timeline?.("a", 8))?.entries).toEqual([{ type: "user_message", at: iso(NOW), proof: "prompt" }, { type: "assistant_message", at: iso(NOW), error: true }, { type: "assistant_message", at: iso(NOW), proof: "reply" }]);
 });
 
 test("an error whose prompt is older than a day starts no refusal, with nothing else known of the account", async () => {
@@ -588,7 +588,7 @@ test("a stated limit stops moving a lead once the profile answers a later prompt
   }
 });
 
-test("only a completed answer after the error, on the profile and limited family, supersedes a stated reset", async () => {
+test("only an answer after the error, on the profile and limited family, supersedes a stated reset", async () => {
   for (const why of ["earlier", "equal", "running", "busy", "profile", "model", "unknown model", "no error time", "no reply", "system error", "tool", "switch", "unread", "heartbeat", "account"]) {
     const t = box(), old = t.add("old", "claude", "error", { labels: {} });
     t.fail(old, NOW - MIN, why === "account" ? ACCOUNT_RESET : OPUS_RESET);
@@ -610,7 +610,7 @@ test("only a completed answer after the error, on the profile and limited family
       t.port.timeline = async (id, n) => { if (id === a.id) throw new Error("offline"); return read(id, n); };
     }
     await t.look();
-    expect([why, t.memory.limits("home", [], ["claude"]).length]).toEqual([why, ["heartbeat", "account"].includes(why) ? 0 : 1]);
+    expect([why, t.memory.limits("home", [], ["claude"]).length]).toEqual([why, ["heartbeat", "account", "running", "busy"].includes(why) ? 0 : 1]);
   }
 });
 
@@ -634,4 +634,57 @@ test("a reply after restart retires the old model error without clearing another
     expect(t.memory.models("home")).toEqual([{ id: "claude", model: "opus", until: NOW + MIN }]);
     expect(t.memory.full("home", null, 95)).toHaveLength(1);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+for (const mode of ["slash", "empty", "marked", "raw limit", "equal", "earlier", "missing", "wrong turn", "stopped", "progress", "running"]) {
+  test("stated proof uses the timeline prompt and model text: " + mode, async () => {
+    const t = box(), hit = t.add("hit", "claude", "error", { labels: {} });
+    t.fail(hit, NOW - HOUR, ACCOUNT_RESET);
+    const good = t.add("ok", "claude", mode === "running" ? "running" : "idle", {
+      labels: {}, updatedAt: iso(NOW), lastUserMessageAt: iso(NOW - MIN),
+    });
+    const prompt = mode === "equal" ? NOW - HOUR + 2000 : mode === "earlier" ? NOW - HOUR + 1999 : NOW - MIN - 2;
+    const entries = [
+      { timestamp: iso(prompt), turnId: "t", item: { type: "user_message", text: mode === "slash" ? "/compact" : "go" } },
+      { timestamp: iso(NOW - 500), turnId: mode === "wrong turn" ? "other" : "t", item: { type: "assistant_message",
+        text: mode === "empty" ? " " : mode === "raw limit" ? ACCOUNT_RESET : "Working", isError: mode === "marked" } },
+    ];
+    if (mode === "missing") entries.shift();
+    if (mode === "progress") entries.push({ timestamp: iso(NOW), turnId: "t", item: { type: "tool_call", text: "" } });
+    const p = portOn({ fetchAgentTimeline: async () => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasOlder: false, hasNewer: false, entries }) });
+    const read = t.port.timeline;
+    t.port.timeline = async (id, n) => id === good.id ? p.timeline!(id, n) : read(id, n);
+    await t.look();
+    expect(t.memory.limits("home", [], ["claude"])).toHaveLength(["stopped", "progress", "running"].includes(mode) ? 0 : 1);
+  });
+}
+
+for (const different of [false, true]) test("stated proof reconciles a failed read for its own prompt only, different=" + different, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "undated-")), file = join(dir, "memory");
+  try {
+    const one = box(10, file), two = () => box(10, file);
+    one.fail(one.add("hit", "claude", "error", { labels: {} }), NOW - HOUR, OPUS_RESET);
+    one.port.timeline = async () => { throw new Error("offline"); };
+    await one.look();
+    expect(one.memory.models("home")).toHaveLength(1);
+    const t = two();
+    t.fail(t.add("hit", "claude", "error", { labels: {} }), NOW - HOUR + Number(different), OPUS_RESET);
+    t.answer(t.add("good", "claude", "idle", { labels: {}, runtimeModel: OPUS }), NOW - MIN);
+    await t.look();
+    expect(two().memory.models("home")).toHaveLength(Number(different));
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
+test("stated proof reads only the newest four eligible replies in a look", async () => {
+  const t = box(), reads: string[] = [];
+  t.fail(t.add("hit", "claude", "error", { labels: {} }), NOW - HOUR, ACCOUNT_RESET);
+  for (let i = 0; i < 25; i++) {
+    const a = t.add("agent-" + i, "claude", "idle", { labels: {} });
+    t.answer(a, NOW - MIN + i);
+    t.w.items[a.id]!.pop();
+  }
+  const read = t.port.timeline;
+  t.port.timeline = async (id, n) => { if (id !== "hit") reads.push(id); return read(id, n); };
+  await t.look();
+  expect(reads).toEqual(["agent-24", "agent-23", "agent-22", "agent-21"]);
 });

@@ -3,12 +3,13 @@
 // that neither moves an agent the other just moved, and neither sends one to an account the other saw run out.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS } from "mission-core/accounts.ts";
-import type { PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
+import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS, SESSION_MS } from "mission-core/accounts.ts";
+import type { PaseoPort, PortAgent, PortTimelineItem, PortUsage } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
 import { afterLook, FILE_MS, fullLimits, keptRead, type LastRead } from "../shared/full-window.ts";
 import { AHEAD_MS, keptLimit, LONGEST_MS, sameModel } from "../shared/model-window.ts";
+import { PROFILES_MS, within } from "./token-room.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { MoveHolds } from "./move-holds.ts";
 
@@ -78,8 +79,8 @@ export interface AccountMemory {
    *  out when its prompt is older than REFUSED_NEW_MS: only that time says that a long turn failed now. A limit whose
    *  reset hangs on when its error came (said) is read again from that time, by reset; where the timeline does not show
    *  the error, the earliest reading of the same error holds, so a touch makes no limit longer. With agents,
-   *  look for completed replies to later prompts on the same host, profile and (for a model limit) model family. */
-  news(host: string, port: Pick<PaseoPort, "timeline">, found: Limit[], reset: (said: { text: string; at: number }) => number | Promise<number>, agents?: PortAgent[]): Promise<Limit[]>;
+   *  look for model replies to later prompts on the same host, profile and (for a model limit) model family. */
+  news(host: string, port: Pick<PaseoPort, "timeline">, found: Limit[], reset: (said: { text: string; at: number }) => number | Promise<number>, agents?: PortAgent[], callMs?: number): Promise<Limit[]>;
   /** The accounts of a host whose login was refused, and when. */
   refused(host: string): { id: string; at: number }[];
   /** The accounts of a host whose login works again after it was refused, and when the turn that showed it came. reads: only a
@@ -153,8 +154,11 @@ const SENT_MS = 7 * 86_400_000;
 /** One account that is out: until when, and when that was found. stated: the latest reset an error stated. */
 interface Hold { until: number; stated?: number }
 /** Separate dated errors from guesses and undated holds on the same slot. Keep the totals for older readers. */
-interface Out extends Hold { at: number; timed?: [failed: number, until: number][]; other?: Hold }
-function total(at: number, other: Hold | undefined, timed: [number, number][]): Out | undefined {
+// An error without a date keeps its agent and prompt identity until the date can be read.
+type Timed = [failed: number | string, until: number];
+const identity = (l: Limit) => l.stated && l.agent && l.asked ? JSON.stringify([l.agent, l.asked]) : undefined;
+interface Out extends Hold { at: number; timed?: Timed[]; other?: Hold }
+function total(at: number, other: Hold | undefined, timed: Timed[]): Out | undefined {
   if (!timed.length) return other && { at, ...other };
   const stated = Math.max(other?.stated ?? 0, ...timed.map(([, until]) => until));
   return { at, until: Math.max(other?.until ?? 0, stated), stated, timed, ...(other ? { other } : {}) };
@@ -162,7 +166,7 @@ function total(at: number, other: Hold | undefined, timed: [number, number][]): 
 // Without sound dates, keep the entire original hold.
 function restore(x: Out, raw: unknown): Out {
   const timed = get(raw, "timed"), other = get(raw, "other");
-  if (!Array.isArray(timed) || !timed.length || !timed.every(t => Array.isArray(t) && t.length === 2 && t.every(v => Number.isFinite(v) && v > 0))) return x;
+  if (!Array.isArray(timed) || !timed.length || !timed.every(t => Array.isArray(t) && t.length === 2 && (typeof t[0] === "string" || (Number.isFinite(t[0]) && t[0] > 0)) && Number.isFinite(t[1]) && t[1] > 0)) return x;
   const until = get(other, "until"), stated = get(other, "stated");
   if (other !== undefined && (typeof until !== "number" || (stated !== undefined && typeof stated !== "number"))) return x;
   const restored = total(x.at, typeof until === "number" ? { until, ...(typeof stated === "number" ? { stated } : {}) } : undefined, timed);
@@ -410,12 +414,13 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   };
   const refused = (host: string): { id: string; at: number }[] => ofHost(refusals, host);
   // when the error of an agent's prompt came, by its timeline: read once
+  type Read = (id: string) => Promise<PortTimelineItem[] | undefined>;
   const dates = new Map<string, { asked: number; at: number }>();
   /** The time of the error of an agent's prompt; 0: its timeline read and does not show one; null: it did not read. */
-  const errorAt = async (key: string, port: Pick<PaseoPort, "timeline">, agent: string, asked: number): Promise<number | null> => {
+  const errorAt = async (key: string, read: Read, agent: string, asked: number): Promise<number | null> => {
     const known = dates.get(key);
     if (known?.asked === asked) return known.at;
-    const items = (await port.timeline?.(agent, 8).catch(() => null))?.entries;
+    const items = await read(agent);
     if (!items) return null;
     const at = Math.max(0, ...items.filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
     if (at > 0) dates.set(key, { asked, at });
@@ -423,61 +428,100 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   };
   // the first reading of a limit whose error the timeline does not show, by agent. sure: the timeline read, and is not asked again
   const firsts = new Map<string, { asked: number; until: number; sure: boolean }>();
-  const dated = async (host: string, port: Pick<PaseoPort, "timeline">, l: Limit, reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit> => {
+  const dated = async (host: string, read: Read, l: Limit, reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit> => {
     // over by its latest reading: also by an earlier one
     if (!l.agent || !l.asked || !l.said || l.until <= now()) return l;
     const key = keyOf(host, l.agent), first = firsts.get(key), was = first?.asked === l.asked ? first : undefined;
-    const at = was?.sure ? 0 : await errorAt(key, port, l.agent, l.asked);
+    const at = was?.sure ? 0 : await errorAt(key, read, l.agent, l.asked);
     if (at) return { ...l, until: await reset({ text: l.said, at }), ...(l.stated ? { failedAt: at } : {}) };
     const until = Math.min(l.until, was?.until ?? Infinity);
     firsts.set(key, { asked: l.asked, until, sure: at === 0 });
     return { ...l, until };
   };
-  const superseded = (key: string, failed: number): boolean => failed < (answered.get(key)?.prompt ?? 0);
-  // Only look at turns which could end a stated hold. Compare the prompt, error and reply on the same host clock.
-  const replies = async (host: string, port: Pick<PaseoPort, "timeline">, limits: Limit[], agents: PortAgent[]): Promise<void> => {
+  const superseded = (key: string, failed: number | string | undefined): boolean => typeof failed === "number" && failed > 0 && failed < (answered.get(key)?.prompt ?? 0);
+  // Codex's five-hour guess encodes the host error time. Never apply that arithmetic to a stated reset or login refusal.
+  const failedAt = (slot: string, x: Hold | Limit) => {
+    if ("id" in x && (x.failedAt || x.refused !== undefined)) return x.failedAt;
+    return slot === "codex" && !x.stated && x.until > SESSION_MS ? x.until - SESSION_MS : undefined;
+  };
+  const replies = async (host: string, read: Read, limits: Limit[], agents: PortAgent[]): Promise<void> => {
     const pending = new Map<string, number>();
     const add = (slot: string, failed: number, until: number) => {
       if (until > now() && !superseded(keyOf(host, slot), failed)) pending.set(slot, Math.min(pending.get(slot) ?? Infinity, failed));
     };
-    for (const [slot, x] of outs.get(host) ?? []) for (const [failed, until] of x.timed ?? []) add(slot, failed, until);
-    for (const l of limits) if (l.failedAt) add(slotOf(l), l.failedAt, l.until);
+    for (const [slot, x] of outs.get(host) ?? []) {
+      for (const [failed, until] of x.timed ?? []) if (typeof failed === "number") add(slot, failed, until);
+      const at = failedAt(slot, x);
+      if (at) add(slot, at, x.until);
+    }
+    for (const l of limits) {
+      const slot = slotOf(l), at = failedAt(slot, l);
+      if (at) add(slot, at, l.until);
+    }
     if (!pending.size) return;
-    // Newest first: once one answers for a slot no earlier prompt can end another hold there.
-    const turns = agents.filter(a => a.status === "idle" && !a.busy && !a.activeTurnId && !a.lastError)
-      .map(a => ({ a, prompt: Date.parse(a.lastUserMessageAt ?? ""), end: Date.parse(a.updatedAt ?? "") }))
-      .filter(t => t.end > t.prompt).sort((x, y) => y.prompt - x.prompt);
-    for (const { a, prompt, end } of turns) {
-      if (!pending.size) break;
+    // Roster publication can lag the prompt. Use it only to shortlist the newest candidates.
+    const turns = agents.filter(a => !a.lastError)
+      .map(a => ({ a, published: Date.parse(a.lastUserMessageAt ?? "") }))
+      .filter(t => Number.isFinite(t.published)).sort((x, y) => y.published - x.published);
+    let left = 4;
+    for (const { a, published } of turns) {
+      if (!pending.size || !left) break;
       const matches = [...pending].filter(([slot, failed]) => {
         const { id, model } = partsOf(slot);
-        return a.provider === id && prompt > failed && (!model || sameModel(model, a.runtimeModel));
+        return a.provider === id && published > failed && (!model || sameModel(model, a.runtimeModel));
       });
       if (!matches.length) continue;
-      const tail = (await port.timeline?.(a.id, 8).catch(() => null))?.entries, last = tail?.at(-1);
-      if (!last || last.type !== "assistant_message" || last.error || !(Date.parse(last.at) > prompt && Date.parse(last.at) <= end)) continue;
-      if (tail?.some(i => Date.parse(i.at) >= prompt && (i.error || i.type === "provider_switch" || i.type === "error"))) continue;
-      for (const [slot] of matches) {
+      left--;
+      const tail = await read(a.id);
+      if (!tail) continue;
+      const start = tail.findLastIndex(i => i.type === "user_message"), question = tail[start];
+      if (question?.proof !== "prompt" || question.error) continue;
+      const prompt = Date.parse(question.at), after = tail.slice(start + 1);
+      if (!(prompt <= published) || after.some(i => i.type === "provider_switch")) continue;
+      if (!after.some(i => i.type === "assistant_message" && i.proof === "reply" && !i.error &&
+        (!question.turnId || !i.turnId || question.turnId === i.turnId) && Date.parse(i.at) > prompt)) continue;
+      for (const [slot, failed] of matches) {
+        if (!(prompt > failed)) continue;
         const key = keyOf(host, slot);
         answered.set(key, { prompt: Math.max(prompt, answered.get(key)?.prompt ?? 0), until: now() + LONGEST_MS });
         pending.delete(slot);
       }
     }
   };
-  const news: AccountMemory["news"] = async (host, port, found, reset, agents) => {
+  const news: AccountMemory["news"] = async (host, source, found, reset, agents, callMs = PROFILES_MS) => {
+    const deadline = performance.now() + callMs;
+    const read: Read = async id => {
+      const left = deadline - performance.now();
+      if (left <= 0 || !source.timeline) return;
+      return (await within(source.timeline(id, 8).catch(() => null), left))?.entries;
+    };
     for (const [key, x] of answered) if (x.until <= now()) answered.delete(key);
     const limits = (await Promise.all(found.map(async (l): Promise<Limit[]> => {
-      if (l.refused === undefined) return [await dated(host, port, l, reset)];
+      if (l.refused === undefined) return [await dated(host, read, l, reset)];
       if (heard(host, l)) return [];
       if (!l.agent || !l.asked) return [l];
-      const asked = l.asked, at = await errorAt(keyOf(host, l.agent), port, l.agent, asked) ?? 0;
+      const asked = l.asked, at = await errorAt(keyOf(host, l.agent), read, l.agent, asked) ?? 0;
       if (asked + REFUSED_NEW_MS <= now() && !(at + REFUSED_NEW_MS > now())) return [];
       if (!(at > 0 && at < l.refused)) return [l];
       const then = { ...l, refused: at, until: at + REFUSED_MS };
       return heard(host, then) ? [] : [then];
     }))).flat();
-    if (agents) await replies(host, port, limits, agents);
-    return limits.filter(l => !l.failedAt || !superseded(keyOf(host, slotOf(l)), l.failedAt));
+    // Date the very same hold before filtering a superseded error out of this look.
+    for (const l of limits) {
+      const id = identity(l), slot = slotOf(l), held = outs.get(host)?.get(slot);
+      if (!id || !l.failedAt || !held?.timed) continue;
+      const prior = held.timed.find(t => t[0] === id);
+      if (prior) {
+        prior[0] = l.failedAt;
+        prior[1] = l.until;
+        outs.get(host)!.set(slot, total(held.at, held.other, held.timed)!);
+      }
+    }
+    if (agents) await replies(host, read, limits, agents);
+    return limits.filter(l => {
+      const slot = slotOf(l);
+      return !superseded(keyOf(host, slot), failedAt(slot, l));
+    });
   };
   return {
     news, refused,
@@ -517,7 +561,8 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         old.delete(key);
         const was = have.get(slot), timed = new Map(was?.timed);
         let other: Hold | undefined = was?.timed ? was.other : was && { until: was.until, ...(was.stated ? { stated: was.stated } : {}) };
-        if (l.failedAt) timed.set(l.failedAt, Math.max(l.until, timed.get(l.failedAt) ?? 0));
+        const failure = l.failedAt ?? identity(l);
+        if (failure) timed.set(failure, Math.max(l.until, timed.get(failure) ?? 0));
         else {
           const stated = l.stated ? Math.max(other?.stated ?? 0, l.until) : other?.stated;
           other = { until: Math.max(other?.until ?? 0, l.until), ...(stated ? { stated } : {}) };
@@ -544,7 +589,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       for (const [id, held] of have) {
         const key = keyOf(host, id);
         const x = held.timed ? total(held.at, held.other, held.timed.filter(([at, until]) => until > now() && !superseded(key, at))) : held;
-        if (!x || x.until <= now()) { drop(id); continue; }
+        if (!x || x.until <= now() || superseded(key, failedAt(id, x))) { drop(id); continue; }
         have.set(id, x);
         if (old.has(keyOf(host, id)) && good?.some((g) => g.id === id && g.at >= x.at + TOLD_MS)) {
           // what the error stated holds; a longer guess goes

@@ -1,3 +1,4 @@
+import { LIMIT, MODEL_LIMIT, REFUSED } from "mission-core/accounts.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { loginReading, profileUsage, windowsOf } from "./profile-usage.ts";
@@ -15,6 +16,16 @@ import { terminalVisibility } from "./terminal-visibility.ts";
 import { type Config, configPath } from "./core/config.ts";
 import type { RunRequest as LeadRun } from "mission-core/types.ts";
 import type { PaseoPort, PortAgent, PortPlan, PortSchedule, PortTerminal, PortWorkspace } from "./core/port.ts";
+
+// Local commands also produce assistant messages. A stopped model can have text without usage metrics.
+function replyProof(e: any): { proof?: "prompt" | "reply"; turnId?: string } {
+  const item = e.item, text = typeof item?.text === "string" ? item.text.trim() : "";
+  if (!text || item.error || item.isError || item.is_error || e.error || e.isError) return {};
+  const turn = typeof e.turnId === "string" ? { turnId: e.turnId } : {};
+  if (item.type === "user_message" && !text.startsWith("/")) return { ...turn, proof: "prompt" };
+  if (item.type !== "assistant_message" || /^\[(?:System )?Error\]/i.test(text) || LIMIT.test(text) || MODEL_LIMIT.test(text) || REFUSED.test(text)) return {};
+  return { ...turn, proof: "reply" };
+}
 
 const hours = (ms: number): string => {
   const parts: string[] = []; let rest = ms;
@@ -497,7 +508,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     // the tail of an agent's timeline, each item's kind and time (idle compaction: when the model last answered)
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () => {
       const { entries, whole } = await timelinePage(id, limit);
-      return { whole, entries: entries.map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""),
+      return { whole, entries: entries.map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""), ...replyProof(e),
           ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}),
           ...(e.item?.type === "user_message" ? { messageId: e.item.clientMessageId ?? e.item.messageId } : {}),
           ...(e.item?.type === "provider_switch" ? { to: String(e.item.toProvider ?? "") } : {}),

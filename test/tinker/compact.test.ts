@@ -232,7 +232,7 @@ test("the daemon port gives the context tokens, busy, the providers' bases and t
     ["d", null, null, true], ["e", null, null, true], ["f", null, null, true], ["g", null, null, false], ["h", null, null, false]]);
   expect(got.map((a) => a.lastUserMessageAt ?? null)).toEqual(["u1", null, null, null, null, null, null, null]);
   expect(await port.providerBases?.()).toEqual({ "claude-longterm": "claude" });
-  expect((await port.timeline?.("a", 30))?.entries).toEqual([{ type: "assistant_message", at: "t1" }, { type: "compaction", at: "t2" }]);
+  expect((await port.timeline?.("a", 30))?.entries).toEqual([{ type: "assistant_message", at: "t1", proof: "reply" }, { type: "compaction", at: "t2" }]);
   expect(asked).toEqual([["a", { direction: "tail", limit: 30, projection: "projected" }]]);
   expect(await port.queued?.("a")).toBe(false);
   queue = { held: true, items: [] };
