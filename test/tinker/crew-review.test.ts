@@ -16,6 +16,7 @@ import { runCli } from "../../server/core/cli.ts";
 import { loadConfig } from "../../server/core/config.ts";
 import type { PaseoPort, PortAgent } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
+import { farLeadIdOf, leadInfo, leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { runTool, TOOLS } from "../../server/tools.ts";
 import { CHANGE, noChanges, observe } from "../../server/manager-updates.ts";
 import type { Creation } from "../../shared/home-launch.ts";
@@ -95,18 +96,23 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
     },
   } as unknown as PaseoPort;
   const list = port.agents;
+  const tokens = tokenStore(leadTokensFile(ledgers));
+  const farLeadOf = (key: string) => {
+    const lead = tokens.has(l => l.mission === key);
+    return lead ? leadInfo(lead) : null;
+  };
   const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
   /** The mission command. tool: as the lead's mission tool runs it. */
   const app = async (id: string, argv: string[], more: { tty?: boolean; tool?: boolean } = {}): Promise<Said> => {
     const said = { out: "", err: "" };
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, check: async (at, cmd, s) => (w.cut === "log" && cmd.includes("'log' '-g'") ? { rc: 128, out: "" } : disk.check(at, cmd, s)), out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, farLeadOf, check: async (at, cmd, s) => (w.cut === "log" && cmd.includes("'log' '-g'") ? { rc: 128, out: "" } : disk.check(at, cmd, s)), out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
     const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
     const a = missionApp({ cfg: { ...cfg(), ...(argv.includes("--roles") ? { commandSha } : {}), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
     const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
     try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: wt, tty: more.tty ?? false, tool: more.tool ?? id === LEAD } }); return { code: code === 0 ? 0 : 1, ...said }; } finally { await live.close(); }
   };
   /** The same words in the plugin's core. */
-  const deps = () => ({ cfg: cfg(), tty: false, cwd: wt, now: () => Date.now(), paseo: async () => port, check: runCheckProcess });
+  const deps = () => ({ cfg: cfg(), farLeadOf: farLeadIdOf(ledgers), tty: false, cwd: wt, now: () => Date.now(), paseo: async () => port, check: runCheckProcess });
   const core = async (id: string, argv: string[], more: { tty?: boolean } = {}): Promise<Said> => {
     const r = await runCli(argv, { ...deps(), ...more, agentId: id });
     return { code: r.code === 0 ? 0 : 1, out: r.stdout, err: r.stderr };
@@ -117,7 +123,7 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
   /** A commit of the doer on the mission's branch. */
   const work = (text: string): string => { writeFileSync(join(wt, "code.ts"), text); git(wt, "commit", "-q", "-am", text); return git(wt, "rev-parse", "HEAD"); };
   const verdict = (id: string, word: string, sha: string, why = "the test of x fails in y.ts:3", leg = "build") => app(id, ["verdict", KEY, leg, word, sha, why], { tool: true });
-  return Object.assign(w, { app, core, tool, start, work, verdict, port });
+  return Object.assign(w, { app, core, tool, start, work, verdict, port, tokens });
 }
 const well = (r: Said): Said => { expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: "" }); return r; };
 const no = (r: Said, line: string): void => { expect({ code: r.code, err: r.err }).toEqual({ code: 1, err: `mission: ${line}\n` }); };
@@ -1049,10 +1055,46 @@ for (const core of ["app", "core"] as const) {
     };
     const sha = save("pass");
     well(await run(id, ["close", KEY, "build.test", sha]));
+    const unknown = "a".repeat(40);
+    no(await run(id, ["leg", KEY, "build", "now", "ready for check " + unknown]), "build needs a passing check on this clean commit. Run the check again on " + unknown + ".");
     const next = save("fail");
     no(await run(id, ["leg", KEY, "build", "now", "ready for check " + next]), "build needs a passing check on this clean commit. Run the check again on " + next + ".");
     expect(w.lines().at(-1)?.checkedSha).toBe(sha);
     well(await run(id, ["leg", KEY, "build", "now", "ready for check " + sha]));
+  });
+
+  test(core + ": ready follows the mission's active host and becomes strict again back home", async () => {
+    const w = world(), run = w[core], unknown = "b".repeat(40);
+    const lines = w.lines();
+    lines[0]!.text = "checkout: main";
+    writeFileSync(w.ledger, lines.map(l => JSON.stringify(l) + "\n").join(""));
+    w.spaces[0].dir = w.proj;
+    w.agents[0]!.cwd = w.proj;
+    w.record(w.agents[0]!);
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+    const id = w.places("crew")[0]!.agentId;
+    well(await run(id, ["leg", KEY, "build", "now"]));
+    const append = (...rows: object[]) => writeFileSync(w.ledger, rows.map(l => JSON.stringify({ t: T, by: "mission", ...l }) + "\n").join(""), { flag: "a" });
+    const ready = () => run(id, ["leg", KEY, "build", "now", "ready for check " + unknown]);
+    const lead = { agentId: LEAD, serverId: "far", name: "far" };
+    w.tokens.mint({ ...lead, mission: KEY });
+    append({ kind: "step", stream: "-", text: "host: far (worktree /there there; gen 2)" });
+    no(await ready(), "build has no passing behavior check since work began. Close a stream that runs tests or the app first.");
+    const check = "nice bun test ./branch.test.ts";
+    append({ kind: "open", stream: "build.test", leg: "build", check, text: "change" },
+      { kind: "close", stream: "build.test", text: "passed" },
+      { kind: "result", stream: "build.test", proof: "behavior", res: "ok", ran: check, when: "close", rc: 0 });
+    const saved = readFileSync(w.ledger, "utf8");
+    expect(well(await ready()).out).toContain("Home cannot see this commit. The lead must check it on the linked host.");
+    expect(w.lines().at(-1)).toMatchObject({ review: "ready" });
+    expect(w.lines().some(l => l.checkedSha !== undefined)).toBe(false);
+    // Replay the same request with the same proof after the lead moves home.
+    writeFileSync(w.ledger, saved);
+    w.tokens.revoke(l => l.mission === KEY);
+    w.tokens.mint({ ...lead, mission: "proj/other" });
+    append({ kind: "step", stream: "-", text: "host: here" });
+    no(await ready(), "build needs a passing check on this clean commit. Run the check again on " + unknown + ".");
+    expect(w.lines().at(-1)?.text).toBe("host: here");
   });
 
   test(core + ": after batch, a passing proxy still needs a behavior check", async () => {

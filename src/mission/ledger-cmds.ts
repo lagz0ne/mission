@@ -397,17 +397,21 @@ export const cmdLeg = operation({
     d.host.get().mkdir(posix.dirname(f));
     const free = await d.host.get().flock(`${f}.road.lock`, 20);
     if (free === "busy") throw new Die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`);
+    let notice = "";
     try {
       await d.host.get().refreshDoer?.();
       const role = d.gate.run({ input: { m, a: act } }).role;
       const current = d.readLedger.run({ input: f });
       if (current.length !== lines.length) throw new Die("the leg changed while waiting. Read the road and try again.");
-      const target = await reviewTarget(d.landed.git, m.dir, role, txt);
+      const review = await reviewTarget(d.landed.git, m.dir, role, txt, () => !!d.host.get().farLeadOf?.(`${m.p}/${m.s}`));
+      const { target } = review;
+      notice = review.notice;
       const changes = transition(current, all, line, role, d.caller.agentId, () =>
         d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id, target) }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on", target);
       d.append.run({ input: { file: f, line, changes } });
     } finally { await free(); }
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
+    if (notice) d.host.get().say(notice);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
     if (state === "now") {
       const ns = d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).notes;

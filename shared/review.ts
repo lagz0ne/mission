@@ -73,15 +73,18 @@ export async function checkedRun<T extends { rc: number }>(git: Git, tree: () =>
   return full(sha) && dir === tree() && sha === await clean() ? { ...result, checkedSha: sha } : result;
 }
 
-/** A ready request outside main needs a checked SHA, including in the project folder.
- *  Resolve short ids in the repository, never by prefix comparison alone. */
-export async function reviewTarget(git: Git, dir: string, role: Role, text: string) {
+/** A linked lead's checks prove behavior only. Decide by the mission's active
+ *  lead record before consulting Git. At home even a main checkout must resolve
+ *  the requested commit, and a commit outside main needs its own checked SHA. */
+export async function reviewTarget(git: Git, dir: string, role: Role, text: string, linkedLead: () => boolean) {
   const request = mark(text);
-  if (role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return "";
+  if (role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return { target: "", notice: "" };
+  if (linkedLead()) return { target: "", notice: "Home cannot see this commit. The lead must check it on the linked host." };
   const id = String(request[2]).toLowerCase();
   const sha = (await git(dir, ["rev-parse", "--verify", id + "^{commit}"]))?.trim() ?? "";
-  if (!full(sha) || !sha.startsWith(id)) return "unknown";
-  return await git(dir, ["merge-base", "--is-ancestor", sha, "origin/main"]) === null ? sha : "";
+  if (!full(sha) || !sha.startsWith(id)) return { target: "unknown", notice: "" };
+  const target = await git(dir, ["merge-base", "--is-ancestor", sha, "origin/main"]) === null ? sha : "";
+  return { target, notice: "" };
 }
 
 // Check the result in append order. Ledger times have second precision, and two takes can be in the same second.

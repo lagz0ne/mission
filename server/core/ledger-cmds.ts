@@ -231,14 +231,18 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   gate(c, m, act);
   mkdirSync(`${c.cfg.ledgerDir}/${m.p}`, { recursive: true });
   const free = await flock(`${f}.road.lock`, 20, () => die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`));
+  let notice = "";
   try {
     const role = gate(c, m, act).role, current = readLedger(f);
     if (current.length !== lines.length) die("the leg changed while waiting. Read the road and try again.");
-    const target = await reviewTarget(git, m.dir, role, text);
+    const review = await reviewTarget(git, m.dir, role, text, () => !!c.farLeadOf?.(`${m.p}/${m.s}`));
+    const { target } = review;
+    notice = review.notice;
     const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id, target)).filter(x => !x.open), id), die, c.cfg.mediator === "on", target);
     appendLines(f, changes.map(jline).join(""));
   } finally { await free(); }
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);
+  if (notice) c.w(notice);
   // leg six (12-08): a --waits on a leg that is no ask moves nothing; a leg that starts while its ask is open brings it back
   const wk = waits ? all.find((l) => l.leg === waits) : undefined;
   if (wk && wk.state !== "ask") c.w(`note: ${wk.leg} is ${wk.state}, not ask: the road shows what an answer moves only under an ask`);

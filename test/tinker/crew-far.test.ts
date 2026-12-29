@@ -701,7 +701,7 @@ test("a reviewer on a linked host: its own commit there, and a log that git ther
   well(await verdict(sha));
 });
 
-test("a linked doer's passing check cannot attest a commit unknown at home", async () => {
+test("a linked doer's passing check hands a commit unknown at home to the lead without attesting it", async () => {
   const w = world(), home = join(w.dir, "proj");
   w.merged = true;
   git(home, "init", "-q", "-b", "main");
@@ -717,14 +717,21 @@ test("a linked doer's passing check cannot attest a commit unknown at home", asy
   const sha = git(w.wt, "rev-parse", "HEAD").trim();
   expect(git(w.wt, "status", "--porcelain")).toBe("");
   expect(() => git(home, "rev-parse", "--verify", sha + "^{commit}")).toThrow();
+  const handover = () => doer("leg", KEY, "road", "now", "ready for check " + sha);
+  const early = await handover();
+  expect(early.code).toBe(1);
+  expect(early.err).toContain("no passing behavior check since work began");
+  expect(early.out).not.toContain("Home cannot see");
   well(await doer("close", KEY, "road.test", sha));
   const rows = () => readFileSync(w.ledger, "utf8").trim().split("\n").map(l => JSON.parse(l));
   const result = rows().at(-1);
   expect(result).toMatchObject({ kind: "result", proof: "behavior", res: "ok" });
   expect(result).not.toHaveProperty("checkedSha");
   const n = rows().length;
-  const ready = await doer("leg", KEY, "road", "now", "ready for check " + sha);
-  expect(ready.code).toBe(1);
-  expect(ready.err).toContain("needs a passing check on this clean commit");
-  expect(rows()).toHaveLength(n);
+  const ready = well(await handover());
+  expect(ready.out.trim().split("\n")).toEqual([
+    "road proj/one: road now", "Home cannot see this commit. The lead must check it on the linked host.",
+  ]);
+  expect(rows().slice(n)).toMatchObject([{ kind: "leg", review: "ready", text: "ready for check " + sha }]);
+  expect(rows().some(l => l.checkedSha !== undefined)).toBe(false);
 });
