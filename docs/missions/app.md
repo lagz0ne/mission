@@ -13,10 +13,12 @@ Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29)
 On 2026-12-23 Duke asked the lead to keep feeding his requests through Mission to the doer.
 Record each request on the road as it arrives. Keep the current request and the next one clear for the doer.
 The doer owns implementation and tests. The lead coordinates, reviews the evidence and reports back to Duke.
-On 2026-12-28 Duke assigned Claude to project management and mission leads, DeepSeek to implementation,
-and Codex Astra to review, all at high effort. The lead gives the reviewer the prompt below with the leg,
+On 2026-12-29 the Codex lead took over. DeepSeek builds and Fable 5.2 on dao reviews, all at high effort.
+Duke, 12-29 07:01 UTC via the reporter: "Work and test only in the worktrees of this mission: <worktree> on <branch>, and each further doer in its own. Files there need no claim."
+The first checkout is m-app on m-app. Keep each additional worker on its own assigned branch and worktree.
+The lead gives the reviewer the prompt below with the leg,
 base and candidate commits, acceptance checks, and paths to the doer's evidence on each handoff.
-On 2026-12-23 Duke asked for continuous releases. The lead releases each verified Mission app revision
+On 2026-12-23 Duke asked for continuous releases. The lead clears the assigned doer to ship each verified Mission app revision
 after the full app check reports `tinker check: OK` and the Bun 1.5 AOT build passes its startup probe.
 Keep the current command pin and previous build for rollback.
 Verify the running build, health, and the phone and desktop chat after each release. Record the result on Mission.

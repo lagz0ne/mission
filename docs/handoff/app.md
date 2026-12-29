@@ -10,7 +10,11 @@ Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29)
 Release 52 is answer-send. Only use m-app on branch m-app, fast-forwarded to the inherited 9a1a733c. Older branch and worker instructions below are historical.
 The first checkpoint covers ledgers.server.ts and the board tests. Resolve ledger failures before shipping. Before each ship run git fetch then git rebase origin/main.
 Keep q83-ask-flow and q63-door-go pinned. Q84 is B. Do not ask again.
-The independent reviewer role is vacant. Fable 5.2 high is preferred.
+Use Fable 5.2 high on dao for independent review. The reviewer role is vacant.
+The human's 07:01 worktree rule is on the mission page. No file claims in assigned worktrees.
+Release 52 continues from 9a1a733c with 22 findings and missing tests in answer-send/order-52.md.
+After release 52, do Q84 B in Chats, then show Q85 again using real components and the curved enter arrow on Send, then role settings.
+Tell the reporter before the full gate. Use heavy.lock for one heavy run at a time. Never reload a long live chat.
 The reviewer prompt is in `docs/missions/app.md`, "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
 **History of the lead change, completed at 07:00 UTC**
 **The lead moves to Codex after release 51 is live.** The human, 02:57 UTC: "when the claude is about to be 50% of its usage, swap the role with codex. So codex to
