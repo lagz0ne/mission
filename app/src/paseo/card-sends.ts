@@ -2,7 +2,7 @@ import { data, operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { board } from "@/board";
-import { unsent } from "@/board/answered";
+import { questionOf, unsent } from "@/board/answered";
 
 import { bridge } from "./bridge";
 import { chatPlace } from "./chat-place";
@@ -100,8 +100,8 @@ const linkNeverSent = operation({
 const askStillOpen = operation({
   label: "paseo.cardSends.askOpen",
   input: z.object({ ask: z.string() }),
-  depends: { missions: board.live.missions.where({}) },
-  run: ({ missions }, { input }) => {
+  depends: { missions: board.live.missions.where({}), questionOf },
+  run: ({ missions, questionOf }, { input }) => {
     const got = /^([^/]+)\/(\S+) (\S+) (\S+)$/.exec(input.ask);
 
     if (!got) return false;
@@ -113,9 +113,10 @@ const askStillOpen = operation({
         (mission) =>
           mission.project === project &&
           mission.slug === slug &&
-          mission.legs.some(
-            (one) => one.leg === leg && one.state === "ask" && one.since === since,
-          ),
+          mission.legs.some((one) => {
+            const asked = questionOf(one);
+            return one.leg === leg && asked.state === "ask" && asked.since === since;
+          }),
       );
   },
 });
@@ -147,7 +148,7 @@ const pinStillOpen = operation({
 });
 
 /** Whether a waited card reply was refused because its ask or its pin changed. */
-const cardQuestion = operation({
+export const cardQuestion = operation({
   label: "paseo.cardSends.question",
   input: z.object({ ask: z.optional(z.string()), pin: z.optional(z.string()) }),
   depends: { askOpen: askStillOpen, pinOpen: pinStillOpen },
@@ -327,16 +328,25 @@ export const cardSends = resource({
     call: cardCall,
   },
   factory: ({ panel, answers, outbox, queueReply, cardAtPress, wake, wait, attempt, call }) => {
-    const pending = new Map<string, Promise<Called>>();
+    const pending = new Map<string, { id: string; promise: Promise<Called> }>();
 
-    const send = async (input: Call, agent: string, text: string, ask?: string, pin?: string) => {
+    const send = async (
+      input: Call,
+      agent: string,
+      text: string,
+      known: { id: string },
+      ask?: string,
+      pin?: string,
+    ) => {
       // A second press from the same card can arrive just after it folds.
       panel.set({ id: "", lead: "", ask, pin });
       const queued = queueReply.run({ input: { agent, text, answer: false } });
+      known.id = queued.id;
       // What the reply is is fixed at the press: its panel, words and own options, before any wait.
       cardAtPress.run({
         input: { agent, id: queued.id, text, args: input.args, ask, pin },
       });
+
       let mark = wake.seen();
       for (;;) {
         const waited = await wait.run({
@@ -364,24 +374,36 @@ export const cardSends = resource({
       }
     };
 
+    const same = (key: string, agent: string) => {
+      const found = pending.get(key);
+      if (!found) return undefined;
+      if (outbox.of({ agent, id: found.id }).get()) return found.promise;
+      pending.delete(key);
+      return undefined;
+    };
+
     return (input: Call) => {
       const [agent, text] = input.args;
       if (typeof agent !== "string" || typeof text !== "string") return call.run({ input });
+
       // Same words on another ask, pin or version are separate replies.
       const { id, lead, ask, pin } = panel.get();
       const key = JSON.stringify([input.server, agent, ask, pin, text]);
-      const same = pending.get(key);
-      if (same) return same;
+      const joined = same(key, agent);
+      if (joined) return joined;
       if (!id || lead !== agent) return call.run({ input });
 
       // A card sends a message only. Show its question as answered during delivery, then defer to the ledger.
       const mark = { key: ask ?? "", text: "", noted: false, card: true };
       if (ask) answers.update((all) => [...all, mark]);
-      const result = send(input, agent, text, ask, pin).finally(() => {
-        pending.delete(key);
+
+      const known = { id: "" };
+      const result = send(input, agent, text, known, ask, pin).finally(() => {
+        if (pending.get(key)?.promise === result) pending.delete(key);
         if (ask) answers.update((all) => all.filter((one) => one !== mark));
       });
-      pending.set(key, result);
+      pending.set(key, { id: known.id, promise: result });
+
       return result;
     };
   },

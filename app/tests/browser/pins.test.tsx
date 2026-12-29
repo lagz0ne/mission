@@ -2384,7 +2384,7 @@ for (const how of ["closed", "replaced"] as const) {
           how === "closed"
             ? mission("app", [leg("menu", "done", "Done")])
             : mission("app", [
-                leg("menu", "ask", "Which side?", { since: "2026-12-11T10:05:00Z" }),
+                leg("menu", "ask", "Which side?", { textAt: "2026-12-11T10:05:00Z" }),
               ]),
         );
       });

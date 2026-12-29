@@ -175,10 +175,20 @@ const openPin = data<Readonly<Record<string, string>>>({ label: "chat.openPin", 
 type PinsHere = Key & { pins: readonly PinShown[]; panel: string; lead: string };
 
 /** A pin open: its line, its card, and what is under it. `line`: false where the line is over it already. */
-export function PinOpen(props: Key & { pin: PinShown; lead: string; line?: boolean }) {
-  const { line = true, ...pin } = props;
+export function PinOpen(props: Key & { pin: PinShown; lead: string; line?: boolean; askPanel?: string }) {
+  const { line = true, askPanel, ...pin } = props;
+  const panel = useController(openPanel);
+  const key = JSON.stringify([pin.project, pin.slug, pin.lead, pin.pin.pin, pin.pin.at]);
+  const select = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (!node || !askPanel || pin.pin.card === "") return;
+      const now = panel.get();
+      if (now.id === askPanel && now.pin !== key) panel.set({ ...now, pin: key });
+    },
+    [panel, askPanel, key],
+  );
   return (
-    <div data-pin={pin.pin.pin} className="flex flex-col gap-2.5">
+    <div ref={select} data-pin={pin.pin.pin} className="flex flex-col gap-2.5">
       {line ? <p className="text-sm font-medium break-words">{pin.pin.text}</p> : null}
       <PinCard {...pin} />
       <PinFoot {...pin} />

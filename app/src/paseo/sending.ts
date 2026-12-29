@@ -9,6 +9,7 @@ import { picture, sentFile } from "./file-contract";
 import { homes, turnOf } from "./homes";
 import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
+import { cardQuestion } from "./card-sends";
 import { linkTurn, linkWake, waitLinkWhy } from "./link-wake";
 import { filesUp, messageFiles, moveFiles, sweepFiles } from "./send-files";
 import { took, turnFor } from "./send-order";
@@ -465,10 +466,15 @@ export const post = operation({
 export const sendAgain = operation({
   label: "paseo.chat.sendAgain",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, carry },
-  run: ({ outbox, carry }, { input }) => {
+  depends: { outbox: outbox.controller, carry, question: cardQuestion },
+  run: ({ outbox, carry, question }, { input }) => {
     const now = outbox.of(input).get();
     if (now?.stand !== "unsent" && now?.stand !== "unclear") return { kind: "gone" } as const;
+    if (question.run({ input: { ask: now.ask, pin: now.pin } })) {
+      const why = "The question changed.";
+      outbox.set({ ...now, error: why, reason: "" });
+      return { kind: "failed", error: why, unsent: true, plain: why } as const;
+    }
 
     outbox.set({
       ...now,

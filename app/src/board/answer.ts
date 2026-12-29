@@ -2,6 +2,8 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { say } from "@/paseo/feed";
+import { bridge } from "@/paseo/bridge";
+import { linkTurn, linkWake, waitLinkWhy } from "@/paseo/link-wake";
 import { outbox } from "@/paseo/outbox";
 import { queueReply, beginReply, took } from "@/paseo/send-order";
 
@@ -36,6 +38,177 @@ type Reply = z.infer<typeof reply>;
 
 type Delivery = { held: Unsent; line?: { agent: string; id: string } };
 
+/** A wire fault from this side that sent nothing: safe to wait and try the same call again. */
+const sentNothing = operation({
+  label: "board.answer.sentNothing",
+  input: z.unknown(),
+  run: (_, { input }) => {
+    if (!bridge.api.fault.is(input)) return false;
+
+    return input.fault === "link" && input.sent === false;
+  },
+});
+
+/** Show one outbox row waiting for the link, then use linkTurn until it may go again. */
+const answerWait = operation({
+  label: "board.answer.wait",
+  input: z.object({ agent: z.string(), id: z.string(), mark: z.number() }),
+  depends: { outbox: outbox.controller, wake: linkWake, turn: linkTurn },
+  run: async ({ outbox, wake, turn }, { input, clock }) => {
+    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+
+    if (!row) return { kind: "gone" } as const;
+    outbox.set({
+      ...row,
+      stand: "waiting",
+      waitingLink: true,
+      waitingAt: row.waitingAt ?? clock.currentTimeMillis(),
+      error: "",
+      reason: "",
+    });
+    const step = await turn.run({
+      input: { agent: input.agent, id: input.id, mark: input.mark },
+    });
+    if (step.kind === "late") return { kind: "late", why: waitLinkWhy } as const;
+    return step;
+  },
+});
+
+/** Try one note write: a link fault that sent nothing asks for a wait; other failures throw. */
+const noteTry = operation({
+  label: "board.answer.noteTry",
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    leg: z.string(),
+    since: z.string(),
+    text: z.string(),
+    noted: z.boolean(),
+    answered: z.string(),
+  }),
+  depends: { note: board.api["ask.answer"], sentNothing },
+  run: async ({ note, sentNothing }, { input }) => {
+    if (input.noted) return { kind: "done", result: { kind: "noted" } as const } as const;
+    const { noted: _noted, answered, ...ask } = input;
+    try {
+      const result = await note.run({ input: { ...ask, answered } });
+      return { kind: "done", result } as const;
+    } catch (failed: unknown) {
+      if (!sentNothing.run({ input: failed })) throw failed;
+      return { kind: "link", result: { kind: "refused", why: "Not sent." } as const } as const;
+    }
+  },
+});
+
+/** Whether the panel's question is still the one this reply names. */
+const legChanged = operation({
+  label: "board.answer.legChanged",
+  input: reply,
+  depends: { currentLeg },
+  run: ({ currentLeg }, { input }) => {
+    const now = currentLeg.run({ input });
+
+    return now?.state === "ask" && now.since !== input.since;
+  },
+});
+
+/** A failed saying is a link wait only when delivered says it sent nothing. */
+const tellOutcome = operation({
+  label: "board.answer.tellOutcome",
+  input: z.object({ error: z.string(), link: z.optional(z.boolean()) }),
+  run: (_, { input }) =>
+    input.link === true
+      ? ({ kind: "link" } as const)
+      : ({ kind: "done", result: { kind: "failed", error: input.error } as const } as const),
+});
+
+/** Try telling the lead once; the question check is before every try. */
+const tellTry = operation({
+  label: "board.answer.tellTry",
+  input: z.object({ reply, line: z.object({ agent: z.string(), id: z.string() }) }),
+  depends: { changed: legChanged, say, outbox: outbox.controller, outcome: tellOutcome },
+  run: async ({ changed, say, outbox, outcome }, { input }) => {
+    const { reply, line } = input;
+
+    if (changed.run({ input: reply })) {
+      return { kind: "done", result: { kind: "failed", error: "The question changed." } as const } as const;
+    }
+
+    const row = outbox.of(line).get();
+    if (!row) {
+      return { kind: "done", result: { kind: "failed", error: "Delivery not confirmed." } as const } as const;
+    }
+
+    const result = await say.run({
+      input: {
+        agent: line.agent,
+        text: row.body().text,
+        images: [],
+        messageId: line.id,
+        expectedServer: row.server ?? "",
+      },
+    });
+    if (result.kind !== "failed") return { kind: "done", result: { kind: "sent" } as const } as const;
+
+    const told = outcome.run({ input: result });
+    return told.kind === "link" ? ({ kind: "link", result } as const) : told;
+  },
+});
+
+/** One try of either kind, by mode. */
+const answerStep = operation({
+  label: "board.answer.step",
+  input: z.object({
+    mode: z.enum(["note", "tell"]),
+    reply,
+    line: z.optional(z.object({ agent: z.string(), id: z.string() })),
+    noted: z.boolean(),
+    answered: z.string(),
+  }),
+  depends: { noteTry, tellTry },
+  run: async ({ noteTry, tellTry }, { input }) => {
+    if (input.mode === "note") {
+      return noteTry.run({
+        input: { ...input.reply, noted: input.noted, answered: input.answered },
+      });
+    }
+    if (!input.line) {
+      return { kind: "done", result: { kind: "failed", error: "Delivery not confirmed." } as const } as const;
+    }
+    return tellTry.run({ input: { reply: input.reply, line: input.line } });
+  },
+});
+
+/** Try a note or the telling until the link carries it, using linkTurn for any wait. */
+const answerTry = operation({
+  label: "board.answer.try",
+  input: z.object({
+    mode: z.enum(["note", "tell"]),
+    reply,
+    line: z.optional(z.object({ agent: z.string(), id: z.string() })),
+    noted: z.boolean(),
+    answered: z.string(),
+  }),
+  depends: { step: answerStep, wake: linkWake, wait: answerWait },
+  run: async ({ step, wake, wait }, { input }) => {
+    for (;;) {
+      const mark = wake.seen();
+      const done = await step.run({ input });
+
+      if (done.kind === "done") return done.result;
+      if (!input.line) return done.result;
+
+      const waited = await wait.run({ input: { ...input.line, mark } });
+      if (waited.kind === "go") continue;
+
+      const why = waited.kind === "late" ? waitLinkWhy : "Not sent.";
+      return input.mode === "note"
+        ? ({ kind: "refused", why } as const)
+        : ({ kind: "failed", error: why } as const);
+    }
+  },
+});
+
 /** Reserve the chat line before either call. An unchanged retry keeps its message id and recorded note. */
 const holdAsk = operation({
   label: "board.answer.hold",
@@ -50,8 +223,8 @@ const holdAsk = operation({
       input.agent
         ? queueReply.run({ input: { agent: input.agent, text, answer: true, retry: retry?.id } })
         : undefined;
-
     const line = reserve();
+
     const held = {
       key,
       asked: retry?.asked ?? currentLeg.run({ input }),
@@ -67,48 +240,32 @@ const holdAsk = operation({
 /** Do not let later messages pass the note. The question may have changed while this one waited in line. */
 const saveNote = operation({
   label: "board.answer.note",
-  depends: { beginReply, note: board.api["ask.answer"] },
-  run: async ({ beginReply, note }, { input }: { input: Delivery & { reply: Reply } }) => {
+  depends: { beginReply, tryLink: answerTry },
+  run: async ({ beginReply, tryLink }, { input }: { input: Delivery & { reply: Reply } }) => {
     const { held, line, reply } = input;
     if (line && !(await beginReply.run({ input: line }))) {
       return { kind: "refused", why: "Not sent." } as const;
     }
-    // The answer seen after a lost reply may be ours. Only the locked ledger can tell.
-    if (held.noted) return { kind: "noted" } as const;
-    const { agent: _agent, ...ask } = reply;
-    return note.run({ input: { ...ask, answered: held.asked?.answered ?? "" } });
+    return tryLink.run({
+      input: {
+        mode: "note",
+        reply,
+        line,
+        noted: held.noted,
+        answered: held.asked?.answered ?? "",
+      },
+    });
   },
 });
 
 /** Only a confirmed note reaches this step. A retry need only tell the lead. */
 const tellLead = operation({
   label: "board.answer.tell",
-  depends: { currentLeg, say, outbox: outbox.controller },
+  depends: { tryLink: answerTry },
   run: async (
-    { currentLeg, say, outbox },
+    { tryLink },
     { input }: { input: { reply: Reply; line: { agent: string; id: string } } },
-  ) => {
-    const { reply, line } = input;
-    const now = currentLeg.run({ input: reply });
-    if (now?.state === "ask" && now.since !== reply.since) {
-      return { kind: "failed", error: "The question changed." } as const;
-    }
-    const row = outbox.of(line).get();
-    if (!row) return { kind: "failed", error: "Delivery not confirmed." } as const;
-
-    // Pictures beside the normal draft stay there. The id lets the real line replace this exact bubble.
-    const result = await say.run({
-      input: {
-        agent: line.agent,
-        text: row.body().text,
-        images: [],
-        messageId: line.id,
-        expectedServer: row.server ?? "",
-      },
-    });
-    // The fixed answer prefix makes this a message, never a slash command.
-    return result.kind === "failed" ? result : ({ kind: "sent" } as const);
-  },
+  ) => tryLink.run({ input: { mode: "tell", reply: input.reply, line: input.line, noted: false, answered: "" } }),
 });
 
 export const answer = operation({
@@ -124,6 +281,7 @@ export const answer = operation({
   },
   run: async ({ holdAsk, saveNote, tellLead, took, outbox, unsent }, { input }) => {
     const { held, line } = holdAsk.run({ input });
+
     const put = (one?: Unsent) =>
       unsent.update((all) => [...all.filter((row) => row.key !== held.key), ...(one ? [one] : [])]);
     const note = await saveNote.run({ input: { held, line, reply: input } }).catch(
@@ -138,7 +296,6 @@ export const answer = operation({
       put({ ...held, failed: note });
       return note;
     }
-
     if (!line) {
       put();
       return note;

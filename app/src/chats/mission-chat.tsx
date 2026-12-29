@@ -507,6 +507,7 @@ function AskBar({
             <Answer pinned={pins.length > 0} ask={ask} agent={lead} onSent={() => show.run({ input: { id: "", lead } })}>
               <AskPins
                 open={id === active}
+                panel={id}
                 pins={pins}
                 text={text}
                 project={project}
@@ -523,14 +524,16 @@ function AskBar({
 
 /** An ask's words; with a pin about its leg that has a card, that card says them. Under it, how to take the pin off. */
 function AskPins(
-  props: Key & { open: boolean; pins: readonly PinShown[]; text: string; lead: string },
+  props: Key & { open: boolean; panel: string; pins: readonly PinShown[]; text: string; lead: string },
 ) {
-  const { open, pins, text, ...at } = props;
+  const { open, panel, pins, text, ...at } = props;
   return (
     <>
       {pins.some((one) => one.card !== "") ? null : <AskText text={text} small />}
       {open
-        ? pins.map((pin) => <PinOpen key={pin.pin} {...at} pin={pin} line={pin.card !== ""} />)
+        ? pins.map((pin) => (
+            <PinOpen key={pin.pin} {...at} askPanel={panel} pin={pin} line={pin.card !== ""} />
+          ))
         : null}
     </>
   );

@@ -1165,6 +1165,7 @@ test("a send that left without an answer is not sent again by itself", async () 
     await ui.answer(0, new Error("No reply"));
     await expect.poll(() => ui.host.querySelector("[data-trouble=unclear]")).not.toBeNull();
 
+    await act(async () => ui.live.controller(pongRounds).set(1));
     await new Promise((done) => setTimeout(done, 600));
     expect(ui.held).toHaveLength(1);
     expect(ui.host.querySelector("[data-trouble=unclear]")?.textContent).toContain("Could not confirm");
@@ -1352,6 +1353,40 @@ test("a message waiting across a hidden sleep past two minutes is Not sent on sh
     expect(ui.held).toHaveLength(0);
   } finally {
     if (visible) Object.defineProperty(document, "visibilityState", visible);
+    link.down = false;
+    await ui.close();
+  }
+});
+
+
+test("Remove while waiting, the same words again at once, link back: exactly one arrives, the second id", async () => {
+  const link = { down: true };
+  const ui = await open({ link });
+  try {
+    await ui.send("same again");
+    await expect
+      .poll(() => ui.row("same again")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    const first = ui.row("same again")?.getAttribute("data-outgoing");
+
+    await act(async () =>
+      ui.row("same again")?.querySelector<HTMLButtonElement>("[data-remove]")?.click(),
+    );
+    expect(ui.row("same again")).toBeUndefined();
+
+    await ui.send("same again");
+    await expect
+      .poll(() => ui.row("same again")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    const second = ui.row("same again")?.getAttribute("data-outgoing");
+    expect(second).not.toBe(first);
+
+    link.down = false;
+    await act(async () => ui.live.controller(pongRounds).set(1));
+    await expect.poll(() => ui.held.map((one) => one.text), { timeout: 3000 }).toEqual(["same again"]);
+    expect(ui.held).toHaveLength(1);
+    expect(ui.held[0]?.id).toBe(second);
+  } finally {
     link.down = false;
     await ui.close();
   }
