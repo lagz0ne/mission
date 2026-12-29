@@ -504,3 +504,9 @@ test("a page doer cannot be a born lead or override a foreign birth with labels"
   agent({ project: "alpha", mission: "stale", role: "doer" }, "running", LIVE, { metadata: { mission: { key: "alpha/other", role: "doer" } } });
   expect(why(stop(lead, "I fixed it."))).toBe(says("stale", "a"));
 });
+
+for (const role of ["worker", "reviewer"]) test("Stop counts a running " + role + " by birth alone", () => {
+  const lead = mission(role, [["a", "next"]]);
+  agent({}, "running", LIVE, { metadata: { mission: { role, key: "alpha/" + role } } });
+  expect(stop(lead, "I fixed it.")).toBe("");
+});

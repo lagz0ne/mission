@@ -164,10 +164,12 @@ describe("mission-hook stop on the far host", () => {
     put(file, "Doer: absent1; second: " + live + " <why>");
     await hook("stop", stopEvent("I fixed it."));
     expect(asked.at(-1)?.facts.worker).toBe(false);
-    const born = agent({}, "initializing", { metadata: { mission: { role: "doer", key: "proj/remote" } } });
-    await hook("stop", stopEvent("news\nWAITING: human - which one?"));
-    expect(asked.at(-1)?.facts.worker).toBe(true);
-    rmSync(join(dir, ".paseo", "agents", "d1", born + ".json"));
+    for (const role of ["worker", "reviewer", "doer"]) {
+      const born = agent({}, "initializing", { metadata: { mission: { role, key: "proj/remote" } } });
+      await hook("stop", stopEvent("news\nWAITING: human - which one?"));
+      expect(asked.at(-1)?.facts.worker).toBe(true);
+      rmSync(join(dir, ".paseo", "agents", "d1", born + ".json"));
+    }
     rmSync(page);
     rmSync(file);
   });

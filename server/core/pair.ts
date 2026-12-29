@@ -46,20 +46,26 @@ export function handReader(placed: typeof placedDoer, lead: typeof bornLead) {
   type RecordOfHand = Pick<Listed, "id" | "metadata" | "labels">;
   function conflict(r: RecordOfHand, key: string): boolean {
     const tag = r.metadata?.mission;
-    return lead(r) || (!!tag && typeof tag === "object" && "key" in tag && tag.key !== key);
+    const l = r.labels ?? {}, [project, slug] = key.split("/");
+    if (lead(r) || l.role === "lead" || l.role === "retired" || (l.project && l.project !== project) || (l.mission && l.mission !== slug)) return true;
+    if (!tag || typeof tag !== "object") return false;
+    return ("key" in tag && tag.key !== key) || ("project" in tag && tag.project !== project) || ("slug" in tag && tag.slug !== slug);
   }
-  function pageHand(r: RecordOfHand, p: string, s: string, ids: readonly string[]): boolean {
+  function pageHand(r: RecordOfHand, p: string, s: string, ids: readonly string[], labels = false): boolean {
     const l = r.labels ?? {};
-    if (conflict(r, p + "/" + s) || l.role === "lead" || l.role === "retired" || (l.project && l.project !== p) || (l.mission && l.mission !== s)) return false;
+    if (conflict(r, p + "/" + s)) return false;
     const tag = r.metadata?.mission;
     if (tag && typeof tag === "object" && "role" in tag && tag.role !== "doer") return false;
+    if (labels && l.role === "doer" && l.project === p && l.mission === s) return true;
     return typeof r.id === "string" && placed(r, p + "/" + s, ids);
   }
   function runningHand(r: RecordOfHand & { lastStatus?: string; archivedAt?: string }, p: string, s: string, ids: readonly string[]): boolean {
     if (r.archivedAt || (r.lastStatus !== "running" && r.lastStatus !== "initializing")) return false;
     const l = r.labels ?? {};
-    if ((l.role === "doer" || l.role === "reviewer" || l.role === "worker") && l.project === p && l.mission === s) return !conflict(r, p + "/" + s);
-    return pageHand(r, p, s, ids);
+    const key = p + "/" + s, tag = r.metadata?.mission;
+    if ((l.role === "reviewer" || l.role === "worker") && l.project === p && l.mission === s) return !conflict(r, key);
+    if (tag && typeof tag === "object" && "key" in tag && tag.key === key && "role" in tag && (tag.role === "reviewer" || tag.role === "worker")) return !conflict(r, key);
+    return pageHand(r, p, s, ids, true);
   }
   return { runningHand, pageHand };
 }
