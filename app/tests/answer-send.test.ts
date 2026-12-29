@@ -6,7 +6,7 @@ import { expect, test } from "vite-plus/test";
 import { board } from "@/board";
 import { answer, answerNoteCall } from "@/board/answer";
 import { unsent } from "@/board/answered";
-import { boardApi } from "@/board/contract";
+import { boardApi, missions } from "@/board/contract";
 import { questionCheck } from "@/board/question-stands";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
@@ -14,13 +14,22 @@ import { cardCall, cardSends, openPanel } from "@/paseo/card-sends";
 import { say } from "@/paseo/feed";
 import { outbox } from "@/paseo/outbox";
 import { screen } from "@/paseo/screen";
-import { carry, takeBack } from "@/paseo/sending";
+import { carry, sendAgain, takeBack } from "@/paseo/sending";
 import { pongRounds } from "@/shell/wake";
 
 import { noFirst } from "./browser/first-doer";
 import { fakeLink, serverSide, tabSide } from "./browser/paseo-side";
 
 type Presets = Scope.Preset[];
+
+type OpenOptions = {
+  question?: (input: {
+    ask?: string;
+    pin?: string;
+  }) => { kind: "stands" } | { kind: "changed"; newer: boolean };
+  mission?: boolean;
+  call?: (method: string, args: readonly unknown[], server?: string) => unknown;
+};
 
 const askKey = "mission/app menu 2026-12-29T00:00:00Z";
 
@@ -50,8 +59,10 @@ const checkOf = (outcome: "stands" | "changed" | "failed") =>
       : ({ kind: "failed" } as const);
 
 /** A tab joined to the fake server and the board's live cells, with a still screen. */
-async function open(presets: Presets = []) {
-  const fake = fakeLink([], false, { call: async () => undefined });
+async function open(presets: Presets = [], options: OpenOptions = {}) {
+  const fake = fakeLink([], false, {
+    call: async (method, args, server) => options.call?.(method, args, server),
+  });
   const side = serverSide(fake.link);
 
   const api = board.api({
@@ -59,7 +70,7 @@ async function open(presets: Presets = []) {
       "question.stands": operation({
         label: "test.answer-send.stands",
         input: boardApi["question.stands"].input,
-        run: () => ({ kind: "stands" }) as const,
+        run: (_, { input }) => options.question?.(input) ?? ({ kind: "stands" } as const),
       }),
       "board.read": operation({
         label: "test.answer-send.read",
@@ -116,6 +127,17 @@ async function open(presets: Presets = []) {
     presets: side.presets,
   }).ready;
 
+  if (options.mission) {
+    server.controller(missions).set({
+      project: "mission",
+      slug: "app",
+      legs: [{ leg: "menu", state: "ask", text: "Which side?", since: reply.since }],
+      state: "ask",
+      last: reply.since,
+      focus: { leg: "menu", text: "Which side?", more: 0 },
+    });
+  }
+
   const backend = paseo({
     store: { getItem: () => "[]", setItem: () => undefined },
     go: () => undefined,
@@ -142,11 +164,15 @@ async function open(presets: Presets = []) {
       ...presets,
     ],
   }).ready;
+  const missionRows = live.resolve(board.live.missions.where({}));
+  const stopMission = options.mission ? missionRows.watch(() => undefined) : () => undefined;
   return {
     live,
     server,
     fake,
+    missionRows,
     close: async () => {
+      stopMission();
       await live.close();
       await server.close();
     },
@@ -529,3 +555,827 @@ for (const outcome of ["stands", "changed", "failed"] as const) {
     }
   });
 }
+
+test("step3(a) card: server changed while tab stale -> Not sent, The question changed, no later send", async () => {
+  let attempts = 0;
+  let checks = 0;
+  const env = await open(
+    [
+      preset(cardCall, async (_, { input }) => {
+        if (input.method !== "sendAgentMessage") {
+          return { kind: "failed", error: `no ${input.method}` } as const;
+        }
+
+        attempts += 1;
+        if (attempts === 1) throw linkFault("sendAgentMessage", "a1");
+        return { kind: "done", value: undefined } as const;
+      }),
+    ],
+    {
+      question: () => {
+        checks += 1;
+        return { kind: "changed", newer: true };
+      },
+      mission: true,
+    },
+  );
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    expect(env.missionRows.get()[0]?.legs[0]?.state).toBe("ask");
+
+    const sends = env.live.resolve(cardSends);
+    env.live.controller(openPanel).set({ id: "panel-a", lead: "lead-app", ask: askKey });
+    const run = sends({ method: "sendAgentMessage", args: ["lead-app", "Menu: left", {}] }).catch(
+      (error: unknown) => ({ kind: "error", error }),
+    );
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const first = need(env.live.controller(outbox).get()[0], "no card row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await run).toEqual({
+      kind: "failed",
+      error: "The question changed.",
+      unsent: true,
+      plain: "The question changed.",
+    });
+    expect(attempts).toBe(1);
+    expect(checks).toBe(1);
+    const after = need(env.live.controller(outbox).get()[0], "no card row after change");
+    expect(after.id).toBe(first.id);
+    expect(after.stand).toBe("unsent");
+    expect(after.error).toBe("The question changed.");
+    expect(after.over).toBe(true);
+    expect(after.waitingLink).toBe(false);
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("step3(a) answer tell: server changed after saved note -> Not sent, The question changed, no later tell", async () => {
+  let notes = 0;
+  let says = 0;
+  let checks = 0;
+  const env = await open(
+    [
+      preset(answerNoteCall, async () => {
+        notes += 1;
+        return { kind: "noted" } as const;
+      }),
+      preset(say, async () => {
+        says += 1;
+        if (says === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+        return { kind: "sent" } as const;
+      }),
+    ],
+    {
+      question: () => {
+        checks += 1;
+        return { kind: "changed", newer: true };
+      },
+      mission: true,
+    },
+  );
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    const run = env.live.run(answer, { input: reply });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const first = need(env.live.controller(outbox).get()[0], "no tell row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await run).toEqual({ kind: "failed", error: "The question changed." });
+    expect(notes).toBe(1);
+    expect(says).toBe(1);
+    expect(checks).toBe(1);
+    const after = need(env.live.controller(outbox).get()[0], "no tell row after change");
+    expect(after.id).toBe(first.id);
+    expect(after.stand).toBe("unsent");
+    expect(after.error).toBe("The question changed.");
+    expect(after.over).toBe(true);
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("step3(a) sendAgain: server changed during wait -> Not sent, The question changed, no later send", async () => {
+  let says = 0;
+  let checks = 0;
+  const env = await open(
+    [
+      preset(say, async () => {
+        says += 1;
+        if (says === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+        return { kind: "sent" } as const;
+      }),
+    ],
+    {
+      question: () => {
+        checks += 1;
+        return { kind: "changed", newer: true };
+      },
+      mission: true,
+    },
+  );
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    const first = {
+      agent: "lead-app",
+      id: "mission-human-send-again-step3",
+      at: 1,
+      stand: "unsent" as const,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "Not sent.",
+      ask: askKey,
+      body: () => ({ text: "Hello", images: [] }),
+    };
+    env.live.controller(outbox).set(first);
+    const run = env.live.run(sendAgain, { input: { agent: first.agent, id: first.id } });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    env.live.controller(pongRounds).set(1);
+
+    expect(await run).toEqual({
+      kind: "failed",
+      error: "The question changed.",
+      unsent: true,
+      plain: "The question changed.",
+    });
+    expect(says).toBe(1);
+    expect(checks).toBe(1);
+    const after = need(env.live.controller(outbox).get()[0], "no send-again row");
+    expect(after.id).toBe(first.id);
+    expect(after.stand).toBe("unsent");
+    expect(after.error).toBe("The question changed.");
+    expect(after.over).toBe(true);
+    expect(after.waitingLink).toBe(false);
+  } finally {
+    await env.close();
+  }
+});
+
+test("step3(b) answer: check link fault without wake keeps id and deadline, sends once after next wake", async () => {
+  let notes = 0;
+  let checks = 0;
+  const said: (string | undefined)[] = [];
+  const firstStarted = Promise.withResolvers<void>();
+  const firstRelease = Promise.withResolvers<void>();
+  const secondStarted = Promise.withResolvers<void>();
+  const secondRelease = Promise.withResolvers<void>();
+
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      if (notes === 1) throw linkFault("ask.answer", "b1");
+      return { kind: "noted" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      if (checks === 1) {
+        firstStarted.resolve();
+        await firstRelease.promise;
+        return { kind: "link" } as const;
+      }
+      secondStarted.resolve();
+      await secondRelease.promise;
+      return { kind: "stands" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      said.push(input.messageId);
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    const run = env.live
+      .run(answer, { input: reply })
+      .catch((error: unknown) => ({ kind: "error", error }));
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const first = need(env.live.controller(outbox).get()[0], "no answer row");
+    env.live.controller(pongRounds).set(1);
+    await firstStarted.promise;
+    firstRelease.resolve();
+
+    const early = await Promise.race([
+      secondStarted.promise.then(() => "second"),
+      new Promise<string>((done) => setTimeout(() => done("waiting"), 100)),
+    ]);
+    expect(early).toBe("waiting");
+    const between = need(env.live.controller(outbox).get()[0], "no waiting row");
+    expect(between.id).toBe(first.id);
+    expect(between.waitingAt).toBe(first.waitingAt);
+    expect(between.waitingLink).toBe(true);
+
+    env.live.controller(pongRounds).set(2);
+    await secondStarted.promise;
+    const during = need(env.live.controller(outbox).get()[0], "no second-check row");
+    expect(during.id).toBe(first.id);
+    expect(during.waitingAt).toBe(first.waitingAt);
+    secondRelease.resolve();
+
+    expect(await run).toEqual({ kind: "sent" });
+    expect(notes).toBe(2);
+    expect(checks).toBe(2);
+    expect(said).toEqual([first.id]);
+  } finally {
+    firstRelease.resolve();
+    secondRelease.resolve();
+    await env.close();
+  }
+});
+
+test("step3(b) card: check link fault without wake keeps id and deadline, sends once after next wake", async () => {
+  let attempts = 0;
+  let checks = 0;
+  const ids: (string | undefined)[] = [];
+  const firstStarted = Promise.withResolvers<void>();
+  const firstRelease = Promise.withResolvers<void>();
+  const secondStarted = Promise.withResolvers<void>();
+  const secondRelease = Promise.withResolvers<void>();
+
+  const env = await open([
+    preset(cardCall, async (_, { input }) => {
+      if (input.method !== "sendAgentMessage") {
+        return { kind: "failed", error: `no ${input.method}` } as const;
+      }
+
+      attempts += 1;
+      const options = input.args[2];
+      const id =
+        options && typeof options === "object" && "messageId" in options
+          ? String(options.messageId)
+          : undefined;
+      ids.push(id);
+      if (attempts === 1) throw linkFault("sendAgentMessage", "b2");
+      return { kind: "done", value: undefined } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      if (checks === 1) {
+        firstStarted.resolve();
+        await firstRelease.promise;
+        return { kind: "link" } as const;
+      }
+      secondStarted.resolve();
+      await secondRelease.promise;
+      return { kind: "stands" } as const;
+    }),
+  ]);
+  try {
+    const sends = env.live.resolve(cardSends);
+    env.live.controller(openPanel).set({ id: "panel-b", lead: "lead-app", ask: askKey });
+    const run = sends({ method: "sendAgentMessage", args: ["lead-app", "Menu: left", {}] }).catch(
+      (error: unknown) => ({ kind: "error", error }),
+    );
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const first = need(env.live.controller(outbox).get()[0], "no card row");
+    env.live.controller(pongRounds).set(1);
+    await firstStarted.promise;
+    firstRelease.resolve();
+
+    const early = await Promise.race([
+      secondStarted.promise.then(() => "second"),
+      new Promise<string>((done) => setTimeout(() => done("waiting"), 100)),
+    ]);
+    expect(early).toBe("waiting");
+    const between = need(env.live.controller(outbox).get()[0], "no waiting card row");
+    expect(between.id).toBe(first.id);
+    expect(between.waitingAt).toBe(first.waitingAt);
+    expect(between.waitingLink).toBe(true);
+
+    env.live.controller(pongRounds).set(2);
+    await secondStarted.promise;
+    const during = need(env.live.controller(outbox).get()[0], "no second-check card row");
+    expect(during.id).toBe(first.id);
+    expect(during.waitingAt).toBe(first.waitingAt);
+    secondRelease.resolve();
+
+    await run;
+    expect(checks).toBe(2);
+    expect(attempts).toBe(2);
+    expect(ids).toEqual([first.id, first.id]);
+    expect(need(env.live.controller(outbox).get()[0], "no sent card row").stand).toBe("sent");
+  } finally {
+    firstRelease.resolve();
+    secondRelease.resolve();
+    await env.close();
+  }
+});
+
+test("step3(b) carry: check link fault without wake keeps id and deadline, sends once after next wake", async () => {
+  let attempts = 0;
+  let checks = 0;
+  const ids: (string | undefined)[] = [];
+  const firstStarted = Promise.withResolvers<void>();
+  const firstRelease = Promise.withResolvers<void>();
+  const secondStarted = Promise.withResolvers<void>();
+  const secondRelease = Promise.withResolvers<void>();
+
+  const env = await open([
+    preset(say, async (_, { input }) => {
+      attempts += 1;
+      ids.push(input.messageId);
+      if (attempts === 1) {
+        return { kind: "failed", error: "agent.send: link", link: true } as const;
+      }
+      return { kind: "sent" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      if (checks === 1) {
+        firstStarted.resolve();
+        await firstRelease.promise;
+        return { kind: "link" } as const;
+      }
+      secondStarted.resolve();
+      await secondRelease.promise;
+      return { kind: "stands" } as const;
+    }),
+  ]);
+  try {
+    const first = {
+      agent: "a1",
+      id: "mission-human-carry-b",
+      at: 1,
+      stand: "waiting" as const,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "",
+      ask: askKey,
+      body: () => ({ text: "Hello", images: [] }),
+    };
+    env.live.controller(outbox).set(first);
+    const run = env.live
+      .run(carry, { input: { agent: first.agent, id: first.id } })
+      .catch((error: unknown) => ({ kind: "error", error }));
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const waiting = need(env.live.controller(outbox).get()[0], "no carry row");
+    env.live.controller(pongRounds).set(1);
+    await firstStarted.promise;
+    firstRelease.resolve();
+
+    const early = await Promise.race([
+      secondStarted.promise.then(() => "second"),
+      new Promise<string>((done) => setTimeout(() => done("waiting"), 100)),
+    ]);
+    expect(early).toBe("waiting");
+    const between = need(env.live.controller(outbox).get()[0], "no waiting carry row");
+    expect(between.id).toBe(first.id);
+    expect(between.waitingAt).toBe(waiting.waitingAt);
+    expect(between.waitingLink).toBe(true);
+
+    env.live.controller(pongRounds).set(2);
+    await secondStarted.promise;
+    const during = need(env.live.controller(outbox).get()[0], "no second-check carry row");
+    expect(during.id).toBe(first.id);
+    expect(during.waitingAt).toBe(waiting.waitingAt);
+    secondRelease.resolve();
+
+    await run;
+    expect(checks).toBe(2);
+    expect(attempts).toBe(2);
+    expect(ids).toEqual([first.id, first.id]);
+    expect(need(env.live.controller(outbox).get()[0], "no sent carry row").stand).toBe("sent");
+  } finally {
+    firstRelease.resolve();
+    secondRelease.resolve();
+    await env.close();
+  }
+});
+
+test("step3(c) answer: check error -> Not sent, Could not check the question., retry works", async () => {
+  let notes = 0;
+  let says = 0;
+  let checks = 0;
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      if (notes === 1) throw linkFault("ask.answer", "c1");
+      return { kind: "noted" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      return { kind: "failed" } as const;
+    }),
+    preset(say, async () => {
+      says += 1;
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    const first = env.live.run(answer, { input: reply });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const waiting = need(env.live.controller(outbox).get()[0], "no answer row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await first).toEqual({ kind: "refused", why: "Could not check the question." });
+    expect(notes).toBe(1);
+    expect(says).toBe(0);
+    expect(checks).toBe(1);
+    const after = need(env.live.controller(outbox).get()[0], "no failed answer row");
+    expect(after.id).toBe(waiting.id);
+    expect(after.stand).toBe("unsent");
+    expect(after.error).toBe("Could not check the question.");
+    expect(after.over).toBe(false);
+    expect(after.waitingLink).toBe(false);
+
+    expect(await env.live.run(answer, { input: reply })).toEqual({ kind: "sent" });
+    expect(notes).toBe(2);
+    expect(says).toBe(1);
+    expect(checks).toBe(1);
+    const final = need(env.live.controller(outbox).get()[0], "no retried answer row");
+    expect(final.id).toBe(waiting.id);
+    expect(final.stand).toBe("sent");
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("step3(c) card: check error -> Not sent, Could not check the question., retry works", async () => {
+  let attempts = 0;
+  let checks = 0;
+  const calls: string[] = [];
+  const env = await open(
+    [
+      preset(cardCall, async (_, { input }) => {
+        if (input.method !== "sendAgentMessage") {
+          return { kind: "failed", error: `no ${input.method}` } as const;
+        }
+
+        attempts += 1;
+        if (attempts === 1) throw linkFault("sendAgentMessage", "c2");
+        return { kind: "done", value: undefined } as const;
+      }),
+      preset(questionCheck, async () => {
+        checks += 1;
+        return { kind: "failed" } as const;
+      }),
+    ],
+    {
+      mission: true,
+      call: (method) => {
+        calls.push(method);
+        return undefined;
+      },
+    },
+  );
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    const sends = env.live.resolve(cardSends);
+    env.live.controller(openPanel).set({ id: "panel-c", lead: "lead-app", ask: askKey });
+    const first = sends({ method: "sendAgentMessage", args: ["lead-app", "Menu: left", {}] }).catch(
+      (error: unknown) => ({ kind: "error", error }),
+    );
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const waiting = need(env.live.controller(outbox).get()[0], "no card row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await first).toEqual({
+      kind: "failed",
+      error: "Could not check the question.",
+      unsent: true,
+      plain: "Could not check the question.",
+    });
+    expect(attempts).toBe(1);
+    expect(checks).toBe(1);
+    const after = need(env.live.controller(outbox).get()[0], "no failed card row");
+    expect(after.id).toBe(waiting.id);
+    expect(after.stand).toBe("unsent");
+    expect(after.error).toBe("Could not check the question.");
+    expect(after.over ?? false).toBe(false);
+    expect(after.waitingLink).toBe(false);
+
+    await env.live.run(sendAgain, { input: { agent: waiting.agent, id: waiting.id } });
+    expect(calls).toEqual(["sendAgentMessage"]);
+    expect(checks).toBe(1);
+    expect(attempts).toBe(1);
+    const final = need(env.live.controller(outbox).get()[0], "no retried card row");
+    expect(final.id).toBe(waiting.id);
+    expect(final.stand).toBe("sent");
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("step3(c) carry: check error -> Not sent, Could not check the question., retry works", async () => {
+  let attempts = 0;
+  let checks = 0;
+  const env = await open(
+    [
+      preset(say, async () => {
+        attempts += 1;
+        if (attempts === 1) {
+          return { kind: "failed", error: "agent.send: link", link: true } as const;
+        }
+        return { kind: "sent" } as const;
+      }),
+      preset(questionCheck, async () => {
+        checks += 1;
+        return { kind: "failed" } as const;
+      }),
+    ],
+    { mission: true },
+  );
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    const first = {
+      agent: "lead-app",
+      id: "mission-human-carry-c",
+      at: 1,
+      stand: "waiting" as const,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "",
+      ask: askKey,
+      body: () => ({ text: "Hello", images: [] }),
+    };
+    env.live.controller(outbox).set(first);
+    const run = env.live.run(carry, { input: { agent: first.agent, id: first.id } });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const waiting = need(env.live.controller(outbox).get()[0], "no carry row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await run).toEqual({
+      kind: "failed",
+      error: "Could not check the question.",
+      unsent: true,
+      plain: "Could not check the question.",
+    });
+    expect(attempts).toBe(1);
+    expect(checks).toBe(1);
+    const after = need(env.live.controller(outbox).get()[0], "no failed carry row");
+    expect(after.id).toBe(waiting.id);
+    expect(after.stand).toBe("unsent");
+    expect(after.error).toBe("Could not check the question.");
+    expect(after.over ?? false).toBe(false);
+    expect(after.waitingLink).toBe(false);
+
+    await env.live.run(sendAgain, { input: { agent: first.agent, id: first.id } });
+    expect(attempts).toBe(2);
+    expect(checks).toBe(1);
+    const final = need(env.live.controller(outbox).get()[0], "no retried carry row");
+    expect(final.id).toBe(first.id);
+    expect(final.stand).toBe("sent");
+    expect(final.waitingAt).toBeUndefined();
+  } finally {
+    await env.close();
+  }
+});
+
+test("step3(d) answer tell: changed newer false still sends once", async () => {
+  let notes = 0;
+  let says = 0;
+  let checks = 0;
+  const ids: (string | undefined)[] = [];
+
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      says += 1;
+      ids.push(input.messageId);
+      if (says === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+      return { kind: "sent" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      return { kind: "changed", newer: false } as const;
+    }),
+  ]);
+  try {
+    const run = env.live.run(answer, { input: reply });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const waiting = need(env.live.controller(outbox).get()[0], "no tell row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await run).toEqual({ kind: "sent" });
+    expect(notes).toBe(1);
+    expect(says).toBe(2);
+    expect(checks).toBe(1);
+    expect(ids).toEqual([waiting.id, waiting.id]);
+    const final = need(env.live.controller(outbox).get()[0], "no sent tell row");
+    expect(final.id).toBe(waiting.id);
+    expect(final.stand).toBe("sent");
+    expect(final.over ?? false).toBe(false);
+    expect(final.error).toBe("");
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("step3(d) immediate sends without a wait never ask question.stands", async () => {
+  let checks = 0;
+  const env = await open(
+    [
+      preset(answerNoteCall, async () => ({ kind: "noted" }) as const),
+      preset(say, async () => ({ kind: "sent" }) as const),
+      preset(cardCall, async (_, { input }) =>
+        input.method === "sendAgentMessage"
+          ? ({ kind: "done", value: undefined } as const)
+          : ({ kind: "failed", error: `no ${input.method}` } as const),
+      ),
+      preset(questionCheck, async () => {
+        checks += 1;
+        return { kind: "stands" } as const;
+      }),
+    ],
+    { mission: true },
+  );
+  try {
+    await expect.poll(() => env.missionRows.get().length).toBe(1);
+    expect(await env.live.run(answer, { input: reply })).toEqual({ kind: "sent" });
+
+    const sends = env.live.resolve(cardSends);
+    env.live.controller(openPanel).set({ id: "panel-d", lead: "lead-app", ask: askKey });
+    await sends({ method: "sendAgentMessage", args: ["lead-app", "Menu: left", {}] });
+
+    const row = {
+      agent: "a1",
+      id: "mission-human-carry-d",
+      at: 1,
+      stand: "waiting" as const,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "",
+      ask: askKey,
+      body: () => ({ text: "Hello", images: [] }),
+    };
+    env.live.controller(outbox).set(row);
+    await env.live.run(carry, { input: { agent: row.agent, id: row.id } });
+    expect(checks).toBe(0);
+  } finally {
+    await env.close();
+  }
+});
+
+for (const freshText of [reply.text, "Use right"]) {
+  test(`step3 cleanup answer (${freshText}): old completion keeps fresh held state and sends no stale note`, async () => {
+    let notes = 0;
+    let says = 0;
+    const said: (string | undefined)[] = [];
+    const checkStarted = Promise.withResolvers<void>();
+    const checkRelease = Promise.withResolvers<void>();
+    const freshNoteStarted = Promise.withResolvers<void>();
+    const freshNoteRelease = Promise.withResolvers<void>();
+
+    const env = await open([
+      preset(answerNoteCall, async () => {
+        notes += 1;
+        if (notes === 1) throw linkFault("ask.answer", "e1");
+        if (notes === 2) {
+          freshNoteStarted.resolve();
+          await freshNoteRelease.promise;
+          return { kind: "noted" } as const;
+        }
+        return { kind: "noted" } as const;
+      }),
+      preset(questionCheck, async () => {
+        checkStarted.resolve();
+        await checkRelease.promise;
+        return { kind: "stands" } as const;
+      }),
+      preset(say, async (_, { input }) => {
+        says += 1;
+        said.push(input.messageId);
+        return { kind: "sent" } as const;
+      }),
+    ]);
+    try {
+      const oldRun = env.live.run(answer, { input: reply });
+      await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+      const oldRow = need(env.live.controller(outbox).get()[0], "no old answer row");
+      env.live.controller(pongRounds).set(1);
+      await checkStarted.promise;
+      expect(env.live.run(takeBack, { input: { agent: oldRow.agent, id: oldRow.id } }).kind).toBe(
+        "taken",
+      );
+
+      const freshRun = env.live.run(answer, { input: { ...reply, text: freshText } });
+      await freshNoteStarted.promise;
+      const freshRow = need(env.live.controller(outbox).get()[0], "no fresh answer row");
+      expect(freshRow.id).not.toBe(oldRow.id);
+      const held = env.live.resolve(unsent);
+      expect(held).toHaveLength(1);
+      expect(held[0]?.id).toBe(freshRow.id);
+      expect(held[0]?.text).toBe(freshText);
+      expect(held[0]?.noted).toBe(false);
+      expect(held[0]?.failed).toBeUndefined();
+
+      checkRelease.resolve();
+      expect(await oldRun).toEqual({ kind: "refused", why: "Not sent." });
+      expect(notes).toBe(2);
+      expect(says).toBe(0);
+      const still = env.live.resolve(unsent);
+      expect(still).toHaveLength(1);
+      expect(still[0]?.id).toBe(freshRow.id);
+      expect(still[0]?.noted).toBe(false);
+      expect(still[0]?.failed).toBeUndefined();
+
+      freshNoteRelease.resolve();
+      expect(await freshRun).toEqual({ kind: "sent" });
+      expect(notes).toBe(2);
+      expect(says).toBe(1);
+      expect(said).toEqual([freshRow.id]);
+      expect(env.live.resolve(unsent)).toEqual([]);
+      const final = need(env.live.controller(outbox).get()[0], "no final answer row");
+      expect(final.id).toBe(freshRow.id);
+      expect(final.stand).toBe("sent");
+    } finally {
+      checkRelease.resolve();
+      freshNoteRelease.resolve();
+      await env.close();
+    }
+  });
+}
+
+test("step3 cleanup tell: old completion keeps fresh noted retry state and sends no duplicate", async () => {
+  let notes = 0;
+  let says = 0;
+  const said: (string | undefined)[] = [];
+  const checkStarted = Promise.withResolvers<void>();
+  const checkRelease = Promise.withResolvers<void>();
+  const freshSayStarted = Promise.withResolvers<void>();
+  const freshSayRelease = Promise.withResolvers<void>();
+
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      says += 1;
+      said.push(input.messageId);
+      if (says === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+      if (says === 2) {
+        freshSayStarted.resolve();
+        await freshSayRelease.promise;
+        return { kind: "sent" } as const;
+      }
+      return { kind: "sent" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checkStarted.resolve();
+      await checkRelease.promise;
+      return { kind: "changed", newer: true } as const;
+    }),
+  ]);
+  try {
+    const oldRun = env.live.run(answer, { input: reply });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const oldRow = need(env.live.controller(outbox).get()[0], "no old tell row");
+    env.live.controller(pongRounds).set(1);
+    await checkStarted.promise;
+    expect(env.live.run(takeBack, { input: { agent: oldRow.agent, id: oldRow.id } }).kind).toBe(
+      "taken",
+    );
+
+    const freshRun = env.live.run(answer, { input: reply });
+    await freshSayStarted.promise;
+    const freshRow = need(env.live.controller(outbox).get()[0], "no fresh tell row");
+    expect(freshRow.id).not.toBe(oldRow.id);
+    const held = env.live.resolve(unsent);
+    expect(held).toHaveLength(1);
+    expect(held[0]?.id).toBe(freshRow.id);
+    expect(held[0]?.noted).toBe(true);
+    expect(held[0]?.failed).toBeUndefined();
+
+    checkRelease.resolve();
+    expect(await oldRun).toEqual({
+      kind: "failed",
+      error: "The question changed. Check it before trying again.",
+    });
+    expect(notes).toBe(1);
+    expect(says).toBe(2);
+    const still = env.live.resolve(unsent);
+    expect(still).toHaveLength(1);
+    expect(still[0]?.id).toBe(freshRow.id);
+    expect(still[0]?.noted).toBe(true);
+    expect(still[0]?.failed).toBeUndefined();
+
+    freshSayRelease.resolve();
+    expect(await freshRun).toEqual({ kind: "sent" });
+    expect(notes).toBe(1);
+    expect(says).toBe(2);
+    expect(said).toEqual([oldRow.id, freshRow.id]);
+    expect(env.live.resolve(unsent)).toEqual([]);
+    const final = need(env.live.controller(outbox).get()[0], "no final tell row");
+    expect(final.id).toBe(freshRow.id);
+    expect(final.stand).toBe("sent");
+  } finally {
+    checkRelease.resolve();
+    freshSayRelease.resolve();
+    await env.close();
+  }
+});

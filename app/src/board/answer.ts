@@ -381,30 +381,53 @@ const answerTry = operation({
   },
 });
 
+/** The prior held answer to retry with, only while its chat row still stands. */
+const retryOf = operation({
+  label: "board.answer.retry",
+  input: z.object({ prior: z.optional(z.custom<Unsent>()), agent: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    if (!input.prior?.id || !input.agent) return undefined;
+
+    return outbox.of({ agent: input.agent, id: input.prior.id }).get() ? input.prior : undefined;
+  },
+});
+
 /** Reserve the chat line before either call. An unchanged retry keeps its message id and recorded note. */
 const holdAsk = operation({
   label: "board.answer.hold",
   input: reply,
-  depends: { unsent: unsent.controller, keyOf: askKey, currentLeg, queueReply },
-  run: ({ unsent, keyOf, currentLeg, queueReply }, { input }): Delivery => {
+  depends: {
+    unsent: unsent.controller,
+    keyOf: askKey,
+    currentLeg,
+    queueReply,
+    retryOf,
+  },
+  run: ({ unsent, keyOf, currentLeg, queueReply, retryOf }, { input }): Delivery => {
     const key = keyOf(input);
     const before = unsent.get().find((one) => one.key === key);
-    const retry = before?.text === input.text ? before : undefined;
+    const prior = before?.text === input.text ? before : undefined;
+    const retry = retryOf.run({ input: { prior, agent: input.agent } });
     const text = `Answer to ask ${input.leg} (on the leg as a human: note): ${input.text.trim()}`;
-    const reserve = () =>
-      input.agent
-        ? queueReply.run({ input: { agent: input.agent, text, answer: true, retry: retry?.id } })
-        : undefined;
+    const reserve = () => {
+      if (!input.agent) return undefined;
+
+      return queueReply.run({
+        input: { agent: input.agent, text, answer: true, retry: retry?.id },
+      });
+    };
     const line = reserve();
 
     const held = {
       key,
-      asked: retry?.asked ?? currentLeg.run({ input }),
+      asked: prior?.asked ?? currentLeg.run({ input }),
       text: input.text,
       id: line?.id,
-      noted: !!retry?.noted,
+      noted: !!prior?.noted,
     };
     unsent.update((all) => [...all.filter((row) => row.key !== key), held]);
+
     return { held, line };
   },
 });
@@ -476,9 +499,19 @@ const keepChanged = operation({
 
 const answerPut = operation({
   label: "board.answer.put",
-  input: z.object({ key: z.string(), one: z.optional(z.custom<Unsent>()) }),
+  input: z.object({
+    key: z.string(),
+    one: z.optional(z.custom<Unsent>()),
+    only: z.optional(z.custom<Unsent>()),
+  }),
   depends: { unsent: unsent.controller },
   run: ({ unsent }, { input }) => {
+    if (input.only) {
+      const current = unsent.get().find((row) => row.key === input.key);
+      const same = current && current.id === input.only.id && current.text === input.only.text;
+      if (!same) return;
+    }
+
     unsent.update((all) => [
       ...all.filter((row) => row.key !== input.key),
       ...(input.one ? [input.one] : []),
@@ -499,21 +532,21 @@ const noteRefused = operation({
     const gone = () => line !== undefined && !outbox.of(line).get();
 
     if (gone()) {
-      put.run({ input: { key: held.key } });
+      put.run({ input: { key: held.key, only: held } });
       return note;
     }
     if (note.why.includes("The question changed.") && line) {
       if (keep.run({ input: { ...line, ask: held.key } })) {
-        put.run({ input: { key: held.key } });
+        put.run({ input: { key: held.key, only: held } });
         return { kind: "refused", why: "The question changed." } as const;
       }
     }
     if (note.why.includes("Could not check the question.")) {
-      put.run({ input: { key: held.key, one: { ...held, failed: note } } });
+      put.run({ input: { key: held.key, only: held, one: { ...held, failed: note } } });
       return note;
     }
     if (line && !note.why.includes("The question changed.")) outbox.delete(line);
-    put.run({ input: { key: held.key, one: { ...held, failed: note } } });
+    put.run({ input: { key: held.key, only: held, one: { ...held, failed: note } } });
     return note;
   },
 });
@@ -530,21 +563,23 @@ const tellFailed = operation({
     const { sent, held, line } = input;
 
     if (!outbox.of(line).get()) {
-      put.run({ input: { key: held.key } });
+      put.run({ input: { key: held.key, only: held } });
       return sent;
     }
     if (sent.error.includes("The question changed.")) {
       if (keep.run({ input: { ...line, ask: held.key } })) {
-        put.run({ input: { key: held.key } });
+        put.run({ input: { key: held.key, only: held } });
         return { kind: "failed", error: "The question changed." } as const;
       }
     }
     if (sent.error.includes("Could not check the question.")) {
-      put.run({ input: { key: held.key, one: { ...held, noted: true, failed: sent } } });
+      put.run({
+        input: { key: held.key, only: held, one: { ...held, noted: true, failed: sent } },
+      });
       return sent;
     }
     if (!sent.error.includes("The question changed.")) outbox.delete(line);
-    put.run({ input: { key: held.key, one: { ...held, noted: true, failed: sent } } });
+    put.run({ input: { key: held.key, only: held, one: { ...held, noted: true, failed: sent } } });
     return sent;
   },
 });
@@ -575,11 +610,11 @@ export const answer = operation({
       return noteRefused.run({ input: { note, held, line } });
     }
     if (!line) {
-      put.run({ input: { key: held.key } });
+      put.run({ input: { key: held.key, only: held } });
       return note;
     }
 
-    put.run({ input: { key: held.key, one: { ...held, noted: true } } });
+    put.run({ input: { key: held.key, only: held, one: { ...held, noted: true } } });
     const sent = await tellLead.run({ input: { reply: input, line } }).catch(
       () =>
         ({
@@ -593,7 +628,7 @@ export const answer = operation({
     }
 
     took.run({ input: line });
-    put.run({ input: { key: held.key } });
+    put.run({ input: { key: held.key, only: held } });
     return { kind: "sent" } as const;
   },
 });
