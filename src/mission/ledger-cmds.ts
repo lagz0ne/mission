@@ -1,4 +1,4 @@
-import { checkedRun, evidence, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, evidence, missionChanged, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
@@ -526,6 +526,8 @@ export const cmdNote = operation({
       d.append.run({ input: { file: f, line, changes } });
       const n = lines.filter((l) => l.kind === "note" && l.leg === id).length + 1;
       d.host.get().out(`note ${m.p}/${m.s}: ${id} (${n} ${n === 1 ? "note" : "notes"})\n`);
+      const reset = missionChanged(txt) ? changes.filter(l => l.kind === "leg" && l.review === "recheck").length : 0;
+      if (reset) d.host.get().say(`Mission changed: ${reset} done legs go back for a recheck.`);
     } finally { await free(); }
   },
 });

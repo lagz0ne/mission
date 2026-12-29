@@ -113,6 +113,9 @@ export function evidence(lines: readonly Line[], id: string, target = "") {
   });
 }
 
+/** A question or a longer phrase about a change is just a note. */
+export const missionChanged = (text: string): boolean => /^decided: mission changed\s*(?:$|[:.,;(\p{Pd}])/iu.test(text);
+
 export function transition(lines: readonly Line[], road: Road, change: Line, role: Role, worker: string,
   passed: () => boolean, fail: (why: string) => never, watch = false, target = ""): Line[] {
   const id = String(change.leg), prior = latest(lines, id), old = road.find(l => l.leg === id);
@@ -124,7 +127,7 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
   if (change.kind === "note") {
     if (isParked(lines)) return result;
     const message = String(change.text);
-    if (lead && /^decided: mission changed\b/i.test(message)) {
+    if (lead && missionChanged(message)) {
       for (const l of road) {
         if (l.state === "done") pending.add(l.leg);
         if (l.state === "now" && latest(lines, l.leg)?.worker) {

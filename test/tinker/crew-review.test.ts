@@ -1096,3 +1096,29 @@ for (const core of ["app", "core"] as const) {
     expect(w.lines().slice(lines.length).filter(l => l.kind === "result").map(l => [l.stream, l.res, l.out, l.checkedSha])).toEqual([["dw.1", "ok", w.wt, undefined]]);
   });
 }
+
+for (const via of ["command", "plugin"]) test(via + ": a mission change note reports only done legs actually reset", async () => {
+  const w = world();
+  const note = async (suffix: string) => {
+    const text = "decided: mission changed" + suffix;
+    if (via === "command") return well(await w.app(LEAD, ["note", KEY, "build", text])).out;
+    const r = await w.tool(LEAD, "note", { leg: "build", text });
+    expect(r.isError).toBe(false);
+    return r.text;
+  };
+  const base = [...w.lines(), ...["one", "two"].map(leg => ({ kind: "leg", t: T, leg, by: "human", state: "done", text: "complete" }))];
+  const reset = () => writeFileSync(w.ledger, base.map(l => JSON.stringify(l) + "\n").join(""));
+  reset();
+  for (const suffix of ["? no: a new leg", " ? no", " today", "ness", "!", " / later"]) {
+    const n = w.lines().length;
+    expect(await note(suffix)).not.toContain("Mission changed:");
+    expect(w.lines().slice(n).map(l => l.kind)).toEqual(["note"]);
+  }
+  for (const suffix of ["", ": yes", ". New goal", ", today", "; new goal", " (new goal)", " - yes", " – yes", "—yes"]) {
+    reset();
+    const out = await note(suffix);
+    expect(out.split("\n").filter(l => l.startsWith("Mission changed:"))).toEqual(["Mission changed: 2 done legs go back for a recheck."]);
+    expect(w.lines().slice(base.length).filter(l => l.review === "recheck").map(l => l.leg).sort()).toEqual(["one", "two"]);
+    expect(await note(suffix)).not.toContain("Mission changed:");
+  }
+});
