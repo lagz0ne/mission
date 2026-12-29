@@ -107,17 +107,15 @@ const askStillOpen = operation({
     const key = readAskKey(input.ask);
     if (!key) return false;
 
-    return missions
-      .get()
-      .some(
-        (mission) =>
-          mission.project === key.project &&
-          mission.slug === key.slug &&
-          mission.legs.some((one) => {
-            const asked = questionOf(one);
-            return one.leg === key.leg && asked.state === "ask" && asked.since === key.since;
-          }),
-      );
+    return missions.get().some(
+      (mission) =>
+        mission.project === key.project &&
+        mission.slug === key.slug &&
+        mission.legs.some((one) => {
+          const asked = questionOf(one);
+          return one.leg === key.leg && asked.state === "ask" && asked.since === key.since;
+        }),
+    );
   },
 });
 
@@ -129,9 +127,7 @@ const pinStillOpen = operation({
   run: ({ chats }, { input }) => {
     const key = readPinKey(input.pin);
     if (!key) return false;
-    const chat = chats
-      .get()
-      .find((one) => one.project === key.project && one.slug === key.slug);
+    const chat = chats.get().find((one) => one.project === key.project && one.slug === key.slug);
 
     return !!chat?.pins.some((one) => one.pin === key.name && one.at === key.at);
   },

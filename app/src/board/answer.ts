@@ -1,10 +1,9 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { cardQuestion } from "@/paseo/card-sends";
-import { questionCheck } from "./question-stands";
-import { say } from "@/paseo/feed";
 import { bridge } from "@/paseo/bridge";
+import { cardQuestion } from "@/paseo/card-sends";
+import { say } from "@/paseo/feed";
 import { linkTurn, linkWake, waitLinkWhy } from "@/paseo/link-wake";
 import { outbox } from "@/paseo/outbox";
 import { queueReply, beginReply, took } from "@/paseo/send-order";
@@ -12,6 +11,7 @@ import { queueReply, beginReply, took } from "@/paseo/send-order";
 import { questionOf, type AskOf, type Unsent, unsent } from "./answered";
 import { board } from "./index";
 import { askKey } from "./list";
+import { questionCheck } from "./question-stands";
 
 const missions = board.live.missions.where({});
 
@@ -149,7 +149,10 @@ const tellTry = operation({
 
     const row = outbox.of(line).get();
     if (!row) {
-      return { kind: "done", result: { kind: "failed", error: "Delivery not confirmed." } as const } as const;
+      return {
+        kind: "done",
+        result: { kind: "failed", error: "Delivery not confirmed." } as const,
+      } as const;
     }
 
     const result = await say.run({
@@ -161,7 +164,8 @@ const tellTry = operation({
         expectedServer: row.server ?? "",
       },
     });
-    if (result.kind !== "failed") return { kind: "done", result: { kind: "sent" } as const } as const;
+    if (result.kind !== "failed")
+      return { kind: "done", result: { kind: "sent" } as const } as const;
 
     const told = outcome.run({ input: result });
     return told.kind === "link" ? ({ kind: "link", result } as const) : told;
@@ -186,7 +190,10 @@ const answerStep = operation({
       });
     }
     if (!input.line) {
-      return { kind: "done", result: { kind: "failed", error: "Delivery not confirmed." } as const } as const;
+      return {
+        kind: "done",
+        result: { kind: "failed", error: "Delivery not confirmed." } as const,
+      } as const;
     }
     return tellTry.run({ input: { reply: input.reply, line: input.line } });
   },
@@ -271,7 +278,10 @@ const answerTry = operation({
           const changed = input.mode === "note" || checked.newer;
           if (changed) {
             return input.mode === "note"
-              ? ({ kind: "refused", why: "The question changed. Check it before trying again." } as const)
+              ? ({
+                  kind: "refused",
+                  why: "The question changed. Check it before trying again.",
+                } as const)
               : ({ kind: "failed", error: "The question changed." } as const);
           }
         }
