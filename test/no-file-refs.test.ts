@@ -12,6 +12,16 @@ import { HTTP_TOOLS, LINK_TOOLS } from "../shared/lead-tools.ts";
 import { linkedLeadSkill } from "../shared/mission-skill.ts";
 
 const tracking = /\bclaims?\b|mission[ _](?:who|free)\b/i;
+const worktreeRule = "Work and test only in the worktrees of this mission: /wt on m-s, and each further doer in its own. Files there need no claim. Before each ship run git fetch then git rebase origin/main.";
+const trackingLines = (text: string) => text.split("\n").filter(line => tracking.test(line));
+
+test("the worktree rule does not hide adjacent file commands or repeated claims", () => {
+  for (const instruction of ["Claim the files.", "mission claim p/s", "mission_who", "mission free p/s", worktreeRule]) {
+    expect(trackingLines(`${worktreeRule}\n${instruction}`)).toEqual([worktreeRule, instruction]);
+    expect(trackingLines(`${worktreeRule} ${instruction}`)).not.toEqual([worktreeRule]);
+  }
+});
+
 test("generated lead, reporter, doer, setup, MCP and compact guidance stays free of file tracking", async () => {
   const live = createScope({});
   await live.ready;
@@ -27,7 +37,8 @@ test("generated lead, reporter, doer, setup, MCP and compact guidance stays free
       return { code: 0, stdout: cmd === "rules" ? lead : cmd! };
     });
     expect(compact).toContain("mission ledger");
-    for (const text of [compact, lead, reporter, DOER_ROLE, linkedLeadSkill, SKILL_TEXT, INSTRUCTIONS]) expect(text).not.toMatch(tracking);
+    for (const text of [compact, lead]) expect(trackingLines(text)).toEqual([worktreeRule]);
+    for (const text of [reporter, DOER_ROLE, linkedLeadSkill, SKILL_TEXT, INSTRUCTIONS]) expect(text).not.toMatch(tracking);
   } finally { await live.close(); }
 });
 test("all agent catalogs omit file tools, while both human CLIs still advertise them", () => {
