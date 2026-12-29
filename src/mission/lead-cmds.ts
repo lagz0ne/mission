@@ -1881,12 +1881,14 @@ export const cmdReporter = operation({
       const reuse = existingReporter(await P.agents("all"), m.p, message => { throw new Die(message); });
       h.mkdir(hand);
       if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");
-      if (reuse) { h.say(reuse); return; }
-      const { gen, prev } = await d.nextGen.run({ input: m });
       const file = d.lfile.run({ input: m }), restarting = isParked(d.readLedger.run({ input: file }));
-      const prompt = projectChatPrompt(m, h.exists(`${hand}/reporter.md`), d.rules.run({ input: m }));
-      await d.spawnLead.run({ input: { m, gen, prev, prompt, chat: true } });
+      if (!reuse) {
+        const { gen, prev } = await d.nextGen.run({ input: m });
+        const prompt = projectChatPrompt(m, h.exists(`${hand}/reporter.md`), d.rules.run({ input: m }));
+        await d.spawnLead.run({ input: { m, gen, prev, prompt, chat: true } });
+      }
       if (restarting) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: RESTARTED } } });
+      if (reuse) h.say(reuse);
     } finally { await free(); }
   },
 });

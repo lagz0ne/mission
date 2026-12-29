@@ -55,6 +55,16 @@ for (const core of [true, false]) {
     expect((await w.run(core,["list"])).stdout).not.toContain("reporter");
     expect(w.state().calls.filter(c => c.op === "run")).toHaveLength(1);
   });
+  test(name + " reopens a parked reporter once on reuse, even before its first send", async () => {
+    const w = world();
+    expect((await w.run(core)).code).toBe(0);
+    writeFileSync(w.ledger, JSON.stringify({ kind: "step", stream: "-", by: "human", text: "retired: parked" }) + "\n");
+    for (let i = 0; i < 2; i++) expect((await w.run(core)).stdout).toContain("reporter: lead ");
+    const rows = readFileSync(w.ledger, "utf8").trim().split("\n").map(l => JSON.parse(l));
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ kind: "step", stream: "-", text: "restarted: mission start" });
+    expect(w.state().agents).toHaveLength(1);
+  });
   test(name + " refuses ambiguity, fails safely on a lost start response and recovers by discovery", async () => {
     const w = world(), start = w.port.run;
     w.port.run = async r => { await start(r); throw Error("lost response"); };

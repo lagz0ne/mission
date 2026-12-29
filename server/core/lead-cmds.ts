@@ -764,9 +764,11 @@ export async function cmdReporter(c: Ctx, a: string[]): Promise<void> {
     const reuse = existingReporter(await P.agents("all"), m.p, die);
     mkdirSync(hand, { recursive: true });
     if (!existsSync(`${hand}/README.md`)) writeFileSync(`${hand}/README.md`, REPORTER_README + "\n");
-    if (reuse) { c.w(reuse); return; }
     const file = lfile(c, m), restarting = isParked(readLedger(file));
-    await spawn(c, P, m, "1", "", projectChatPrompt(m, existsSync(`${hand}/reporter.md`), rules(m, c.cfg)), true);
+    if (!reuse) {
+      await spawn(c, P, m, "1", "", projectChatPrompt(m, existsSync(`${hand}/reporter.md`), rules(m, c.cfg)), true);
+    }
     if (restarting) append(file, { t: iso(c.now()), by: actor(c), stream: "-", kind: "step", text: RESTARTED });
+    if (reuse) c.w(reuse);
   } finally { await free(); }
 }
