@@ -65,13 +65,19 @@ export const offlineSocket = capsule({
           return `socket closed ${how} +${Date.now() - began} ms${never}`;
         };
 
+        let proved = false;
+        socket.addEventListener("message", () => {
+          if (wire.current !== socket || proved) return;
+          proved = true;
+          delay = 500;
+        });
         socket.addEventListener("close", (event) => {
           note(closeNote(event, !opened));
           if (wire.current !== socket) return;
 
           wireEvent(false);
           const droppedOnShow = hidden && document.visibilityState === "visible";
-          if (!opened && !droppedOnShow) handshakes.dispatchEvent(new Event("failed"));
+          if (!proved && !droppedOnShow) handshakes.dispatchEvent(new Event("failed"));
         });
 
         wire.current = socket;
@@ -118,37 +124,32 @@ export const offlineSocket = capsule({
       // every watch from dialing independently until the server answers or the browser wakes.
       // now: the browser's offline word alone, so the first look goes at once (no handshake failed). once: the link is
       // proven and the browser says offline again: one look; a server that answers keeps the proof, else the pause
-      const probe = async (signal: AbortSignal, now: boolean, once: boolean) => {
-        let wait = now ? 0 : delay;
+      const probe = async (signal: AbortSignal, now: boolean, once: boolean, first?: number) => {
+        let wait = now ? 0 : (first ?? delay);
         while (!signal.aborted) {
           await clock.sleep(wait, signal).catch(() => undefined);
           if (signal.aborted || (await look(signal, once))) return;
 
           // only a look that found no server backs off (a single look never does)
-          delay = Math.min(5000, delay * 2);
           wait = delay;
+          delay = Math.min(5_000, delay * 2);
         }
       };
 
       const failed = (now = false) => {
         link.proven = false;
         if (link.pause) return;
+        const wait = now ? 0 : delay;
+        if (!now) delay = Math.min(5_000, delay * 2);
         link.pause = new AbortController();
-        void probe(AbortSignal.any([link.pause.signal, closing]), now, false);
+        void probe(AbortSignal.any([link.pause.signal, closing]), now, false, wait);
       };
 
       const opts = { signal: closing };
       link.events.addEventListener("failed", () => failed(), opts);
       // run() finds the browser offline with no proof: look at once
       link.events.addEventListener("hint", () => failed(true), opts);
-      link.events.addEventListener(
-        "open",
-        () => {
-          delay = 500;
-          resume();
-        },
-        opts,
-      );
+      link.events.addEventListener("open", () => resume(), opts);
       window.addEventListener("online", () => resume(), opts);
       // the browser says offline again: the proof holds only if the server still answers, asked at once; the open
       // socket's calls go on meanwhile

@@ -494,9 +494,9 @@ test("a hidden dial that never opens does not grow the health delay: the next op
 
     expect(sent).toEqual(["read"]);
 
-    // a later failure waits 500 ms again, not 1000
+    // an open alone does not reset the delay: the next failure waits twice the last wait
     events.dispatchEvent(new Event("failed"));
-    clock.advance(499);
+    clock.advance(1_999);
     await expect.poll(() => probe.mock.calls.length).toBe(1);
 
     clock.advance(1);
@@ -541,6 +541,91 @@ test("the first dial goes out when ws.client starts after offlineSocket, as brow
   try {
     expect(dials).toBe(1);
   } finally {
+    await app.close();
+  }
+});
+
+
+test("accept and close five times backs off 0.5, 1, 2, 4, 5 s; one message proves the socket and resets to 0.5 s", async () => {
+  const events = new EventTarget();
+  const clock = makeTestClock({ now: 0 });
+  const link: { events: EventTarget; dial?: Dial } = { events };
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const app = await createScope({
+    clock,
+    capsules: [
+      exits({ store: localStorage }),
+      offlineSocket({ link }),
+      ws.client({ url: "ws://localhost/rpc" }),
+    ],
+  }).ready;
+  const times: number[] = [];
+  const probe = vi.spyOn(window, "fetch").mockImplementation(async () => {
+    times.push(clock.currentTimeMillis());
+    return Response.json({ ok: true });
+  });
+  const dial = link.dial;
+  if (!dial) throw new Error("no socket dial");
+  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = { generation: 0 };
+  const make = () => new EventTarget();
+  const wait = async (ms: number, count: number) => {
+    clock.advance(ms);
+    await new Promise((done) => setTimeout(done, 30));
+    await expect.poll(() => times.length).toBe(count);
+  };
+  try {
+    for (const [at, ms] of [500, 1_000, 2_000, 4_000, 5_000].entries()) {
+      const socket = dial("ws://x", wire, events, false, make);
+      socket.dispatchEvent(new Event("open"));
+      socket.dispatchEvent(new CloseEvent("close", { code: 1006 }));
+      await wait(ms, at + 1);
+    }
+
+    const proved = dial("ws://x", wire, events, false, make);
+    proved.dispatchEvent(new Event("open"));
+    proved.dispatchEvent(new Event("message"));
+    proved.dispatchEvent(new CloseEvent("close", { code: 1006 }));
+    const failed = dial("ws://x", wire, events, false, make);
+    failed.dispatchEvent(new Event("open"));
+    failed.dispatchEvent(new CloseEvent("close", { code: 1006 }));
+    await wait(500, 6);
+    expect(times).toEqual([500, 1_500, 3_500, 7_500, 12_500, 13_000]);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("a dead server is looked at after 0.5, 1, 2, 4 and 5 s", async () => {
+  const events = new EventTarget();
+  const clock = makeTestClock({ now: 0 });
+  const link: { events: EventTarget } = { events };
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const app = await createScope({
+    clock,
+    capsules: [
+      exits({ store: localStorage }),
+      offlineSocket({ link }),
+      ws.client({ url: "ws://localhost/rpc" }),
+    ],
+  }).ready;
+  const times: number[] = [];
+  const probe = vi.spyOn(window, "fetch").mockImplementation(async () => {
+    times.push(clock.currentTimeMillis());
+    throw new TypeError("no network");
+  });
+  try {
+    events.dispatchEvent(new Event("failed"));
+    for (const [at, ms] of [500, 1_000, 2_000, 4_000, 5_000].entries()) {
+      clock.advance(ms);
+      await new Promise((done) => setTimeout(done, 30));
+      await expect.poll(() => times.length).toBe(at + 1);
+    }
+    expect(times).toEqual([500, 1_500, 3_500, 7_500, 12_500]);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
     await app.close();
   }
 });
