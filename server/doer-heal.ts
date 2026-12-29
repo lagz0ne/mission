@@ -14,10 +14,11 @@ import { spaceKey } from "../shared/far-lead.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
 import { DOER_MODES } from "./core/config.ts";
 import { flock } from "./core/lock.ts";
-import { pageText } from "./core/pair.ts";
+import { pageHands } from "./core/ctx.ts";
+import { pageHand, pageText } from "./core/pair.ts";
 import { MISSION, leadTokensFile, tokenStore, type Lead } from "./lead-tokens.ts";
 import { doerCredentials } from "./remote-doer.ts";
-import { PERSONS } from "./account-memory.ts";
+import { type AccountMemory, PERSONS } from "./account-memory.ts";
 import { moveHolds } from "./move-holds.ts";
 
 type Route = { name: string; id?: string; port: PaseoPort } | { name: string; error: string };
@@ -37,13 +38,62 @@ const short = (id: string) => id.slice(0, 7);
 /** Do its labels name a mission? Before anything makes a path of them. */
 export const ofMission = (a: PortAgent) => !!a.labels.project && !!a.labels.mission && MISSION.test(keyOf(a));
 export const named = (a: PortAgent) => a.labels.role === "doer" && ofMission(a);
+const tagged = (a: PortAgent) => {
+  const tag = tagOf(a);
+  return !!a.workspaceId && tag?.workspace === a.workspaceId && tag.key === keyOf(a) && tag.role === "doer";
+};
+
+/** A page or birth is enough to tell the lead, never enough to send to a doer.
+ *  This covers a lead and doer on the same daemon and only pages available at home. */
+export async function missedDoers(c: Config, name: string, host: string, port: PaseoPort, memory: AccountMemory,
+  agents: PortAgent[], leads: PortAgent[], plans: Plan[], once: (a: PortAgent, line: string, reason?: string) => void) {
+  const stopped = agents.filter(a => (a.status === "error" || a.status === "idle") && !(named(a) && tagged(a))
+    && [LIMIT, MODEL_LIMIT, REFUSED].some(re => re.test(a.lastError ?? "")));
+  const missed = new Set<string>(), pending = new Map<string, { id: string; at: string }[]>();
+  const notice = (lead: string, event?: string) => {
+    for (const { id, at } of pending.get(lead) ?? []) memory.markWarning(host, id, at, event === undefined, event);
+  };
+  if (stopped.length) for (const lead of leads) {
+    const key = keyOf(lead), { project: p, mission: s } = lead.labels;
+    if (!p || !s || s === "reporter") continue;
+    const ids = pageHands(c, p, s), lines: string[] = [], failures: { id: string; at: string }[] = [];
+    for (const a of stopped) {
+      if (missed.has(a.id) || !pageHand(a, p, s, ids)) continue;
+      missed.add(a.id);
+      const at = a.updatedAt ?? "", state = memory.warning(host, a.id, at);
+      if (state === "sent") continue;
+      const line = "Doer " + short(a.id) + " stopped on its account. Account recovery cannot resume it because " + resting(a) + ".";
+      if (state === "new") {
+        once(lead, "accounts: " + key + " on " + name + ": " + line, a.id + "/" + at);
+        memory.markWarning(host, a.id, at, false);
+      }
+      lines.push(line);
+      failures.push({ id: a.id, at });
+    }
+    if (!lines.length) continue;
+    pending.set(lead.id, failures);
+    const text = lines.join(" "), plan = plans.find(m => m.id === lead.id);
+    if (plan) { plan.text += " " + text; continue; }
+    // A message starts a queued switch. Wait for the next look if that is possible.
+    if (lead.status !== "idle" && lead.status !== "running") continue;
+    try {
+      if (await port.switching?.(lead.id) || memory.personOpen(host, lead.id)) continue;
+      await port.send(lead.id, text, { steer: false, from: "", messageId: hash([host, lead.id, failures]) });
+      notice(lead.id);
+    } catch (e) {
+      once(lead, "accounts: " + key + " on " + name + ": could not tell the lead about stopped doers: " + (e instanceof Error ? e.message : String(e)));
+    }
+  }
+  return { missed, notice };
+}
+
 /** Why this agent is no doer to plan now; "" when it is one: a doer by its labels and its birth tag, whose turn runs or stopped on its account. */
 export function resting(a: PortAgent): string {
-  const tag = tagOf(a), why = a.lastError ?? "";
+  const why = a.lastError ?? "";
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(a.id)) return "its id does not read";
   if (!named(a)) return "its labels do not name it as a doer of a mission";
   if (keyOf(a).endsWith("/reporter")) return "the project chat has no doers";
-  if (!a.workspaceId || tag?.workspace !== a.workspaceId || tag.key !== keyOf(a) || tag.role !== "doer") return "its birth tag does not say that it is a doer of " + keyOf(a) + " in the workspace it has";
+  if (!tagged(a)) return "its birth tag does not say that it is a doer of " + keyOf(a) + " in the workspace it has";
   if (a.asks?.length) return "it waits on an answer to a permission or a question";
   if (!a.mode || !a.provider) return "its mode or its account is not known";
   if (a.status === "running") return "";

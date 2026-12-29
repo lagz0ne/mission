@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { Asked, didNotGo, named, observeRecovery, ofMission, recover, releaseRecovery, resting, standing, Stays, takeBack, unsafe } from "./doer-heal.ts";
+import { Asked, didNotGo, missedDoers, named, observeRecovery, ofMission, recover, releaseRecovery, resting, standing, Stays, takeBack, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -356,6 +356,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         }
       }
     } finally { await live.close(); }
+    const { missed, notice } = await missedDoers(c, name, key, port, memory, agents, leads, [...planned, ...goOn], once);
     const done: Move[] = [];
     // one at rest whose login was refused, with no account to go to: it stands until that login works, said once
     const stands = (a: PortAgent): boolean => {
@@ -384,6 +385,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         // the turn that runs: it ends first, or is stopped, by the strategy; one that cannot be stopped safely ends first
         let how = "";
         const why = await memory.move("rotation", key, port, who ?? { id: m.id, provider: m.from, status: "" }, m.to, async (event, dispatch, replay) => {
+          if (!replay) notice(m.id, event);
           if (!replay && c.rotationStrategy?.running === "interrupt" && who && running(who)) {
             const no = mover ? await mover.stop(port, key, who, m, event) : "this controller keeps no moves";
             how = no === "" ? ", its running turn stopped" : `, after its turn (${no})`;
@@ -430,6 +432,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           left.set(key + "\n" + r.id, why);
           o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} waits: ${why}`);
         })) continue;
+        notice(r.id);
         // what held it before is over: the same reason is said again when it comes back
         left.delete(key + "\n" + r.id);
         o.say?.(`accounts: lead ${r.id.slice(0, 7)} on ${name} goes on: ${r.account} ${r.worked === undefined ? "is back" : "works again"}`);
@@ -437,7 +440,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     // Doers need more evidence than a lead. Use the same planners and host limits,
     // but keep their pending switches, resume messages and retries independent.
-    const doers: PortAgent[] = [], hands = agents.filter((a) => a.labels.role === "doer" && !mid.includes(a.id));
+    const doers: PortAgent[] = [], hands = agents.filter((a) => a.labels.role === "doer" && !mid.includes(a.id) && !missed.has(a.id));
     const doerStays = (a: PortAgent, why: string): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} stays on ${a.provider}: ${why}`);
     const doerFault = (a: PortAgent, what: string, e: unknown): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} ${what}: ${wordsOf(e)}`, what + sameFault(wordsOf(e)));
     const observed = (a: PortAgent) => observeRecovery(c, key, port, a, (line, over) => { if (over) { told.delete(key + "\n" + a.id); o.say?.(line); } else once(a, line); });

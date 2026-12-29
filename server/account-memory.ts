@@ -58,6 +58,9 @@ export interface Good { id: string; at: number; turn?: boolean; reads?: true }
 export const READ_MS = 30 * 60_000, READ_AGAIN_MS = 24 * 3_600_000;
 
 export interface AccountMemory {
+  /** The last doer failure logged and whether the warning reached the lead. */
+  warning(host: string, id: string, at: string): "new" | "logged" | "sent";
+  markWarning(host: string, id: string, at: string, sent: boolean, event?: string): void;
   /** Keeps the limits just found of these accounts of a host until their reset; gives those that still hold, also the
    *  ones found at an earlier look or by the other keeper (the agent moved away and its error went). fresh: an account
    *  out whose limit no fresh was told yet, also one the other keeper saw first. good: the accounts a reading or a
@@ -187,9 +190,11 @@ interface Went { of: number; at: number; n: number }
 interface Mail { request: string; ids: string[] }
 
 /** What the memory keeps over a restart of the controller: no text of an agent, no secret. */
+interface Warning { at: string; sent: boolean; event?: string }
 interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][];
   /** Latest proven prompt on the host clock per slot, retained through the superseded reset. */
   answered?: [string, { prompt: number; until: number }][];
+  warnings?: [string, Warning][];
   /** the limits of one model, apart from outs: a command that does not know them passes over them, and drops them when it writes */
   models?: { host: string; id: string; model: string; until: number; at: number; stated?: number }[];
   /** the refused logins, and the last turn that worked on an account that was refused, by host and account */
@@ -256,6 +261,12 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   // every move of an agent asked within ASKED_MS, by both keepers, the oldest first
   const asks = new Map<string, Ask[]>();
   const told = new Map<string, { by: Keeper; at: number }>();
+  const warnings = new Map<string, Warning>();
+  // A switch can be replayed with its original message. Only acknowledge the
+  // failures that message carried, even if the same doer has since failed again.
+  const carried = (event: string) => {
+    for (const w of warnings.values()) if (w.event === event) { w.sent = true; delete w.event; }
+  };
   const moving = new Set<string>();
   const refusals = new Map<string, Told>(), worked = new Map<string, Told>(), went = new Map<string, Went>();
   const scanned = new Map<string, number>();
@@ -318,6 +329,10 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     // the word on a model's limit goes with it: an older command keeps the word and drops the limit
     for (const k of Array.isArray(names) ? names : []) if (typeof k === "string" && (!k.includes(ONE) || [...outs].some(([h, m]) => [...m.keys()].some((slot) => keyOf(h, slot) === k)))) known.add(k);
     for (const [key, list] of pairs(get(kept, "asks"))) asks.set(key, (Array.isArray(list) ? list : []).flatMap(askOf).map(x => ({ ...x, at: Math.min(now(), x.at) })));
+    for (const [key, word] of pairs(get(kept, "warnings"))) {
+      const at = get(word, "at"), sent = get(word, "sent"), event = get(word, "event");
+      if (typeof at === "string" && typeof sent === "boolean") warnings.set(key, { at, sent, ...(typeof event === "string" ? { event } : {}) });
+    }
     for (const [key, word] of pairs(get(kept, "told"))) {
       const by = keeperOf(get(word, "by")), at = get(word, "at");
       if (by && past(at)) told.set(key, { by, at });
@@ -334,6 +349,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     for (const [key, at] of waits) if (typeof at === "number" && now() - at >= SENT_MS) waits.delete(key);
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
+      ...(warnings.size ? { warnings: [...warnings] } : {}),
       ...(scanned.size ? { scanned: [...scanned] } : {}),
       ...(answered.size ? { answered: [...answered] } : {}), ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
       ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(readsFiled.size > 0 ? { full: [...readsFiled].map(([key, { at, from, windows }]) => [key, { at, from, windows }]) } : {}) };
@@ -512,6 +528,14 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     return limits.filter(l => !superseded(keyOf(host, slotOf(l)), l.changed));
   };
   return {
+    warning(host, id, at) {
+      const last = warnings.get(keyOf(host, id));
+      return last?.at !== at ? "new" : last.sent ? "sent" : "logged";
+    },
+    markWarning(host, id, at, sent, event) {
+      warnings.set(keyOf(host, id), { at, sent, ...(event ? { event } : {}) });
+      keep();
+    },
     news, refused,
     models: (host) => [...outs.get(host) ?? []].map(([slot, x]) => ({ ...partsOf(slot), until: x.until })).filter((l) => l.model !== undefined && l.until > now()),
     full: (host, usage, switchAt, looks = true, read = now()) => {
@@ -632,6 +656,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
         const a = (await port.agents("all")).find((x) => x.id === planned.id);
         if (prior && uncertain && (evidence === "seen" || a?.provider === prior.to)) {
           if (previous) previous.failed = false;
+          carried(prior.event);
           delete prior.pending;
           if (prior.out) delete prior.repeated;
           keep();
@@ -676,6 +701,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
           if (error instanceof RecoveryRefused && !replay) { sent.delete(key); keep(); }
           throw error;
         }
+        carried(event);
         delete attempt.pending;
         ask.failed = false;
         keep();
@@ -708,7 +734,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       const over = fails.delete(key), dispatch = sent.get(agent);
       if (dispatch && dispatch.to === account(a.provider)) {
         const ask = askFor(agent, dispatch);
-        if (ask && (!dispatch.out || dispatch.repeated)) ask.failed = false;
+        if (ask && (!dispatch.out || dispatch.repeated)) { ask.failed = false; carried(dispatch.event); }
         sent.delete(agent);
         keep();
       } else if (over) keep();

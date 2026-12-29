@@ -1588,3 +1588,120 @@ test("a doer's account that was read full and is read no more is out for it stil
     expect([second, events.map((e) => e.opts.provider)]).toEqual([second, goes ? ["other"] : []]);
   }
 });
+
+test("a page doer stopped on the limit is named once in the log and in its lead's go-on, never resumed", async () => {
+  for (const missing of ["labels", "birth", "both"]) {
+    const w = world();
+    w.f.full = false; w.f.target = 100;
+    if (missing !== "birth") w.a.labels = {};
+    if (missing === "labels") w.page("");
+    if (missing !== "labels") w.a.metadata = {};
+    for (const a of [w.a, w.lead]) Object.assign(a, { status: "error", busy: false, lastError: "usage limit reached|" + (now / 1000 - 5) });
+    const k = w.keeper();
+    await k.look(); await k.look();
+    expect(w.events.map(e => e.to)).toEqual([boss]);
+    expect(w.events[0].text).toContain("aaaaaaa");
+    expect(w.logs.filter(l => l.includes("aaaaaaa"))).toHaveLength(1);
+  }
+});
+
+for (const status of ["idle", "running"]) test("a page doer warns its healthy " + status + " lead once per failure even after restart", async () => {
+  const w = world();
+  w.f.full = false;
+  Object.assign(w.lead, { status, busy: status === "running", provider: "other" });
+  Object.assign(w.a, { status: "error", busy: false, labels: {}, lastError: "usage limit reached" });
+  if (status === "idle") w.page("");
+  else w.a.metadata = {};
+  const file = memoryFile(join(w.dir, "memory.json"));
+  const look = () => w.keeper(accountMemory(() => w.clock.now, file)).look();
+  await look(); await look();
+  expect(w.events.map(e => e.to)).toEqual([boss]);
+  expect(w.events[0].opts.steer).toBe(false);
+  expect(w.events[0].text).toContain("aaaaaaa");
+  w.clock.now += 720000;
+  w.a.updatedAt = new Date(w.clock.now).toISOString();
+  await look(); await look();
+  expect(w.events.map(e => e.to)).toEqual([boss, boss]);
+  expect(w.logs.filter(l => l.includes("Account recovery cannot resume"))).toHaveLength(2);
+});
+
+test("a page doer warning stays delivered when the lead recovers again after restart", async () => {
+  const w = world();
+  w.f.full = false; w.f.target = 100;
+  const fail = () => ({ status: "error", busy: false, updatedAt: new Date(w.clock.now - 1000).toISOString(), lastError: "usage limit reached|" + (w.clock.now / 1000 - 5) });
+  Object.assign(w.a, fail(), { labels: {}, metadata: {} });
+  Object.assign(w.lead, fail());
+  const file = memoryFile(join(w.dir, "memory.json"));
+  const start = () => w.keeper(accountMemory(() => w.clock.now, file));
+  const k = start();
+  await k.look();
+  w.clock.now += 60000;
+  Object.assign(w.lead, { status: "idle", lastError: undefined, updatedAt: new Date(w.clock.now).toISOString() });
+  await k.look();
+  w.clock.now += 660000;
+  Object.assign(w.lead, fail());
+  await start().look();
+  expect(w.events.map(e => e.to)).toEqual([boss, boss]);
+  expect(w.events.filter(e => e.text.includes("Account recovery cannot resume"))).toHaveLength(1);
+  expect(w.logs.filter(l => l.includes("Account recovery cannot resume"))).toHaveLength(1);
+});
+
+test("a page doer warning waits out a queued switch and retries a refused send without logging twice", async () => {
+  const w = world();
+  w.f.full = false;
+  Object.assign(w.a, { status: "error", busy: false, labels: {}, lastError: "usage limit reached" });
+  const file = memoryFile(join(w.dir, "memory.json"));
+  const look = () => w.keeper(accountMemory(() => w.clock.now, file)).look();
+  w.local.switching = async () => true;
+  await look();
+  expect(w.events).toHaveLength(0);
+  w.local.switching = async () => false;
+  w.f.fail = true;
+  await look();
+  expect(w.events).toHaveLength(0);
+  w.f.fail = false;
+  await look(); await look();
+  expect(w.events.map(e => e.to)).toEqual([boss]);
+  expect(w.logs.filter(l => l.includes("Account recovery cannot resume"))).toHaveLength(1);
+});
+
+test("a page doer warning waits while a person moves its lead", async () => {
+  const w = world();
+  w.f.full = false;
+  Object.assign(w.a, { status: "error", busy: false, labels: {}, lastError: "usage limit reached" });
+  let held = true;
+  const k = w.keeper(accountMemory(() => w.clock.now, undefined, undefined, { agent: (_, agent) => held && agent === boss, requests: () => [] }));
+  await k.look();
+  expect(w.events).toHaveLength(0);
+  held = false;
+  await k.look();
+  expect(w.events.map(e => e.to)).toEqual([boss]);
+});
+
+for (const later of [false, true]) test("a page doer warning follows only the switch that carried it, later failure " + later, async () => {
+  const w = world();
+  Object.assign(w.lead, { status: "running", busy: true });
+  Object.assign(w.a, { status: "error", busy: false, labels: {}, lastError: "usage limit reached" });
+  const file = memoryFile(join(w.dir, "memory.json"));
+  const look = () => w.keeper(accountMemory(() => w.clock.now, file)).look();
+  w.local.movesOnce = async () => true;
+  w.local.messageStands = async () => "none";
+  const send = w.local.switchProvider;
+  if (!send) throw new Error("test port has no switch");
+  let lost = true;
+  w.local.switchProvider = async (...args) => {
+    if (lost) throw new Error("lost reply");
+    return send(...args);
+  };
+  await look();
+  lost = false;
+  w.clock.now += 61000;
+  if (later) w.a.updatedAt = new Date(w.clock.now).toISOString();
+  await look();
+  expect(w.events.map(e => e.to)).toEqual([boss]);
+  expect(w.events[0].text).toContain("Account recovery cannot resume");
+  Object.assign(w.lead, { status: "idle", busy: false, provider: "other" });
+  await look(); await look();
+  expect(w.events.map(e => e.to)).toEqual(later ? [boss, boss] : [boss]);
+  expect(w.logs.filter(l => l.includes("Account recovery cannot resume"))).toHaveLength(later ? 2 : 1);
+});
