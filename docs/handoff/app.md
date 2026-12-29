@@ -39,7 +39,7 @@ Main is `168a4f2c` (mission/mediator-2). The human said yes to its install (Q82,
 Main is ours until release 51 is out: no other push. Tell the reporter before the full release check starts and at once with the result.
 
 **In work, in this order.** Each leg has `brief.md` in its evidence folder. Read the newest notes of the leg first.
-1. `switch-speed`, worktree `m-app-d2`, branch `mission-app/switch-speed`, doer 2, head `a250984e` (pushed; `49dc0ce3` plus the test mend and format) on `168a4f2c`. This is release 51. The human:
+1. `switch-speed`, worktree `m-app-d2`, branch `mission-app/switch-speed`, doer 2, head `94198eb5` (pushed) on `168a4f2c`. This is release 51. The human:
    "The speed of switching mission is quite horrible"; every switch, phone, over 5 s, the new mission opens but stays empty.
    | Point | State |
    |---|---|
@@ -48,8 +48,9 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | `tinker check --no-tests` | clean on `a250984e`, 05:19 UTC |
    | Server tests, part 1 of 9 | green on `49dc0ce3`, 1288 of 1288, 04:24 UTC |
    | Browser parts 1 to 7 of 8, one at a time | green on `49dc0ce3` at the first try, 05:00 UTC; files and logs in `$cache/m-live-checks/tinker-parts.uk19Hb` |
-   | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); mended in `a250984e`, to be run again |
-   | Next command | `switch-speed/tinker-parts.sh <full sha> $cache/m-live-checks/tinker-parts.uk19Hb`, with that sha written in the folder's file `sha`: part 8 and the join |
+   | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); mended in `a250984e`; green at the first try, and the join OK, 05:24 UTC |
+   | Full release check | started 05:27 UTC on `94198eb5` by `switch-speed/gate.sh`; look at `gate.out` and `gate.exit` beside it |
+   | Next command | when `gate.exit` is 0: steps 5 to 7 of the release list below, with the build in `src-94198eb5` |
    | Full release check, push to main, ship, live look, times for the human | open |
 
    Three whole `tinker check` runs on this branch ended red at one test over its time limit, each time another one, on a box with much disk wait. Run alone they are
