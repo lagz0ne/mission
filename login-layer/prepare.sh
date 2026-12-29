@@ -16,15 +16,14 @@ echo "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572  $dest/cl
 chmod 700 "$dest/cli-proxy-api"
 printf '%s\n' "$codex" > "$dest/codex.path"
 src=$(dirname "$0")
-cp "$src/kit.ts" "$src/layer.ts" "$src/control" "$dest/"
-chmod 700 "$dest/control"
+cp "$src/kit.ts" "$src/layer.ts" "$src/control" "$src/certificates.sh" "$dest/"
+chmod 700 "$dest/control" "$dest/certificates.sh"
 ln -s "$bun" "$dest/bun"
 "$dest/control" init "$3"
+"$dest/certificates.sh"
 for part in proxy layer; do
   action=proxy
-  errors=null
-  # The layer writes only fixed words. The proxy's own output can name an account.
-  [[ $part != layer ]] || { action=serve; errors=journal; }
+  [[ $part != layer ]] || action=serve
   cat > "$dest/mission-login-$part.service" <<UNIT
 [Unit]
 Description=Mission login $part
@@ -34,12 +33,13 @@ WorkingDirectory=$dest
 ExecStart=$bun --no-env-file $dest/kit.ts $action
 Restart=on-failure
 RestartSec=4
+RestartPreventExitStatus=78
 MemoryMax=512M
 MemorySwapMax=0
 UMask=0077
 NoNewPrivileges=yes
 StandardOutput=null
-StandardError=$errors
+StandardError=journal
 
 [Install]
 WantedBy=default.target

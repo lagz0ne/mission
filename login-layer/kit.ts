@@ -48,6 +48,7 @@ export function settings(d: string, folder = join(d, "auth")) {
     server: {
       host: "127.0.0.1",
       port: PROXY,
+      tls: { enable: true, cert: join(d, "proxy.pem"), key: join(d, "proxy.key") },
       "commercial-mode": true,
       discovery: { enabled: false },
       "kv-store": { disabled: true },
@@ -64,7 +65,10 @@ export function settings(d: string, folder = join(d, "auth")) {
       "session-affinity": false,
       retry: { "request-retry": 0, "max-retry-credentials": 1, "max-retry-interval": 0 },
     },
-    requests: { "passthrough-headers": true, streaming: { "bootstrap-retries": 0 } },
+    requests: {
+      "passthrough-headers": true,
+      streaming: { "bootstrap-retries": 0, "keepalive-seconds": 15, "send-keepalive-before-ft": false },
+    },
     upstream: { codex: { "disable-codex-cloaking": true }, claude: { "disable-claude-cloak-mode": true } },
     multimedia: { "disable-image-generation": true },
     oauth: { "auth-dir": folder },
@@ -121,7 +125,10 @@ export async function signIn(d: string, login: string, binary = proxy(d), show: 
       child.on("close", () => resolve());
     });
     for await (const line of createInterface({ input: child.stdout! })) {
-      if (line === "Codex device URL: https://auth.openai.com/codex/device" || /^Codex device code: [A-Za-z0-9-]{4,32}$/.test(line))
+      if (
+        line === "Codex device URL: https://auth.openai.com/codex/device" ||
+        /^Codex device code: [A-Za-z0-9-]{4,32}$/.test(line)
+      )
         show(line);
       else writeSync(log, line + "\n");
     }
@@ -147,19 +154,27 @@ export const profile = () => `model_provider = "mission_layer"
 check_for_update_on_startup = false
 [model_providers.mission_layer]
 name = "Mission layer"
-base_url = "http://127.0.0.1:${LAYER}/v1"
+base_url = "https://127.0.0.1:${LAYER}/v1"
 env_key = "MISSION_ROUTE_KEY"
 wire_api = "responses"
 supports_websockets = false
 request_max_retries = 0
 stream_max_retries = 0
+stream_idle_timeout_ms = 300000
 [shell_environment_policy]
-exclude = ["MISSION_ROUTE_KEY"]
+exclude = ["MISSION_ROUTE_KEY", "CODEX_CA_CERTIFICATE"]
 `;
-async function childProcess(binary: string, args: string[], env: Record<string, string>, cwd: string) {
-  const child = Bun.spawn([binary, ...args], { env, cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" });
-  for (const sig of ["SIGINT", "SIGTERM"] as const) process.once(sig, () => child.kill(sig));
-  process.exitCode = await child.exited;
+async function childProcess(binary: string, args: string[], env: Record<string, string>, cwd: string, quiet = false) {
+  const io = quiet ? "ignore" : "inherit";
+  const child = Bun.spawn([binary, ...args], { env, cwd, stdin: io, stdout: io, stderr: io });
+  let stopping = false;
+  for (const sig of ["SIGINT", "SIGTERM"] as const)
+    process.once(sig, () => {
+      stopping = true;
+      child.kill(sig);
+    });
+  const status = await child.exited;
+  return stopping ? null : status;
 }
 // What git, the mission command and Paseo's own tools need. No token, key or login of the daemon goes on.
 const kept = [
@@ -185,6 +200,7 @@ async function builder(d: string, agent: string, args: string[]) {
   privateDir(home);
   const env: Record<string, string> = {
     CODEX_HOME: home,
+    CODEX_CA_CERTIFICATE: join(d, "layer-ca.pem"),
     PATH: [dirname(codex), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"].join(":"),
   };
   for (const k of kept) {
@@ -196,7 +212,7 @@ async function builder(d: string, agent: string, args: string[]) {
   const key = args.includes("app-server") ? issue(d, agent) : "";
   if (key) env.MISSION_ROUTE_KEY = key;
   try {
-    await childProcess(codex, args, env, process.cwd());
+    process.exitCode = (await childProcess(codex, args, env, process.cwd())) ?? 0;
   } finally {
     if (key) expire(d, key);
   }
@@ -254,13 +270,39 @@ async function main() {
       await builder(d, id, args);
       break;
     case "serve":
+      try {
+        loginsOf(d);
+      } catch {
+        console.error("Invalid login list. Expected distinct Codex prefixes. Claude is refused.");
+        process.exitCode = 78;
+        break;
+      }
       start(d);
       break;
     case "proxy": {
-      validateAuth(d);
+      let failure = "Missing or wrong CLIProxyAPI binary. Expected 8.1.40 linux amd64.";
       const path = join(d, "config.yaml");
-      save(path, JSON.stringify(settings(d)));
-      await childProcess(proxy(d), ["-local-model", "-config", path], clean(d), d);
+      let bin;
+      try {
+        bin = proxy(d);
+        failure =
+          "Invalid login configuration. Only complete Codex records with distinct prefixes are allowed. Claude is refused.";
+        validateAuth(d);
+        failure = "Cannot write the private proxy configuration.";
+        save(path, JSON.stringify(settings(d)));
+      } catch {
+        console.error(failure);
+        process.exitCode = 78;
+        break;
+      }
+      // Even a failed bind can exit zero. Never forward the proxy's account diagnostics.
+      try {
+        if ((await childProcess(bin, ["-local-model", "-config", path], clean(d), d, true)) === null) break;
+        console.error("Proxy exited. Check port 18317 and the kit certificates.");
+      } catch {
+        console.error("Cannot start the proxy process.");
+      }
+      process.exitCode = 1;
       break;
     }
     default:

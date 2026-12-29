@@ -1,5 +1,5 @@
 // Standalone loopback bridge. One process owns the queue and the per-login block markers.
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, X509Certificate } from "node:crypto";
 import {
   appendFileSync,
   chmodSync,
@@ -34,18 +34,20 @@ export function save(path: string, value: string) {
   renameSync(tmp, path);
 }
 const append = (d: string, file: string, row: object) =>
-  appendFileSync(join(d, file + ".jsonl"), JSON.stringify({ time: new Date().toISOString(), ...row }) + "\n", { mode: 0o600 });
+  appendFileSync(join(d, file + ".jsonl"), JSON.stringify({ time: new Date().toISOString(), ...row }) + "\n", {
+    mode: 0o600,
+  });
 const read = (path: string) => readFileSync(path, "utf8");
-const block = (d: string, login: string) => join(d, "blocked", valid(login));
+const block = (d: string, login: string) => join(d, "blocked", valid(login).toLowerCase());
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
 export const clearBlock = (d: string, login: string) => rmSync(block(d, login));
 const keyPath = (d: string, key: string) => join(d, "keys", digest(key));
 function checkLogins(logins: Login[]) {
   if (!Array.isArray(logins) || !logins.length || logins.some((l) => l.provider !== "codex"))
     throw Error("Codex only. Claude logins are refused.");
-  const names = new Set(logins.map((l) => valid(l.name)));
-  if (names.size !== logins.length) throw Error("Each login needs a distinct prefix.");
-  return names;
+  const names = logins.map((l) => valid(l.name));
+  if (new Set(names.map((n) => n.toLowerCase())).size !== names.length) throw Error("Each login needs a distinct prefix.");
+  return new Set(names);
 }
 export const loginsOf = (d: string) => checkLogins(JSON.parse(read(join(d, "logins.json"))));
 export function setup(d: string, logins: Login[]) {
@@ -101,7 +103,18 @@ export function end(d: string, agent: string) {
   }
 }
 function lookup(d: string, headers: Headers) {
-  if (["x-api-key", "api-key", "x-goog-api-key", "proxy-authorization", "x-auth-token", "cookie"].some((k) => headers.has(k)))
+  if (
+    [
+      "x-api-key",
+      "api-key",
+      "x-goog-api-key",
+      "proxy-authorization",
+      "x-auth-token",
+      "cookie",
+      "x-management-key",
+      "x-local-password",
+    ].some((k) => headers.has(k))
+  )
     return null;
   const match = /^Bearer ([a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-f0-9]{64})$/i.exec(headers.get("authorization") ?? "");
   if (!match) return null;
@@ -121,7 +134,7 @@ const limitField =
 const trace = /(?:^|-)([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
 
 // The queue contains upstream secrets. Keep only correlated numeric limit fields.
-function queueReader(d: string, base: string) {
+function queueReader(d: string, base: string, tls: BunFetchRequestInitTLS) {
   const waiting = new Map<string, { login: string; until: number }>();
   // A single pop can cover streams that have yet to finish. Bound the sanitized
   // look-ahead by both time and count. Never keep a queue row or its source.
@@ -138,6 +151,7 @@ function queueReader(d: string, base: string) {
           const res = await fetch(base + "/v0/management/usage-queue?count=128", {
             headers: { Authorization: auth },
             redirect: "error",
+            tls,
             signal: AbortSignal.timeout(2500),
           });
           if (res.ok)
@@ -187,18 +201,28 @@ function queueReader(d: string, base: string) {
   };
 }
 
-export function start(d: string, port = LAYER, upstream = PROXY) {
+// Allow the proxy to return an HTTP refusal until it starts streaming. After
+// that its 15 s SSE comments count as progress even when the model is quiet.
+export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { firstMs: 240_000, idleMs: 60_000 }) {
   loginsOf(d);
-  const base = "http://127.0.0.1:" + upstream,
+  const base = "https://127.0.0.1:" + upstream,
     auth = "Bearer " + read(join(d, "internal"));
-  const limits = queueReader(d, base);
+  const pinned = new X509Certificate(read(join(d, "proxy.pem")));
+  const tls = {
+    ca: read(join(d, "proxy-ca.pem")),
+    rejectUnauthorized: true,
+    checkServerIdentity: (_host: string, peer: import("node:tls").PeerCertificate) =>
+      pinned.raw.equals(peer.raw) ? undefined : Error("Unexpected proxy certificate."),
+  };
+  const limits = queueReader(d, base, tls);
   return Bun.serve({
     hostname: "127.0.0.1",
     port,
-    idleTimeout: 0,
+    tls: { key: read(join(d, "layer.key")), cert: read(join(d, "layer.pem")) },
+    idleTimeout: 30,
     maxRequestBodySize: 32 * 1024 * 1024,
     error: () => local(500, "layer-error"),
-    async fetch(req) {
+    async fetch(req, server) {
       const url = new URL(req.url);
       if (req.method !== "POST" || url.pathname !== "/v1/responses" || req.headers.has("upgrade") || url.search)
         return local(404, "http-responses-only");
@@ -218,7 +242,9 @@ export function start(d: string, port = LAYER, upstream = PROXY) {
       if (!route.models.includes(model)) return local(403, "model-denied");
       const level = body.reasoning?.effort;
       const effort =
-        typeof level === "string" && ["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(level) ? level : null;
+        typeof level === "string" && ["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(level)
+          ? level
+          : null;
       const headers = new Headers({ authorization: auth, "content-type": "application/json", accept: "text/event-stream" });
       for (const k of [
         "user-agent",
@@ -234,17 +260,29 @@ export function start(d: string, port = LAYER, upstream = PROXY) {
         if (value) headers.set(k, value);
       }
       if (existsSync(marker)) return local(403, "blocked");
+      server.timeout(req, 0);
+      const timeout = new AbortController();
+      const abort = () => timeout.abort();
+      const failedStart = () => {
+        if (!timeout.signal.aborted) return local(503, "proxy-down");
+        console.error("proxy-first-byte-timeout");
+        return local(504, "proxy-first-byte-timeout");
+      };
+      const firstTimer = setTimeout(abort, deadlines.firstMs);
       let response;
       try {
         response = await fetch(base + "/v1/responses", {
           method: "POST",
+          tls,
           headers,
-          signal: req.signal,
+          signal: AbortSignal.any([req.signal, timeout.signal]),
+          timeout: false,
           redirect: "error",
           body: JSON.stringify({ ...body, model: login + "/" + model }),
         });
       } catch {
-        return local(503, "proxy-down");
+        clearTimeout(firstTimer);
+        return failedStart();
       }
       const { status } = response;
       const id = trace.exec(response.headers.get("x-cpa-trace-id") ?? "")?.[1];
@@ -254,6 +292,7 @@ export function start(d: string, port = LAYER, upstream = PROXY) {
       if (status === 401 || status === 403) {
         // The proxy names a trace once it has picked a login. Without one it refused the layer itself, and no login is to blame.
         if (!id) {
+          clearTimeout(firstTimer);
           await response.body?.cancel();
           return local(502, "proxy-refused");
         }
@@ -264,7 +303,8 @@ export function start(d: string, port = LAYER, upstream = PROXY) {
         out.set("x-mission", "blocked");
       }
       if (status === 429) out.set("x-mission", "full");
-      if (!response.ok || !response.body) {
+      if (!response.body) {
+        clearTimeout(firstTimer);
         limits(login, id);
         return new Response(response.body, { status, headers: out });
       }
@@ -272,10 +312,22 @@ export function start(d: string, port = LAYER, upstream = PROXY) {
       // Forward bytes immediately. Only unfinished SSE lines are held for counting.
       const reader = response.body.getReader(),
         decoder = new TextDecoder();
+      // Wait for one chunk before committing the HTTP status. Headers alone
+      // do not prove that the proxy can deliver the start of the answer.
+      let first;
+      try {
+        first = await reader.read();
+        timeout.signal.throwIfAborted();
+      } catch {
+        limits(login, id);
+        return failedStart();
+      } finally {
+        clearTimeout(firstTimer);
+      }
       let tail = "",
         completed = false;
       const inspect = (line: string) => {
-        if (completed || !line.startsWith("data:")) return;
+        if (!response.ok || completed || !line.startsWith("data:")) return;
         let event;
         try {
           event = JSON.parse(line.slice(5));
@@ -298,11 +350,15 @@ export function start(d: string, port = LAYER, upstream = PROXY) {
           cached: count(u?.input_tokens_details?.cached_tokens),
         });
       };
+      let pending: typeof first | undefined = first;
       return new Response(
-        new ReadableStream({
+        new ReadableStream<Uint8Array>({
           async pull(controller) {
+            const timer = setTimeout(abort, deadlines.idleMs);
             try {
-              const chunk = await reader.read();
+              const chunk = pending ?? (await reader.read());
+              pending = undefined;
+              timeout.signal.throwIfAborted();
               if (chunk.done) {
                 inspect(tail + decoder.decode());
                 limits(login, id);
@@ -315,7 +371,23 @@ export function start(d: string, port = LAYER, upstream = PROXY) {
               for (const line of lines) inspect(line);
             } catch {
               limits(login, id);
+              if (timeout.signal.aborted) {
+                // The status is already on the wire. End the SSE stream with a
+                // distinct error and keep the same fixed mark in the journal.
+                console.error("proxy-idle-timeout");
+                if (response.ok) {
+                  const error = { code: "proxy-idle-timeout", message: "Mission proxy-idle-timeout" };
+                  const event = { type: "response.failed", response: { status: "failed", error } };
+                  controller.enqueue(
+                    new TextEncoder().encode("\n\nevent: response.failed\ndata: " + JSON.stringify(event) + "\n\n"),
+                  );
+                  controller.close();
+                  return;
+                }
+              }
               controller.error(new Error("Stream interrupted."));
+            } finally {
+              clearTimeout(timer);
             }
           },
           cancel() {

@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { start, setRoute, issue, end, clearBlock, setup } from "../login-layer/layer.ts";
 
 const scratch: string[] = [];
@@ -13,6 +14,17 @@ function dir() {
 afterEach(() => {
   for (const d of scratch.splice(0)) rmSync(d, { recursive: true, force: true });
 });
+function certificates(d: string) {
+  const script = join(d, "certificates.sh");
+  copyFileSync(join(import.meta.dir, "../login-layer/certificates.sh"), script);
+  execFileSync("bash", [script], { stdio: "pipe" });
+  rmSync(script);
+}
+const serverTLS = (d: string, name = "proxy") => ({
+  key: readFileSync(join(d, name + ".key")),
+  cert: readFileSync(join(d, name + ".pem")),
+});
+const clientTLS = (d: string) => ({ ca: readFileSync(join(d, "layer-ca.pem")) });
 const route = { project: "toy", mission: "one", role: "doer", login: "a", models: ["gpt-5.4"] };
 const json = JSON.stringify;
 const rows = (d: string, f: string) =>
@@ -36,7 +48,13 @@ test("login layer authenticates locally, streams a fixed route, blocks once and 
   });
   let status = 200,
     n = 0;
+  setup(
+    d,
+    ["a", "b"].map((name) => ({ name, provider: "codex" })),
+  );
+  certificates(d);
   const proxy = Bun.serve({
+    tls: serverTLS(d),
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
@@ -77,15 +95,12 @@ test("login layer authenticates locally, streams a fixed route, blocks once and 
       );
     },
   });
-  setup(
-    d,
-    ["a", "b"].map((name) => ({ name, provider: "codex" })),
-  );
   setRoute(d, "builder", route);
   const key = issue(d, "builder"),
     layer = start(d, 0, proxy.port!);
   const post = (token = key, model = "gpt-5.4", more = {}) =>
     fetch(layer.url + "v1/responses", {
+      tls: clientTLS(d),
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -96,10 +111,18 @@ test("login layer authenticates locally, streams a fixed route, blocks once and 
       body: json({ model, stream: true, input: text, reasoning: { effort: "high" } }),
     });
   try {
+    const compact = await fetch(layer.url + "v1/responses/compact", {
+      tls: clientTLS(d),
+      method: "POST",
+      headers: { Authorization: "Bearer " + key },
+      body: json({ model: "gpt-5.4", stream: true }),
+    });
+    expect(compact.status).toBe(404);
     expect((await post("")).status).toBe(401);
     expect((await post(key + "x")).status).toBe(401);
     expect((await post(key, "gpt-5.4", { "X-Api-Key": "other" })).status).toBe(401);
-    expect((await post(key, "gpt-5.4", { Cookie: "session=other" })).status).toBe(401);
+    for (const header of ["Cookie", "X-Management-Key", "X-Local-Password"])
+      expect((await post(key, "gpt-5.4", { [header]: "other" })).status).toBe(401);
     expect((await post(key, "b/gpt-5.4")).status).toBe(403);
     expect(calls).toEqual([]);
     const res = await post(),
@@ -157,12 +180,14 @@ test("login layer authenticates locally, streams a fixed route, blocks once and 
   }
 }, 30000);
 
-test("the kit pins Codex to HTTP, separates staging, and guards the login and proxy settings", async () => {
+test("the kit pins Codex to HTTPS, separates staging, and guards the login and proxy settings", async () => {
   const { settings, profile, activate, validateAuth } = await import("../login-layer/kit.ts");
   const d = dir();
   setup(d, [{ name: "solo", provider: "codex" }]);
   const config = settings(d);
   expect(config.server).toMatchObject({ host: "127.0.0.1", "commercial-mode": true });
+  expect(config.server.tls).toEqual({ enable: true, cert: join(d, "proxy.pem"), key: join(d, "proxy.key") });
+  expect(config.requests.streaming).toMatchObject({ "keepalive-seconds": 15, "send-keepalive-before-ft": false });
   expect(config.routing).toMatchObject({
     "force-model-prefix": true,
     "session-affinity": false,
@@ -173,8 +198,7 @@ test("the kit pins Codex to HTTP, separates staging, and guards the login and pr
   expect(config.plugins.enabled).toBe(false);
   expect(config.management["disable-control-panel"]).toBe(true);
   expect(profile()).toContain("supports_websockets = false");
-  expect(profile()).toContain("http://127.0.0.1:");
-  const { writeFileSync } = await import("node:fs");
+  expect(profile()).toContain("https://127.0.0.1:");
   const staged = join(d, "stage", "solo.json");
   writeFileSync(staged, json({ type: "claude", access_token: "made-up" }));
   expect(() => activate(d, "solo")).toThrow("Codex only");
@@ -201,7 +225,9 @@ test("one drain can see a concurrent request's limits before its stream ends", a
   const hold = new Promise<void>((resolve) => {
     release = resolve;
   });
+  certificates(d);
   const proxy = Bun.serve({
+    tls: serverTLS(d),
     hostname: "127.0.0.1",
     port: 0,
     fetch(req) {
@@ -224,6 +250,7 @@ test("one drain can see a concurrent request's limits before its stream ends", a
   const layer = start(d, 0, proxy.port!);
   const post = () =>
     fetch(layer.url + "v1/responses", {
+      tls: clientTLS(d),
       method: "POST",
       headers: { Authorization: "Bearer " + key },
       body: json({ model: "gpt-5.4", stream: true }),
@@ -249,7 +276,6 @@ test("one drain can see a concurrent request's limits before its stream ends", a
 
 test("the device helper stages only a saved Codex record, keeps diagnostics private and ignores exit status", async () => {
   const { signIn } = await import("../login-layer/kit.ts");
-  const { writeFileSync } = await import("node:fs");
   const d = dir();
   setup(d, [{ name: "solo", provider: "codex" }]);
   for (const ok of [false, true]) {
@@ -296,11 +322,18 @@ test("each process of an agent has its own key, and no key outlives the agent's 
   setup(d, [{ name: "a", provider: "codex" }]);
   setRoute(d, "builder", route);
   setRoute(d, "build", route);
-  const proxy = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("data: {}\n\n") });
+  certificates(d);
+  const proxy = Bun.serve({
+    tls: serverTLS(d),
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("data: {}\n\n"),
+  });
   const layer = start(d, 0, proxy.port!);
   const status = async (key: string) =>
     (
       await fetch(layer.url + "v1/responses", {
+        tls: clientTLS(d),
         method: "POST",
         headers: { Authorization: "Bearer " + key },
         body: json({ model: "gpt-5.4", stream: true }),
@@ -330,20 +363,25 @@ test("a refusal by the proxy itself blocks no login, and an answer that stopped 
   setRoute(d, "builder", route);
   const key = issue(d, "builder");
   let refuse = true;
+  certificates(d);
   const proxy = Bun.serve({
+    tls: serverTLS(d),
     hostname: "127.0.0.1",
     port: 0,
     fetch(req) {
       if (req.url.includes("/usage-queue")) return Response.json([]);
       if (refuse) return Response.json({ error: "Invalid API key" }, { status: 401 });
       return new Response(
-        "data: " + json({ type: "response.incomplete", response: { usage: { input_tokens: 7, output_tokens: 3 } } }) + "\n\n",
+        "data: " +
+          json({ type: "response.incomplete", response: { usage: { input_tokens: 7, output_tokens: 3 } } }) +
+          "\n\n",
       );
     },
   });
   const layer = start(d, 0, proxy.port!);
   const post = () =>
     fetch(layer.url + "v1/responses", {
+      tls: clientTLS(d),
       method: "POST",
       headers: { Authorization: "Bearer " + key },
       body: json({ model: "gpt-5.4", stream: true }),
@@ -362,7 +400,6 @@ test("a refusal by the proxy itself blocks no login, and an answer that stopped 
 });
 
 test("a builder gets its key and its folders, none of the daemon's secrets, and its key ends with it", async () => {
-  const { copyFileSync, writeFileSync } = await import("node:fs");
   const d = dir();
   for (const f of ["kit.ts", "layer.ts"]) copyFileSync(join(import.meta.dir, "../login-layer", f), join(d, f));
   setup(d, [{ name: "a", provider: "codex" }]);
@@ -399,8 +436,140 @@ test("a builder gets its key and its folders, none of the daemon's secrets, and 
     PASEO_HOME: "/paseo",
     PASEO_AGENT_ID: "one",
     CODEX_HOME: join(d, "profiles", "builder"),
+    CODEX_CA_CERTIFICATE: join(d, "layer-ca.pem"),
   });
   expect(env.MISSION_ROUTE_KEY).toMatch(/^builder\.[0-9a-f]{64}$/);
   expect(json(env)).not.toContain("secret");
   expect((await run("--version")).env.MISSION_ROUTE_KEY).toBeUndefined();
 });
+
+test("case-folded Codex prefixes must be unique, including when loading an edited file", async () => {
+  const { validateAuth } = await import("../login-layer/kit.ts");
+  const d = dir();
+  const names = ["Solo", "solo"].map((name) => ({ name, provider: "codex" }));
+  expect(() => setup(d, names)).toThrow("distinct prefix");
+  expect(readdirSync(d)).toEqual([]);
+  setup(d, names.slice(0, 1));
+  writeFileSync(join(d, "logins.json"), json(names));
+  expect(() => validateAuth(d)).toThrow("distinct prefix");
+});
+
+function trial() {
+  const d = dir();
+  setup(d, [{ name: "a", provider: "codex" }]);
+  certificates(d);
+  setRoute(d, "builder", route);
+  const key = issue(d, "builder");
+  const post = (url: URL) =>
+    fetch(url + "v1/responses", {
+      tls: clientTLS(d),
+      method: "POST",
+      headers: { Authorization: "Bearer " + key },
+      body: json({ model: "gpt-5.4", stream: true, input: text }),
+    });
+  return { d, post };
+}
+
+test("the proxy pin covers both requests and delayed queue reads across a port change", async () => {
+  const { d, post } = trial();
+  const trace = "00000000-0000-4000-8000-123456789012";
+  let queued = 0,
+    foreign = 0;
+  const other = dir();
+  setup(other, [{ name: "a", provider: "codex" }]);
+  certificates(other);
+  // Even if a second CA is trusted, only this kit's exact leaf is valid.
+  const ca = join(d, "proxy-ca.pem");
+  writeFileSync(ca, readFileSync(ca, "utf8") + readFileSync(join(other, "proxy-ca.pem"), "utf8"));
+  const listen = (owner: string, port: number) =>
+    Bun.serve({
+      hostname: "127.0.0.1",
+      port,
+      tls: serverTLS(owner),
+      fetch(req) {
+        if (req.method === "GET" && new URL(req.url).pathname === "/") return new Response("trusted chain");
+        if (owner !== d) foreign++;
+        if (req.url.includes("usage-queue")) {
+          queued++;
+          return Response.json(queued === 1 ? [] : [{ trace_id: trace }]);
+        }
+        return new Response("data: {}\n\n", { headers: { "x-cpa-trace-id": trace } });
+      },
+    });
+  let proxy = listen(other, 0);
+  const port = proxy.port!;
+  const layer = start(d, 0, port);
+  try {
+    const withoutPin = await fetch(proxy.url, { tls: { ca: readFileSync(ca) }, keepalive: false });
+    expect(await withoutPin.text()).toBe("trusted chain");
+    expect((await post(layer.url)).headers.get("x-mission")).toBe("proxy-down");
+    await proxy.stop(true);
+    proxy = listen(d, port);
+    expect(await (await post(layer.url)).text()).toContain("data:");
+    for (let i = 0; i < 50 && !queued; i++) await Bun.sleep(20);
+    expect(queued).toBe(1);
+    await proxy.stop(true);
+    proxy = listen(other, port);
+    expect((await post(layer.url)).headers.get("x-mission")).toBe("proxy-down");
+    await Bun.sleep(700);
+    expect(foreign).toBe(0);
+    await proxy.stop(true);
+    proxy = listen(d, port);
+    for (let i = 0; i < 100 && queued < 2; i++) await Bun.sleep(20);
+    expect(queued).toBe(2);
+    for (let i = 0; i < 50 && !existsSync(join(d, "limits.jsonl")); i++) await Bun.sleep(20);
+    expect(rows(d, "limits.jsonl")[0].trace).toBe(trace);
+  } finally {
+    layer.stop(true);
+    proxy.stop(true);
+  }
+}, 10000);
+
+test("first byte and idle deadlines are distinct, with no whole-turn deadline", async () => {
+  const { d, post } = trial();
+  let mode = "first";
+  const proxy = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    tls: serverTLS(d),
+    async fetch(req) {
+      if (mode === "first") {
+        await new Promise((resolve) => req.signal.addEventListener("abort", resolve, { once: true }));
+        return new Response();
+      }
+      const slow = mode === "slow";
+      return new Response(
+        new ReadableStream({
+          async start(c) {
+            c.enqueue(new TextEncoder().encode(": first\n\n"));
+            if (!slow) return;
+            for (let i = 0; i < 7; i++) {
+              await Bun.sleep(80);
+              c.enqueue(new TextEncoder().encode(": alive\n\n"));
+            }
+            c.close();
+          },
+        }),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    },
+  });
+  const layer = start(d, 0, proxy.port!, { firstMs: 300, idleMs: 250 });
+  try {
+    const first = await post(layer.url);
+    expect([first.status, first.headers.get("x-mission")]).toEqual([504, "proxy-first-byte-timeout"]);
+    mode = "idle";
+    const idle = await post(layer.url);
+    expect(idle.status).toBe(200);
+    const body = await idle.text();
+    expect(body).toContain("event: response.failed");
+    expect(body).toContain("proxy-idle-timeout");
+    mode = "slow";
+    expect(await (await post(layer.url)).text()).toBe(": first\n\n" + ": alive\n\n".repeat(7));
+    expect(existsSync(join(d, "usage.jsonl"))).toBe(false);
+    expect(readdirSync(join(d, "blocked"))).toEqual([]);
+  } finally {
+    layer.stop(true);
+    proxy.stop(true);
+  }
+}, 10000);
