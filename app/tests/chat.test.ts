@@ -1924,7 +1924,6 @@ test("a far chat whose last line streams lists its idle row without throwing and
   await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
   live.controller(homes).set({ a1: "srv-far" });
   await new Promise((done) => setTimeout(done, 20));
-  const stopDoers = live.resolve(bridge.live.farDoers.where({})).watch(() => undefined);
   const chat = openChat(live);
   await tab.draw();
   await expect.poll(() => chat.order()).toBe("10 11");
@@ -1932,7 +1931,7 @@ test("a far chat whose last line streams lists its idle row without throwing and
   fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "closed" } } });
   await expect.poll(() => live.resolve(backend.agents).get()[0]?.status).toBe("closed");
   server.controller(farDoers).set({
-    agent: { ...entry.agent, status: "idle", labels: { ...entry.agent.labels, role: "doer" } },
+    agent: { ...entry.agent, status: "running", labels: { ...entry.agent.labels, role: "doer" } },
     server: "srv-far",
     host: "vibea",
     stale: false,
@@ -1949,9 +1948,17 @@ test("a far chat whose last line streams lists its idle row without throwing and
   fake.emit(streamed(12, timeline({ type: "assistant_message", text: "More", messageId: "m2" })));
   await expect.poll(() => tab.pending()).toBe(1);
   await tab.draw();
+  expect(chat.line("12")).toMatchObject({ line: { phase: "streaming" } });
 
-  expect(chat.line("12")).toMatchObject({ line: { phase: "complete" } });
+  // the far row turns idle and no further message comes: the list still settles the last line
+  server.controller(farDoers).set({
+    agent: { ...entry.agent, status: "idle", labels: { ...entry.agent.labels, role: "doer" } },
+    server: "srv-far",
+    host: "vibea",
+    stale: false,
+  });
+  await expect.poll(() => chat.line("12")).toMatchObject({ line: { phase: "complete" } });
+
   chat.release();
-  stopDoers();
   await live.close();
 });

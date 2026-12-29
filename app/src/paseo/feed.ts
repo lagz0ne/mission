@@ -224,21 +224,40 @@ const isMessage = resource({
     (item.type === "tool_call" && peerCalls.has(item.name)),
 });
 
+/** Far rows read at the moment a feed asks; its value is the reader, so row changes do not rebuild following. */
+const farRows = resource({
+  label: "paseo.chat.farRows",
+  depends: {
+    leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+  },
+  factory: ({ leads, doers }) => ({
+    get: () => [...leads.get(), ...doers.get()],
+    watch: (listener: () => void) => {
+      const a = leads.watch(listener);
+      const b = doers.watch(listener);
+      return () => {
+        a();
+        b();
+      };
+    },
+  }),
+});
+
 /** What the daemon lists for an agent, read at the moment a feed asks: its own row, or its host's. */
 const listedOf = operation({
   label: "paseo.chat.listed",
   input: z.object({ agent: z.string(), server: z.string() }),
   depends: {
     agents: agents.controller,
-    leads: bridge.live.farLeads.where({}),
-    doers: bridge.live.farDoers.where({}),
+    rows: farRows,
     views: hostViews.controller,
   },
-  run: ({ agents, leads, doers, views }, { input }): Agent | undefined => {
+  run: ({ agents, rows, views }, { input }): Agent | undefined => {
     const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === input.agent);
     if (!input.server) return mine(agents.get());
 
-    const far = [...leads.get(), ...doers.get()].find(
+    const far = rows.get().find(
       (one) => one.server === input.server && one.agent.id === input.agent,
     );
     if (far) return far.stale ? undefined : far.agent;
@@ -259,6 +278,7 @@ const following = resource({
     isMessage,
     local: agents.controller,
     listed: listedOf,
+    far: farRows,
     views: hostViews.controller,
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
@@ -278,6 +298,7 @@ const following = resource({
       isMessage,
       local,
       listed,
+      far,
       views,
       timeline,
       stream,
@@ -811,7 +832,7 @@ const following = resource({
       // The agent's stream through Mission's server, until the feed pauses or opens again.
       listen: async (mine: number) => {
         const left = new AbortController();
-        const sources = server ? [views] : [local];
+        const sources = server ? [far, views] : [local];
         const leave = sources.map((source) => source.watch(feed.stopped));
         stop = () => {
           leave.forEach((off) => off());
