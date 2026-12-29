@@ -1,50 +1,65 @@
 # Mission app handoff · 29 December 2026 UTC
 
-## Start here: the move of 28 December
-The human said yes to moving this mission to Mission's own Paseo ("Do now, you are the manager", 16:09 UTC),
-before release 49 and all open repairs. The reporter runs the retire and the start. The old workers are archived.
-The move is done: a new lead runs since 16:16 UTC. The branches below are only in this repo, unless a line says live.
+## Start here
+This mission runs on Mission's own Paseo since 28 December, 16:16 UTC. The branches below are only in this repo, unless a line says live.
 Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 
-**Staff, by the human.** Lead: Claude. Builders: DeepSeek, `pi/opencode-go/deepseek-v4.1-flash`, high. Reviewer: Codex Astra,
-`gpt-6.3-astra`, high, read only. Start each one fresh as a registered doer, never by a switch of an old chat.
-Check that each can use its tools before it gets work. The reviewer prompt is in `docs/missions/app.md`,
-"Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
-At most two builders, until Mission's Paseo has run an hour with no pause over 60 s. Read no whole agent activity.
-A DeepSeek builder runs in a box: no network, no home, no Chromium. Each command outside asks the lead. Read the diff before its
-code runs outside, and ask it to batch. The words of a refusal do not reach it, so send them as a message too.
-A reviewer has no verdict tool yet (mission/mediator-2, leg `reviewer-tool`). The lead writes the verdict as a note with the full SHA.
+**Staff now, by the human (28 December).** Lead: Claude. Builders: DeepSeek, `pi/opencode-go/deepseek-v4.1-flash`, high. Reviewer: Codex Astra,
+`gpt-6.3-astra`, high, read only.
+**Staff after the swap, by the human (29 December, about 02:46 UTC):** "when the claude is about to be 50% of its usage, swap the role with codex.
+So codex to be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on".
+So: lead Codex Astra high; doers DeepSeek high while it works, else Codex Astra high; reviewer Fable 5.2 high, in a chat that did not build the work.
+The swap waits for the reporter's start word. It first asks the human which limit the 50 % means. Switch, start or retire nothing before that word.
+Start each worker fresh as a registered doer, never by a switch of an old chat. Check that each can use its tools before it gets work.
+The reviewer prompt is in `docs/missions/app.md`, "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
+
+**How to work with a DeepSeek builder.** It runs in a box: no network, no home, no Chromium. Each command outside asks the lead; read it before you allow it.
+Answers do not always reach it, so send the words as a message too. It ends turns early: give one narrow task with file and line, the red tests by name,
+and what comes next. Refuse long waiting loops; watch the exit file yourself. Read each diff: about every second one had a real fault.
+At most two builders, until Mission's Paseo has run an hour with no pause over 60 s.
+A reviewer has no verdict tool. Its verdict is its last message; write it as a note with the full SHA.
+
+**On the live Paseo one whole-chat read stops everybody.** No find in chat, no resume or refresh of a chat, no fork, no rewind, no whole agent activity.
+Use scratch servers for those. Keep live measuring runs few and note their time; count runs that fall into a stop apart.
 
 **Live.** Release 50, `b48676eb`, build `2026.12.29-0015`, folder `src-b48676eb`, since 29 December 00:19 UTC.
 The way back is `src-7f5288ce/app` (release 49). Proof: `release-50/`. Older release numbers below are history.
-Main is `c37d5922` (mission/mediator-2, the new command). That command is not installed; the human is asked in Q82.
+Main is `168a4f2c` (mission/mediator-2). The human said yes to its install (Q82, 29 December 02:21 UTC); mission/mediator-2 runs it.
+Main is ours until release 51 is out: no other push. Tell the reporter before the full release check starts and at once with the result.
 
-**First: three complaints of the human, 29 December.** They go before all else, in this order.
-1. `answer-send`, doer 1. "Send didn't work" on a pinned question. Find and prove the fault. A small repair may ship before the design.
-   Known: a typed Send reaches an idle agent, but the pin shows no sign of it. A card is raw code when the Generative UI plugin
-   does not run in that browser.
-2. `ask-flow`, doer 1. "The pinned question and answer ux is impossible to use". One simple design for the phone, with pictures of
-   real questions. No build before the human has seen the pictures. The app must draw the options itself, not the plugin.
-3. `switch-speed`, doer 2. "The speed of switching mission is quite horrible". Every switch, over 5 s, on the phone; the new mission
-   opens but stays empty. Measure on the live app first. No mend before the lead has read the numbers.
-
-Each leg has `brief.md` in its evidence folder.
+**In work, in this order.** Each leg has `brief.md` in its evidence folder. Read the newest notes of the leg first.
+1. `switch-speed`, doer 2, worktree `m-app-d2`, branch `mission-app/switch-speed`. This is release 51. The human: "The speed of switching mission is quite horrible";
+   every switch, phone, over 5 s, the new mission opens but stays empty. Four mends are in: one ask per first visit, no wait after a return,
+   the newest 20 items first, a busy line is not cut. Left: code check, review, full check, ship, then the same live script before and after
+   (`switch-speed.ts` in `$cache/m-live-checks/app/scripts/`; before: `switch-speed/0a-*.json`). Telemetry is out of 51 on purpose.
+2. `answer-send`, doer 1, worktree `m-app`, branch `mission-app/answer-send`. The human: "Send didn't work" on a pinned question. Cause: after a return the
+   page fails calls for 0.5 to 5 s with a fault that says nothing was sent, and the reply was thrown away. `869b2324` came back from review with
+   three findings: the question check, Remove and the same words again, the text field under a pinned ask. Left: red tests and a commit for each,
+   code check, second review, then `woken-grid-probe.ts` on its build: all 15 sends must arrive exactly once. Release 52.
+3. `ask-flow-ok`, Q83, with the human since 02:36 UTC. "The pinned question and answer ux is impossible to use." 17 pictures in `ask-flow/pic/`.
+   After a yes: `ask-flow-build`. The app draws the choices itself, not the plugin. Own answer and Close work also while the choices load.
+4. `doers-in-list`: "they should be shown in the chat list". A phone picture for the human first.
+5. `composer-line`: vendor icon, small model name, account number as a badge on the ring at half past four. The words of the human are on the leg.
+   Phone and desktop pictures first.
+6. `find-cost`: a find in a chat can stop all of Mission's Paseo for 48 s.
 
 | Leg | Branch, commit | State | Next |
 |---|---|---|---|
-| `role-prompts` | `mission-app/role-prompts` `d3ca12e8` | Review passed | Rebase on main, release 51. Shows nothing until Q82 is installed |
-| `quiet-signin` | none | A quiet reply with "sign in again" in mid-sentence folds. `release-50/review-late.md` | Small mend, release 51 |
-| `pin-receipt` | `mission-app/pin-receipt` `8cd23a42` | Returned with three findings | Mend together with the new flow of `ask-flow` |
-| `pi-inherited` | `mission-app/pi-inherited` | Command part not committed | Doer 2, after `switch-speed`. The install needs the human's yes |
+| `role-prompts` | `mission-app/role-prompts` `d3ca12e8` | Review passed | Rebase; shows real text once Q82 is installed |
+| `quiet-signin` | none | A quiet reply with "sign in again" in mid-sentence folds. `release-50/review-late.md` | Small mend |
+| `pin-receipt` | `mission-app/pin-receipt` `8cd23a42` | Returned with three findings | Mend inside `ask-flow-build` |
+| `pi-inherited` | `mission-app/pi-inherited` `4d36c668` | Parked, not finished | After release 51. The install needs the human's yes |
 | `term-late-word` | none | Findings are on the leg | Later |
 | `move-account` | `mission-app/move-agent-page` `6bad29bd` | On hold | Waits for the accounts design of mission/mediator-2 |
 | `cf-oauth` | `mission-app/cf-oauth` `0ce009ce` | Returned with three findings | On hold for the same design, then round 6 |
+
+`quiet-marks`, `send-guard` and `term-word` are live in release 50. They only wait for a doer's note before they close.
 
 **Accounts, decided by the human on 29 December.** CLIProxyAPI proxies the logins. Accounts are central in Mission, with a layer for each
 mission and role. mission/mediator-2 designs it first. Start no new design work on the Accounts page before that.
 
 **One heavy run at a time on the whole box.** Take `$data/mission/heavy.lock` first, cap memory at 16 GB, and start nothing with
-less than 12 GB free. The browser lock goes inside it. Keep scratch files out of every worktree, also out of `dist/`.
+less than 12 GB free. At most one job of each mission waits in its line. The browser lock goes inside it. Keep scratch files out of every worktree, also out of `dist/`.
 
 **Briefs and open findings.** Read the last part of each file first.
 - `move-account/brief-3.md`: "Change to 'not known'" and "Fix round 4". Three findings on `4c357952`: the guard forgets a mission
