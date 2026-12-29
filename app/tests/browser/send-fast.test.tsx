@@ -1391,3 +1391,26 @@ test("Remove while waiting, the same words again at once, link back: exactly one
     await ui.close();
   }
 });
+
+
+test("Send again of a plain message left Not sent goes", async () => {
+  const clock = makeTestClock({ now: 1_000 });
+  const link = { down: true };
+  const ui = await open({ link, clock });
+  try {
+    await ui.send("plain again");
+    await expect
+      .poll(() => ui.row("plain again")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    await act(async () => clock.advance(121_000));
+    await expect.poll(() => ui.row("plain again")?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+
+    link.down = false;
+    await act(async () => ui.row("plain again")?.querySelector<HTMLButtonElement>("[data-again]")?.click());
+    await expect.poll(() => ui.held.map((one) => one.text), { timeout: 3000 }).toEqual(["plain again"]);
+    expect(ui.held).toHaveLength(1);
+  } finally {
+    link.down = false;
+    await ui.close();
+  }
+});

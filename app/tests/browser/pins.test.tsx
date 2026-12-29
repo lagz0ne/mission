@@ -1,10 +1,11 @@
-import { preset } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { act } from "react";
 import { z } from "zod/mini";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import type {} from "vite-plus/test/browser-playwright";
 import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context";
 
+import { board } from "@/board";
 import type { ChatPins, Mission } from "@/board/contract";
 import { tapWaits } from "@/components/tap";
 import { bridge } from "@/paseo/bridge";
@@ -2630,3 +2631,106 @@ for (const how of ["replaced", "closed"] as const) {
     }
   });
 }
+
+test("real Unpin of a pin under an ask while its reply waits: nothing arrives, Not sent with the reason", async () => {
+  const genui = lastGenui();
+  let down = true;
+  let attempts = 0;
+  let sent = 0;
+  const chat = await open({
+    missions: [mission("app", [leg("menu", "ask", "Which side?")])],
+    leads: { app: "idle" },
+    daemon: null,
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+    },
+    presets: [
+      preset(cardCall, async (_, { input }) => {
+        if (input.method === "sendAgentMessage") {
+          attempts += 1;
+          if (down) throw Object.assign(bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w3"), { sent: false });
+          sent += 1;
+          return { kind: "done", value: undefined } as const;
+        }
+        return { kind: "failed", error: "no " + input.method } as const;
+      }),
+    ],
+    pins: [pinned(pin("menu", "Which side?", 1, { card: question, leg: "menu" }))],
+  });
+  try {
+    await click(chat.find("[data-ask='menu'] button"));
+    await expect.poll(() => pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"), { timeout: 15000 }).toBeTruthy();
+    await click(pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"));
+    const row = () => outgoingRow(chat.element, "Menu: left");
+    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+    await click(chat.find("[data-ask='menu'] > button"));
+
+    const unpin = [...chat.element.querySelectorAll<HTMLElement>("[data-ask-panel] button")].find((b) => b.textContent?.trim() === "Unpin");
+    if (!unpin) throw Error("Missing Unpin");
+    await click(unpin);
+    await expect.poll(() => chat.unpins, { timeout: 8000 }).toEqual(["mission/app menu"]);
+    await chat.pins();
+    await expect
+      .poll(() => chat.tab.resolve(board.live.pins.of({ project: "mission", slug: "app" })).get()?.pins.length ?? -1)
+      .toBe(0);
+
+    down = false;
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    expect(row()?.textContent).toContain("Not sent.");
+    expect(row()?.textContent).toContain("The question changed.");
+    expect(row()?.textContent).toContain("Menu: left");
+    expect(attempts).toBeGreaterThan(0);
+    expect(sent).toBe(0);
+  } finally {
+    await chat.close();
+  }
+});
+
+test("Send again after the question changed is refused", async () => {
+  const genui = lastGenui();
+  const clock = makeTestClock({ now: 1_000 });
+  let attempts = 0;
+  let sent = 0;
+  const chat = await open({
+    clock,
+    missions: [mission("app", [leg("menu", "ask", "Which side?")])],
+    leads: { app: "idle" },
+    daemon: null,
+    calls: {
+      getPluginCatalog: () => offered(genui).catalog(),
+      listPlugins: () => offered(genui).plugins(),
+    },
+    presets: [
+      preset(cardCall, async (_, { input }) => {
+        if (input.method === "sendAgentMessage") {
+          attempts += 1;
+          if (attempts === 1) throw Object.assign(bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w4"), { sent: false });
+          sent += 1;
+          return { kind: "done", value: undefined } as const;
+        }
+        return { kind: "failed", error: "no " + input.method } as const;
+      }),
+    ],
+    pins: [pinned(pin("menu", "Which side?", 1, { card: question, leg: "menu" }))],
+  });
+  try {
+    await click(chat.find("[data-ask='menu'] button"));
+    await expect.poll(() => pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"), { timeout: 15000 }).toBeTruthy();
+    await click(pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"));
+    const row = () => outgoingRow(chat.element, "Menu: left");
+    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+
+    await act(async () => clock.advance(121_000));
+    await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+
+    await act(async () => chat.write.set(mission("app", [leg("menu", "ask", "Which side?", { textAt: "2026-12-11T10:05:00Z" })])));
+    await click(row()?.querySelector<HTMLButtonElement>("[data-again]") ?? null);
+    await expect.poll(() => row()?.textContent ?? "").toContain("The question changed.");
+    expect(attempts).toBe(1);
+    expect(sent).toBe(0);
+  } finally {
+    await chat.close();
+  }
+});
