@@ -1,5 +1,13 @@
 import { exits } from "@tinkered/cli/test";
-import { createScope, operation, type Clock, type Scope } from "@tinkered/core";
+import {
+  capsule,
+  createScope,
+  isEventFor,
+  operation,
+  type Capsule,
+  type Clock,
+  type Scope,
+} from "@tinkered/core";
 import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
@@ -16,7 +24,7 @@ import { linkTurn, waitLinkWhy } from "@/paseo/link-wake";
 import { outbox } from "@/paseo/outbox";
 import { screen, type Screen } from "@/paseo/screen";
 import { messageFiles } from "@/paseo/send-files";
-import { carry, sendAgain, takeBack } from "@/paseo/sending";
+import { carry, loaded, sendAgain, takeBack } from "@/paseo/sending";
 import { pongRounds } from "@/shell/wake";
 
 import { noFirst } from "./browser/first-doer";
@@ -33,6 +41,7 @@ type OpenOptions = {
   call?: (method: string, args: readonly unknown[], server?: string) => unknown;
   screen?: Screen;
   clock?: Clock.Handle;
+  capsules?: readonly Capsule.Installable[];
 };
 
 const askKey = "mission/app menu 2026-12-29T00:00:00Z";
@@ -154,6 +163,7 @@ async function open(presets: Presets = [], options: OpenOptions = {}) {
       board.live({ read: memory.client }),
       board.api({ remote: memory.client }),
       ...tabSide(),
+      ...(options.capsules ?? []),
       backend,
     ],
     presets: [
@@ -2456,12 +2466,34 @@ test("link bound gone: a row that shows while its pause is bound returns gone", 
 test("chat server gone: a row removed after its files load stops without sending", async () => {
   let says = 0;
   let removed = "";
-  const env = await open([
-    preset(say, async () => {
-      says += 1;
-      return { kind: "sent" } as const;
-    }),
-  ]);
+  const loadedReturned = Promise.withResolvers<void>();
+  const removedGate = Promise.withResolvers<void>();
+  const gate = capsule({
+    label: "test.answer-send.loaded-gate",
+    govern: { loaded },
+    hooks: {
+      async run(event) {
+        const result = event.next();
+        if (!isEventFor(event, loaded)) return result;
+
+        await result;
+        loadedReturned.resolve();
+        await removedGate.promise;
+        return result;
+      },
+    },
+  });
+
+  const env = await open(
+    [
+      preset(say, async () => {
+        says += 1;
+        return { kind: "sent" } as const;
+      }),
+    ],
+    { capsules: [gate] },
+  );
+
   try {
     const row = {
       agent: "lead-app",
@@ -2483,7 +2515,7 @@ test("chat server gone: a row removed after its files load stops without sending
       size: 1,
       mimeType: "text/plain",
       message: row.id,
-      stand: "going" as const,
+      stand: "ready" as const,
       why: "",
       reason: "",
       again: false,
@@ -2492,22 +2524,17 @@ test("chat server gone: a row removed after its files load stops without sending
     env.live.controller(outbox).set(row);
     env.live.controller(messageFiles).set(file);
     const run = env.live.run(carry, { input: { agent: row.agent, id: row.id } });
-    await new Promise((done) => setTimeout(done, 0));
 
-    env.live.controller(messageFiles).set({ ...file, stand: "ready" });
-    // Let loaded read the waiting row, then remove it before carryAttempt checks its server.
-    queueMicrotask(() => {
-      queueMicrotask(() => {
-        queueMicrotask(() => {
-          removed = env.live.run(takeBack, { input: { agent: row.agent, id: row.id } }).kind;
-        });
-      });
-    });
-    expect(await run).toEqual({ kind: "gone" });
+    await loadedReturned.promise;
+    removed = env.live.run(takeBack, { input: { agent: row.agent, id: row.id } }).kind;
     expect(removed).toBe("taken");
+
+    removedGate.resolve();
+    expect(await run).toEqual({ kind: "gone" });
     expect(says).toBe(0);
     expect(env.live.controller(outbox).get()).toEqual([]);
   } finally {
+    removedGate.resolve();
     await env.close();
   }
 });

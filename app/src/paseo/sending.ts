@@ -167,7 +167,7 @@ const failure = operation({
  * The message once its turn came (turnFor) and its files are up, with them. None (`ended`) once it is gone: the human
  * took it back while it waited; or when a file is not up: then it says so, and is not sent.
  */
-const loaded = operation({
+export const loaded = operation({
   label: "paseo.chat.loaded",
   input: z.object({ agent: z.string(), id: z.string() }),
   depends: { outbox: outbox.controller, turnFor, filesUp, answered },
