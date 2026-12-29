@@ -1,5 +1,5 @@
 import { exits } from "@tinkered/cli/test";
-import { preset } from "@tinkered/core/testing";
+import { makeTestClock, preset } from "@tinkered/core/testing";
 import { ScopeProvider } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,6 +18,7 @@ import { running } from "@/paseo/state";
 import { nextProfiles, pick, planProfile } from "@/paseo/tune";
 import { leaving } from "@/shell/stale";
 import { sendsHeld } from "@/shell/update";
+import { pongRounds } from "@/shell/wake";
 
 import { fakeLink, joined } from "./paseo-side";
 
@@ -90,6 +91,8 @@ async function open(
     status?: string;
     unsentFirst?: boolean;
     offlineRetry?: boolean;
+    link?: { down: boolean; tries?: number };
+    clock?: ReturnType<typeof makeTestClock>;
     promote?: (args: readonly unknown[], server?: string) => Promise<unknown>;
     model?: Promise<void>;
     routes?: string[];
@@ -151,6 +154,16 @@ async function open(
   const unsent = preset(deliver, async (_, { input }) => {
     if (held.length === (o.offlineRetry ? 1 : 0)) {
       held.push({ text: input.text, id: input.messageId, answer: () => undefined });
+      throw Object.assign(bridge.api.fault.make("agent.send", "invalid", { sent: false }, "t1"), {
+        sent: false,
+      });
+    }
+    await hold(input.text, input.messageId);
+    return { kind: "sent" } as const;
+  });
+  const linkWait = preset(deliver, async (_, { input }) => {
+    if (o.link?.down) {
+      o.link.tries = (o.link.tries ?? 0) + 1;
       throw Object.assign(bridge.api.fault.make("agent.send", "link", { sent: false }, "t1"), {
         sent: false,
       });
@@ -163,8 +176,10 @@ async function open(
     capsules: [backend],
     presets: [
       preset(backend.daemon, async () => daemon),
+      ...(o.link ? [linkWait] : []),
       ...(o.unsentFirst || o.offlineRetry ? [unsent] : []),
     ],
+    clock: o.clock,
   });
   const host = document.createElement("div");
   host.style.cssText = `display:flex;flex-direction:column;height:700px;width:${o.width ?? 390}px`;
@@ -756,8 +771,8 @@ test("not sent says why in plain words; the raw reason is in the title", async (
   try {
     await ui.send("first");
     const trouble = () => ui.row("first")?.querySelector<HTMLElement>("[data-trouble=unsent] p");
-    await expect.poll(() => trouble()?.textContent).toBe("Not sent. No connection.");
-    expect(trouble()?.title).toContain("agent.send: link");
+    await expect.poll(() => trouble()?.textContent).toBe("Not sent. The app could not read it.");
+    expect(trouble()?.title).toContain("agent.send: invalid");
   } finally {
     await ui.close();
   }
@@ -1071,6 +1086,273 @@ test.each([
 
     await expect.poll(() => row().querySelector("[data-waits]")).toBeNull();
   } finally {
+    await ui.close();
+  }
+});
+
+test("a send that never left waits for the connection and goes by itself once, with the same id", async () => {
+  const link = { down: true };
+  const ui = await open({ link });
+  try {
+    await ui.send("waiting one");
+    const row = () => ui.row("waiting one");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    expect(row()?.textContent).not.toContain("Not sent");
+    expect(row()?.textContent).not.toContain("Could not confirm");
+    const id = row()?.getAttribute("data-outgoing");
+    expect(id).toMatch(/^mission-human-/);
+    expect(ui.held).toHaveLength(0);
+
+    link.down = false;
+    await act(async () => ui.live.controller(pongRounds).set(1));
+    await expect.poll(() => ui.held.length, { timeout: 3000 }).toBe(1);
+    expect(ui.held[0]?.text).toBe("waiting one");
+    expect(ui.held[0]?.id).toBe(id);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(ui.held).toHaveLength(1);
+    await ui.answer(0);
+    await expect.poll(() => ui.host.querySelector("[data-waits=link]")).toBeNull();
+  } finally {
+    link.down = false;
+    await ui.close();
+  }
+});
+
+test("two messages waiting for the connection keep their order", async () => {
+  const link = { down: true };
+  const ui = await open({ link });
+  try {
+    await ui.send("first waiting");
+    await ui.send("second waiting");
+    await expect
+      .poll(() => ui.row("first waiting")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    const rows = ui.live
+      .controller(outbox)
+      .where({ agent: "a1" })
+      .get()
+      .toSorted((a, b) => a.at - b.at);
+    expect(rows.map((one) => one.body().text)).toEqual(["first waiting", "second waiting"]);
+
+    link.down = false;
+    await act(async () => ui.live.controller(pongRounds).set(1));
+    await expect
+      .poll(() => ui.held.map((one) => one.text), { timeout: 3000 })
+      .toEqual(["first waiting"]);
+    expect(ui.held[0]?.id).toBe(rows[0]?.id);
+
+    await ui.answer(0);
+    await expect
+      .poll(() => ui.held.map((one) => one.text), { timeout: 3000 })
+      .toEqual(["first waiting", "second waiting"]);
+    expect(ui.held.map((one) => one.id)).toEqual(rows.map((one) => one.id));
+    await new Promise((done) => setTimeout(done, 400));
+    expect(ui.held).toHaveLength(2);
+  } finally {
+    link.down = false;
+    await ui.close();
+  }
+});
+
+test("a send that left without an answer is not sent again by itself", async () => {
+  const ui = await open();
+  try {
+    await ui.send("left once");
+    await expect.poll(() => ui.held.length).toBe(1);
+
+    await ui.answer(0, new Error("No reply"));
+    await expect.poll(() => ui.host.querySelector("[data-trouble=unclear]")).not.toBeNull();
+
+    await new Promise((done) => setTimeout(done, 600));
+    expect(ui.held).toHaveLength(1);
+    expect(ui.host.querySelector("[data-trouble=unclear]")?.textContent).toContain("Could not confirm");
+  } finally {
+    await ui.close();
+  }
+});
+
+test("Edit or Remove while waiting for the connection sends nothing", async () => {
+  const link = { down: true };
+  const ui = await open({ link });
+  try {
+    await ui.send("wait edit");
+    await expect
+      .poll(() => ui.row("wait edit")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    await act(async () =>
+      ui.row("wait edit")?.querySelector<HTMLButtonElement>("[data-edit]")?.click(),
+    );
+    expect(ui.row("wait edit")).toBeUndefined();
+    expect(ui.field.value).toBe("wait edit");
+    link.down = false;
+    await act(async () => ui.live.controller(pongRounds).set(1));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(ui.held).toHaveLength(0);
+
+    link.down = true;
+    await act(async () => {
+      ui.field.value = "wait remove";
+      ui.field.dispatchEvent(new Event("input", { bubbles: true }));
+      ui.field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await expect
+      .poll(() => ui.row("wait remove")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    await act(async () =>
+      ui.row("wait remove")?.querySelector<HTMLButtonElement>("[data-remove]")?.click(),
+    );
+    expect(ui.row("wait remove")).toBeUndefined();
+    link.down = false;
+    await act(async () => ui.live.controller(pongRounds).set(1));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(ui.held).toHaveLength(0);
+  } finally {
+    link.down = false;
+    await ui.close();
+  }
+});
+
+test("a message waiting for the connection says Not sent after a reload and does not send by itself", async () => {
+  const link = { down: true };
+  const first = await open({ link });
+  try {
+    await first.send("wait reload");
+    await expect
+      .poll(() => first.row("wait reload")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    window.dispatchEvent(new PageTransitionEvent("pagehide"));
+  } finally {
+    link.down = false;
+    await first.close();
+  }
+  const fresh = await open();
+  try {
+    const row = () => fresh.row("wait reload");
+    await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+
+    expect(row()?.textContent).toContain("Not sent.");
+    expect(row()?.querySelector("[data-again]")).not.toBeNull();
+
+    await act(async () => fresh.live.controller(pongRounds).set(1));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(fresh.held).toHaveLength(0);
+  } finally {
+    await fresh.close();
+    sessionStorage.removeItem("mission.pending-sends");
+  }
+});
+
+test("a message waiting more than two minutes for the connection becomes Not sent and does not go by itself", async () => {
+  const clock = makeTestClock({ now: 1_000 });
+  const link: { down: boolean; tries?: number } = { down: true };
+  const ui = await open({ link, clock });
+  try {
+    await ui.send("too late");
+    const row = () => ui.row("too late");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    expect(ui.live.controller(outbox).where({ agent: "a1" }).get()).toHaveLength(1);
+
+    for (let at = 0; at < 31; at++) await act(async () => clock.advance(4_000));
+    await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    expect(link.tries).toBeGreaterThan(1);
+    expect(row()?.textContent).toContain("Not sent.");
+    expect(row()?.querySelector("[data-again]")).not.toBeNull();
+    expect(ui.held).toHaveLength(0);
+
+    link.down = false;
+    await act(async () => ui.live.controller(pongRounds).set(1));
+    await new Promise((done) => setTimeout(done, 600));
+    expect(ui.held).toHaveLength(0);
+  } finally {
+    link.down = false;
+    await ui.close();
+  }
+});
+
+test("a waiting message takes no fallback look while the page is hidden, and sends when shown", async () => {
+  const clock = makeTestClock({ now: 1_000 });
+  const link = { down: true };
+  const ui = await open({ link, clock });
+  const visible = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  try {
+    await ui.send("hidden wait");
+    await expect
+      .poll(() => ui.row("hidden wait")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    link.down = false;
+    await act(async () => clock.advance(10_000));
+    await new Promise((done) => setTimeout(done, 200));
+    expect(ui.held).toHaveLength(0);
+
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect.poll(() => ui.held.length, { timeout: 3000 }).toBe(1);
+  } finally {
+    if (visible) Object.defineProperty(document, "visibilityState", visible);
+    link.down = false;
+    await ui.close();
+  }
+});
+
+test("a waiting message goes at the next slow look without a signal, once", async () => {
+  const clock = makeTestClock({ now: 1_000 });
+  const link: { down: boolean } = { down: true };
+  const ui = await open({ link, clock });
+  try {
+    await ui.send("look later");
+    await expect
+      .poll(() => ui.row("look later")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+
+    link.down = false;
+    await act(async () => clock.advance(3_000));
+    await expect.poll(() => ui.held.length, { timeout: 3000 }).toBe(1);
+    expect(ui.held[0]?.text).toBe("look later");
+
+    await act(async () => clock.advance(12_000));
+    expect(ui.held).toHaveLength(1);
+  } finally {
+    link.down = false;
+    await ui.close();
+  }
+});
+
+test("a message waiting across a hidden sleep past two minutes is Not sent on show", async () => {
+  const clock = makeTestClock({ now: 1_000 });
+  const link: { down: boolean } = { down: true };
+  const ui = await open({ link, clock });
+  const visible = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  try {
+    await ui.send("slept too long");
+    await expect
+      .poll(() => ui.row("slept too long")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    link.down = false;
+    await act(async () => clock.advance(121_000));
+    await new Promise((done) => setTimeout(done, 200));
+    expect(ui.held).toHaveLength(0);
+
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect
+      .poll(() => ui.row("slept too long")?.querySelector("[data-trouble=unsent]"))
+      .not.toBeNull();
+    expect(ui.row("slept too long")?.textContent).toContain("Not sent.");
+    await act(async () => ui.live.controller(pongRounds).set(1));
+    await new Promise((done) => setTimeout(done, 500));
+    expect(ui.held).toHaveLength(0);
+  } finally {
+    if (visible) Object.defineProperty(document, "visibilityState", visible);
+    link.down = false;
     await ui.close();
   }
 });

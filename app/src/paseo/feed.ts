@@ -1804,7 +1804,13 @@ export const delivered = operation({
       return { kind: "failed", error: failed.message } as const;
     });
     if (unsent) {
-      return { kind: "failed", error: unsent, unsent: true, plain: "No connection." } as const;
+      return {
+        kind: "failed",
+        error: unsent,
+        unsent: true,
+        plain: "No connection.",
+        link: true,
+      } as const;
     }
 
     // with its own id, any message but a queued one can be found in the chat; else a plain one in a chat followed now

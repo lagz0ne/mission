@@ -5,13 +5,14 @@ import { bridge } from "./bridge";
 import { chatPlace } from "./chat-place";
 import { humanMessagePrefix } from "./contract";
 import { isCommand, pictures, say, type Picture } from "./feed";
-import { picture } from "./file-contract";
+import { picture, sentFile } from "./file-contract";
 import { homes, turnOf } from "./homes";
 import { drafts, justSent, outbox, type Outgoing } from "./outbox";
 import { screen } from "./screen";
+import { linkTurn, linkWake, waitLinkWhy } from "./link-wake";
 import { filesUp, messageFiles, moveFiles, sweepFiles } from "./send-files";
 import { took, turnFor } from "./send-order";
-import { nextProfiles } from "./tune";
+import { nextProfiles, selection } from "./tune";
 
 // Sending what the human wrote (composer.tsx): the message stands in the chat at once (outbox.ts), and goes to its
 // agent once each message sent to that agent before it went, so they arrive in the order sent. One that fails stays in
@@ -22,7 +23,7 @@ import { nextProfiles } from "./tune";
 type Answer =
   | { kind: "sent" }
   | { kind: "command" }
-  | { kind: "failed"; error: string; unsent?: boolean; plain?: string };
+  | { kind: "failed"; error: string; unsent?: boolean; plain?: string; link?: boolean };
 
 /** A plugin took the command: it leaves the chat, and its pictures and files go back on the next message. */
 const commanded = operation({
@@ -43,6 +44,25 @@ const commanded = operation({
  * The send failed: not sent when surely not, else unclear. A failure whose line came anyway went. The message says why
  * in plain words (`plain`), when there are some; the raw reason (`error`) goes in its title.
  */
+/** What a failed try makes of its row: drop it (its line came), wait for the link, or stop with a warning. */
+const failureOutcome = operation({
+  label: "paseo.chat.failureOutcome",
+  input: z.object({
+    priorUnclear: z.optional(z.boolean()),
+    landed: z.boolean(),
+    unsent: z.optional(z.boolean()),
+    link: z.optional(z.boolean()),
+  }),
+  run: (_, { input }) => {
+    const neverSent = !!input.unsent && !input.priorUnclear;
+
+    if (input.link && !input.priorUnclear && !input.landed) return { kind: "wait" } as const;
+    if (input.landed && !neverSent) return { kind: "drop" } as const;
+
+    return { kind: neverSent ? "unsent" : "unclear" } as const;
+  },
+});
+
 const failed = operation({
   label: "paseo.chat.failed",
   input: z.object({
@@ -51,23 +71,40 @@ const failed = operation({
     error: z.string(),
     unsent: z.optional(z.boolean()),
     plain: z.optional(z.string()),
+    link: z.optional(z.boolean()),
   }),
-  depends: { outbox: outbox.controller },
-  run: ({ outbox }, { input: { error, unsent, plain, ...key } }) => {
+  depends: { outbox: outbox.controller, outcome: failureOutcome },
+  run: ({ outbox, outcome }, { input: { error, unsent, plain, link, ...key }, clock }) => {
     const now = outbox.of(key).get();
     if (!now) return;
 
-    // a retry that never left the tab says nothing of an earlier try that may have gone
-    const neverSent = !!unsent && !now.priorUnclear;
-    if (now.landed && !neverSent) outbox.delete(key);
-    else {
+    const result = outcome.run({
+      input: { priorUnclear: now.priorUnclear, landed: now.landed, unsent, link },
+    });
+
+    if (result.kind === "drop") {
+      outbox.delete(key);
+      return;
+    }
+    if (result.kind === "wait") {
       outbox.set({
         ...now,
-        stand: neverSent ? "unsent" : "unclear",
-        error: plain ?? "",
-        reason: error,
+        stand: "waiting",
+        waitingLink: true,
+        waitingAt: now.waitingAt ?? clock.currentTimeMillis(),
+        error: "",
+        reason: "",
       });
+      return;
     }
+    outbox.set({
+      ...now,
+      stand: result.kind,
+      waitingLink: false,
+      waitingAt: undefined,
+      error: plain ?? "",
+      reason: error,
+    });
   },
 });
 
@@ -84,7 +121,13 @@ const answered = operation({
         return commanded.run({ input: key });
       case "failed":
         return failed.run({
-          input: { ...key, error: answer.error, unsent: answer.unsent, plain: answer.plain },
+          input: {
+            ...key,
+            error: answer.error,
+            unsent: answer.unsent,
+            plain: answer.plain,
+            link: answer.link,
+          },
         });
     }
   },
@@ -107,7 +150,13 @@ const failure = operation({
       fault?.fault === "link" && fault.sent === false ? "unlinked" : (fault?.fault ?? "");
     const plain = surely.get(kind);
     const error = input instanceof Error ? input.message : String(input);
-    return { kind: "failed", error, unsent: plain !== undefined, plain };
+    return {
+      kind: "failed",
+      error,
+      unsent: plain !== undefined,
+      plain,
+      link: kind === "unlinked",
+    };
   },
 });
 
@@ -156,75 +205,186 @@ const cardArgsAt = operation({
  * the same and the daemon takes it once (its receipt of the id). A throw is a failure: one that never left the tab
  * (a refused input, a link that sent nothing) surely did not go.
  */
-export const carry = operation({
-  label: "paseo.chat.carry",
+/** One try for one message: the card call when it carries card options, else say; a throw is a failure. */
+const sendOnce = operation({
+  label: "paseo.chat.sendOnce",
+  input: z.object({
+    agent: z.string(),
+    text: z.string(),
+    images: z.array(picture),
+    files: z.optional(z.array(sentFile)),
+    cardArgs: z.optional(z.array(z.unknown())),
+    command: z.boolean(),
+    queue: z.boolean(),
+    messageId: z.string(),
+    profile: z.optional(selection),
+    server: z.string(),
+    daemon: z.optional(z.string()),
+    steer: z.boolean(),
+  }),
+  depends: {
+    call: bridge.api["daemon.call"],
+    say,
+    failure,
+    cardArgsAt,
+  },
+  run: async ({ call, say, failure, cardArgsAt }, { input }): Promise<Answer> => {
+    const { cardArgs, ...one } = input;
+    if (cardArgs) {
+      const args = [
+        one.agent,
+        one.text,
+        ...cardArgsAt.run({ input: { id: one.messageId, steer: one.steer, args: cardArgs } }),
+      ];
+      const answer = await call
+        .run({ input: { method: "sendAgentMessage", args, server: one.daemon } })
+        .catch((failed: unknown) => failure.run({ input: failed }));
+      return answer.kind === "done" ? { kind: "sent" } : answer;
+    }
+    const answer = await say
+      .run({
+        input: {
+          agent: one.agent,
+          text: one.text,
+          images: [...one.images],
+          attachments: one.files,
+          composer: true,
+          expectedServer: one.server,
+          messageId: one.messageId,
+          profile: one.profile,
+          steer: one.steer,
+          ...(one.queue ? { queue: true } : {}),
+        },
+      })
+      .catch((failed: unknown) => failure.run({ input: failed }));
+    return one.command && answer.kind === "failed"
+      ? { ...answer, unsent: true, plain: answer.error }
+      : answer;
+  },
+});
+
+/** Wait for the link when the row waits; a fresh row goes at once. */
+const carryWait = operation({
+  label: "paseo.chat.waitTurn",
+  input: z.object({ agent: z.string(), id: z.string(), mark: z.number() }),
+  depends: { outbox: outbox.controller, turn: linkTurn },
+  run: async ({ outbox, turn }, { input }) => {
+    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+
+    if (!row) return { kind: "gone" } as const;
+    if (!row.waitingLink) return { kind: "go" } as const;
+
+    return turn.run({ input: { agent: input.agent, id: input.id, mark: input.mark } });
+  },
+});
+
+/** Where the row's agent is now, against the server it was written for. */
+const carryServer = operation({
+  label: "paseo.chat.server",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller, turnOf, place: chatPlace },
+  run: ({ outbox, turnOf, place }, { input }) => {
+    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+
+    if (!row) return { kind: "gone" } as const;
+
+    const onServer = turnOf.run({ input: { agent: input.agent } });
+    const server = onServer.server ?? "";
+    if (server !== place(row)) {
+      return {
+        kind: "moved",
+        mismatch: `server ${row.server ?? "home"}, now ${onServer.server ?? "home"}`,
+      } as const;
+    }
+    return { kind: "here", server, steer: onServer.steer } as const;
+  },
+});
+
+/** One try for one message once its turn and server allow it: send, then settle its row. */
+const carryAttempt = operation({
+  label: "paseo.chat.attempt",
   input: z.object({ agent: z.string(), id: z.string() }),
   depends: {
     outbox: outbox.controller,
     loaded,
-    turnOf,
-    place: chatPlace,
-    call: bridge.api["daemon.call"],
-    say,
     answered,
-    failure,
-    cardArgsAt,
+    sendOnce,
+    target: carryServer,
   },
-  run: async ({ outbox, loaded, turnOf, place, call, say, answered, failure, cardArgsAt }, { input }) => {
+  run: async ({ outbox, loaded, answered, sendOnce, target }, { input }) => {
     const { me, files, ended } = await loaded.run({ input });
-    if (!me) return ended;
 
-    const turn = turnOf.run({ input: { agent: me.agent } });
-    // the daemon beside home, by its link before and by home now: the same agent
-    const server = turn.server ?? "";
-    if (server !== place(me)) {
-      const mismatch = () => `server ${me.server ?? "home"}, now ${turn.server ?? "home"}`;
+    if (!me) return { kind: "stop", result: ended } as const;
+
+    const at = target.run({ input });
+    if (at.kind === "gone") return { kind: "stop", result: { kind: "gone" } } as const;
+    if (at.kind === "moved") {
       const answer = {
         kind: "failed",
-        error: mismatch(),
+        error: at.mismatch,
         unsent: true,
         plain: "Its server is not the one it was written for.",
       } as const;
-      return answered.run({ input: { ...input, answer } });
-    }
-    const steer = me.steer ?? turn.steer;
-    outbox.set({ ...me, stand: "sending", error: "", steer });
-    const { text, images, cardArgs } = me.body();
-    if (cardArgs) {
-      const args = [
-        me.agent,
-        text,
-        ...cardArgsAt.run({ input: { id: me.id, steer, args: cardArgs } }),
-      ];
-      const result = await call
-        .run({ input: { method: "sendAgentMessage", args, server: turn.server } })
-        .catch((failed: unknown) => failure.run({ input: failed }));
-      const answer: Answer = result.kind === "done" ? { kind: "sent" } : result;
-      return answered.run({ input: { ...input, answer } });
+      return {
+        kind: "stop",
+        result: await answered.run({ input: { ...input, answer } }),
+      } as const;
     }
 
-    const answer: Answer = await say
-      .run({
-        input: {
-          agent: me.agent,
-          text,
-          images: [...images],
-          attachments: files,
-          composer: true,
-          expectedServer: server,
-          messageId: me.id,
-          profile: me.profile,
-          steer,
-          ...(me.queue ? { queue: true } : {}),
-        },
-      })
-      .catch((failed: unknown) => failure.run({ input: failed }));
-    // a plugin's command that failed went to no agent: not sent, with the plugin's words
-    const told = (): Answer =>
-      me.command && answer.kind === "failed"
-        ? { ...answer, unsent: true, plain: answer.error }
-        : answer;
-    return answered.run({ input: { ...input, answer: told() } });
+    const steer = me.steer ?? at.steer;
+
+    outbox.set({ ...me, stand: "sending", waitingLink: false, error: "", steer });
+
+    const { text, images, cardArgs } = me.body();
+    const answer = await sendOnce.run({
+      input: {
+        agent: me.agent,
+        text,
+        images: [...images],
+        files,
+        cardArgs,
+        command: me.command,
+        queue: me.queue,
+        messageId: me.id,
+        profile: me.profile,
+        server: at.server,
+        daemon: at.server === "" ? undefined : at.server,
+        steer,
+      },
+    });
+    const result = await answered.run({ input: { ...input, answer } });
+
+    return outbox.of(input).get()?.waitingLink
+      ? ({ kind: "again" } as const)
+      : ({ kind: "stop", result } as const);
+  },
+});
+
+export const carry = operation({
+  label: "paseo.chat.carry",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: {
+    wait: carryWait,
+    attempt: carryAttempt,
+    wake: linkWake,
+  },
+  run: async ({ wait, attempt, wake }, { input, signal }) => {
+    let mark = wake.seen();
+
+    for (;;) {
+      const step = await wait.run({ input: { ...input, mark } });
+
+      if (step.kind === "gone") return { kind: "gone" } as const;
+      if (step.kind === "late") {
+        return { kind: "failed", error: waitLinkWhy, unsent: true, plain: waitLinkWhy } as const;
+      }
+
+      mark = wake.seen();
+      const turn = await attempt.run({ input });
+      if (turn.kind === "stop") return turn.result;
+
+      if (signal.aborted) return { kind: "gone" } as const;
+    }
   },
 });
 
@@ -313,6 +473,8 @@ export const sendAgain = operation({
     outbox.set({
       ...now,
       stand: "waiting",
+      waitingLink: false,
+      waitingAt: undefined,
       error: "",
       reason: "",
       priorUnclear: !!now.priorUnclear || now.stand === "unclear",
