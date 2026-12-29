@@ -4,22 +4,20 @@
 This mission runs on Mission's own Paseo since 28 December, 16:16 UTC. The branches below are only in this repo, unless a line says live.
 Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 
-Release 51 shipped at 94198eb5. The human restarted mission/app on Codex at 07:00 UTC. The prior workers and reviewer are archived.
-Read the road and newest answer-send notes. Verify the owner and subscribe before assigning work.
+Release 52 shipped at c51e0503, build 2026.12.29-1446, verified at 22:53 UTC. Both running command pins use 9024c965.
+Release 51 at 94198eb5, build 0550 with both fbb524e1 pins, remains intact for rollback.
+Read the road and newest doers-in-list notes. Verify the owner and subscribe before assigning work.
 Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29)
-Release 52 is answer-send. Only use m-app on branch m-app. Older branch and worker instructions below are historical.
+Only use m-app on branch m-app. Older branch and worker instructions below are historical.
 Before each ship run git fetch then git rebase origin/main. Check the integrated candidate before shipping.
-Q83 A and Q84 B are approved. The Q63 trial ended with automatic rollback. Both question pins closed.
+Q83 A and Q84 B are approved. The earlier sign-in trial rolled back. The separate release decisions on command-52 and role-sweep-scope-52 are both spent.
 Reviewer: 68df389b-fddc-4ce4-868a-84c199f53be8 (2026-12-29), Fable 5.2 high on the designated login.
 The human's 07:01 worktree rule is on the mission page. No file claims in assigned worktrees.
-Release 52 at 7c5904ea cleared the 22 Tinker findings and completed the focused Send checks. The doer reported 71 server and 219 browser tests passing, including saved reply IDs on reload.
-The browser stream at a792e58c failed in the sandbox before the tests started. The host results are recorded separately on answer-send.
-The builder rebased on batch 51 (9024c965). The first review returned 8036905e for retries that could skip a note or send to an old question.
-At ab5c6c3c the builder reported 134 server tests including page and roles, and 124 pins tests passing. Five other browser files passed at c2d75781 with identical production code. Read the latest integrate-52 verdict before accepting.
-The first effects check stopped on the expected config lock file. The corrected assertion passed at 3f4535f8. Check the latest effects-52 evidence, run the full gate and prove all 15 wake sends exactly once on a scratch build before release.
-During batch 51 installation, wait for reporter clearance before any full release check, release or sign-in switch. Normal Mission work and focused tests may proceed.
+The Send repair passed review and the full release check. The isolated wake run delivered once to the intended recipient in 15 wake cases and one visible control. Real device background behavior remains unverified.
+The first activation rolled back after the prompt check failed. The corrected verifier compares against the pinned command using the app's role settings and accounts for connection teardown separately in each case.
+On the approved second activation, health and first JavaScript returned 200. Phone and desktop read-only checks passed. All four prompts matched through Settings, direct load and refresh on both devices. See release-52.ship for the evidence. Never repeat an activation to verify a ledger entry.
 At 08:48 UTC the human ruled out a second account. Give the builder complete batches and review each candidate together.
-After release 52, do Q84 B in Chats, then show Q85 again using real components and the curved enter arrow on Send, then role settings.
+Next do Q84 B in Chats, then show Q85 again using real components and the curved enter arrow on Send, then role settings. Keep the approved Q83 A question flow and pin-receipt together on the road.
 Tell the reporter before the full gate. Use heavy.lock for one heavy run at a time. Never reload a long live chat.
 The reviewer prompt is in `docs/missions/app.md`, "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
 **History of the lead change, completed at 07:00 UTC**
