@@ -8,11 +8,14 @@ Release 51 shipped at 94198eb5. The human restarted mission/app on Codex at 07:0
 Read the road and newest answer-send notes. Verify the owner and subscribe before assigning work.
 Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29)
 Release 52 is answer-send. Only use m-app on branch m-app, fast-forwarded to the inherited 9a1a733c. Older branch and worker instructions below are historical.
-The first checkpoint covers ledgers.server.ts and the board tests. Resolve ledger failures before shipping. Before each ship run git fetch then git rebase origin/main.
+Before each ship run git fetch then git rebase origin/main. Check the integrated candidate before shipping.
 Keep q83-ask-flow and q63-door-go pinned. Q84 is B. Do not ask again.
 Use Fable 5.2 high on dao for independent review. The reviewer role is vacant.
 The human's 07:01 worktree rule is on the mission page. No file claims in assigned worktrees.
-Release 52 continues from 9a1a733c with 22 findings and missing tests in answer-send/order-52.md.
+Release 52 at 7c5904ea cleared the 22 Tinker findings and completed the focused Send checks. The doer reported 71 server and 219 browser tests passing, including saved reply IDs on reload.
+The browser stream at a792e58c failed in the sandbox before the tests started. The host results are recorded separately on answer-send.
+Next is integrate-52. Confirm batch-51 (9024c965) on origin/main, rebase and run page and roles tests before the full gate. Review the integrated diff, check generated effects, and prove all 15 wake sends exactly once on a scratch build.
+At 08:48 UTC the human ruled out a second account. Give the builder complete batches and review each candidate together.
 After release 52, do Q84 B in Chats, then show Q85 again using real components and the curved enter arrow on Send, then role settings.
 Tell the reporter before the full gate. Use heavy.lock for one heavy run at a time. Never reload a long live chat.
 The reviewer prompt is in `docs/missions/app.md`, "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
@@ -23,8 +26,7 @@ Then the new lead finishes 51 from the table below. At 04:26 UTC an order to mov
 "nvm, missed 5 hours with weekly". So the old order holds: release 51 first. The reporter says so before it starts. Commit often until then.
 
 **How to work with a DeepSeek builder.** It runs in a box: no network, no home, no Chromium. Each command outside asks the lead; read it before you allow it.
-Answers do not always reach it, so send the words as a message too. It ends turns early: give one narrow task with file and line, the red tests by name,
-and what comes next. Refuse long waiting loops; watch the exit file yourself. Read each diff: about every second one had a real fault.
+Send the permission decision as a message too. Include the regression tests and acceptance criteria in each batch. Review the diff and evidence together.
 At most two builders, until Mission's Paseo has run an hour with no pause over 60 s.
 A reviewer has no verdict tool. Its verdict is its last message; write it as a note with the full SHA.
 
@@ -33,10 +35,12 @@ Use scratch servers for those. Keep live measuring runs few and note their time;
 
 **Live.** Release 51, `94198eb5`, build `2026.12.29-0550`, folder `src-94198eb5`, since 29 December 05:51 UTC. Before it: `src-b48676eb`.
 The way back is `src-7f5288ce/app` (release 49). Proof: `release-50/`. Older release numbers below are history.
-Main is `168a4f2c` (mission/mediator-2). The human said yes to its install (Q82, 29 December 02:21 UTC); mission/mediator-2 runs it.
-Main is ours until release 51 is out: no other push. Tell the reporter before the full release check starts and at once with the result.
+The human said yes to installing `168a4f2c` (Q82, 29 December 02:21 UTC). Mission/mediator-2 owns that install.
+Tell the reporter before the full release check starts and at once with the result.
 
-**In work, in this order.** Each leg has `brief.md` in its evidence folder. Read the newest notes of the leg first.
+<details>
+<summary>Earlier release 51 and 52 checkpoints before the Codex handoff. Use Start here for current instructions.</summary>
+
 1. `switch-speed`, worktree `m-app-d2`, branch `mission-app/switch-speed`, doer 2, head `94198eb5` (pushed) on `168a4f2c`. This is release 51. The human:
    "The speed of switching mission is quite horrible"; every switch, phone, over 5 s, the new mission opens but stays empty.
    | Point | State |
@@ -78,6 +82,8 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    Order for 3b: `card-sends.ts` cardWait, `answer.ts` note and tell (tell only when `newer` is true), `sending.ts` carryWait for rows with an ask or pin. A link fault with
    nothing sent keeps waiting under the same time; another fault gives "Not sent", "Could not check the question.", and the row may go again.
    Then `woken-grid-probe.ts` on its build: all 15 sends must arrive exactly once. Delete `$cache/m-answer-send-build` after it.
+</details>
+
 3. `ask-flow-ok`, Q83, with the human since 02:36 UTC. "The pinned question and answer ux is impossible to use." 17 pictures in `ask-flow/pic/`.
    After a yes: `ask-flow-build`. The app draws the choices itself, not the plugin. Own answer and Close work also while the choices load.
 4. `doers-in-list`: the human chose B on 29 December, 04:24 UTC (Q84): doers in the Chats page among the other chats, newest first.

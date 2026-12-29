@@ -16,6 +16,8 @@ The doer owns implementation and tests. The lead coordinates, reviews the eviden
 On 2026-12-29 the Codex lead took over. DeepSeek builds and Fable 5.2 on dao reviews, all at high effort.
 Duke, 12-29 07:01 UTC via the reporter: "Work and test only in the worktrees of this mission: <worktree> on <branch>, and each further doer in its own. Files there need no claim."
 The first checkout is m-app on m-app. Keep each additional worker on its own assigned branch and worktree.
+Duke, 12-29 08:48 UTC via the reporter, on a second login: "No, that meant we need to finish work effieciently"
+Keep one DeepSeek builder. Group changes and their tests for review on the complete candidate.
 The lead gives the reviewer the prompt below with the leg,
 base and candidate commits, acceptance checks, and paths to the doer's evidence on each handoff.
 On 2026-12-23 Duke asked for continuous releases. The lead clears the assigned doer to ship each verified Mission app revision
