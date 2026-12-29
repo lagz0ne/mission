@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+dir=$(cd "$(dirname "$0")" && pwd)
+units=(mission-login-proxy.service mission-login-layer.service)
+case "${1:-}" in
+  start) systemctl --user enable --now "$dir/${units[0]}" "$dir/${units[1]}" ;;
+  stop|status) systemctl --user "$1" "${units[@]}" ;;
+  remove)
+    systemctl --user disable --now "${units[@]}"
+    systemctl --user daemon-reload
+    echo "Both units disabled. Private login files remain in $dir."
+    ;;
+  *) exec "$dir/bun" --no-env-file "$dir/kit.ts" "$@" ;;
+esac
