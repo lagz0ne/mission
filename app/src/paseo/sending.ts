@@ -649,14 +649,32 @@ const retryStill = operation({
   },
 });
 
+/** A real feed receipt landed on this held row: drop it, but never touch a replaced row. */
+const retryLanded = operation({
+  label: "paseo.chat.retryLanded",
+  input: z.object({ agent: z.string(), id: z.string(), token: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    const now = outbox.of({ agent: input.agent, id: input.id }).get();
+    if (!now || now.hold !== input.token) return false;
+    if (now.stand !== "waiting" || !now.landed) return false;
+    outbox.delete({ agent: input.agent, id: input.id });
+
+    return true;
+  },
+});
+
 /** Release this retry's hold and let its single action carry on. */
 const retryGo = operation({
   label: "paseo.chat.retryGo",
   input: z.object({ agent: z.string(), id: z.string(), token: z.string() }),
-  depends: { outbox: outbox.controller, still: retryStill },
-  run: ({ outbox, still }, { input }) => {
+  depends: { outbox: outbox.controller, still: retryStill, landed: retryLanded },
+  run: ({ outbox, still, landed }, { input }) => {
     const now = still.run({ input });
-    if (!now) return false;
+    if (!now) {
+      landed.run({ input });
+      return false;
+    }
     outbox.set({ ...now, hold: undefined });
 
     return true;
@@ -721,10 +739,18 @@ const retryChecked = operation({
     ask: z.optional(z.string()),
     pin: z.optional(z.string()),
   }),
-  depends: { check: questionCheck, still: retryStill, stop: retryStop },
-  run: async ({ check, still, stop }, { input }) => {
+  depends: {
+    check: questionCheck,
+    still: retryStill,
+    stop: retryStop,
+    landed: retryLanded,
+  },
+  run: async ({ check, still, stop, landed }, { input }) => {
     const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
-    if (!still.run({ input })) return { kind: "gone" } as const;
+    if (!still.run({ input })) {
+      landed.run({ input });
+      return { kind: "gone" } as const;
+    }
     if (checked.kind === "stands") return { kind: "go" } as const;
 
     return stop.run({

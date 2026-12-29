@@ -266,6 +266,9 @@ const listedOf = operation({
   },
 });
 
+/** Stands whose matching feed line takes the outbox row away at once (a held retry waits as waiting). */
+const doneStands = new Set(["sent", "queued", "unclear", "waiting"]);
+
 /**
  * Follows one agent while a chat on screen reads it: the newest items first, then each stream event, drawn once a
  * frame. Paseo's own reducer joins chunks the same way (APP/types/stream.ts, appendAssistantMessage). Built at once,
@@ -392,7 +395,7 @@ const following = resource({
         );
         const now = Date.now();
         for (const one of mine) {
-          const done = ["sent", "queued", "unclear"].includes(one.stand);
+          const done = doneStands.has(one.stand);
           const old = full && one.stand === "sent" && now - one.took > 10_000;
           if (!ids.has(one.id) && !old) continue;
 

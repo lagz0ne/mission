@@ -31,7 +31,7 @@ export const turnFor = operation({
           (one) =>
             one.stand === "sent" ||
             one.stand === "queued" ||
-            (one.landed && one.stand === "sending"),
+            (one.landed && (one.stand === "sending" || one.stand === "waiting")),
         );
       return went ? { done: true, me } : { done: false };
     };

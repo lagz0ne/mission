@@ -2169,3 +2169,83 @@ test("return2 unclear retry offline check keeps unclear; link return sends nothi
     await env.close();
   }
 });
+
+for (const outcome of ["stands", "changed", "failed", "link"] as const) {
+  test(`return3 receipt landed while unclear retry check stalls (${outcome}): next message sends once and late check leaves no row`, async () => {
+    let checks = 0;
+    let says = 0;
+    const ids: (string | undefined)[] = [];
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const first = retryRowOf(`mission-human-r3-first-${outcome}`, "unclear");
+    const second = {
+      agent: "lead-app",
+      id: `mission-human-r3-second-${outcome}`,
+      at: 2,
+      stand: "waiting" as const,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "",
+      body: () => ({ text: "Later", images: [] }),
+    };
+    const env = await open(
+      [
+        preset(say, async (_, { input }) => {
+          says += 1;
+          ids.push(input.messageId);
+          return { kind: "sent" } as const;
+        }),
+        preset(questionCheck, async () => {
+          checks += 1;
+          started.resolve();
+          await release.promise;
+          return outcome === "link" ? ({ kind: "link" } as const) : checkOf(outcome);
+        }),
+      ],
+      { mission: true },
+    );
+    let firstRun: Promise<unknown> | undefined;
+    let secondRun: Promise<unknown> | undefined;
+
+    try {
+      await expect.poll(() => env.missionRows.get().length).toBe(1);
+      env.live.controller(outbox).set(first);
+      env.live.controller(outbox).set(second);
+      firstRun = env.live.run(sendAgain, { input: { agent: first.agent, id: first.id } });
+      await started.promise;
+      secondRun = env.live.run(carry, { input: { agent: second.agent, id: second.id } });
+      await new Promise((done) => setTimeout(done, 20));
+
+      expect(says).toBe(0);
+      const held = need(
+        env.live.controller(outbox).get().find((one) => one.id === first.id),
+        "no held first row",
+      );
+      expect(held.stand).toBe("waiting");
+      expect(held.hold).toBeTruthy();
+
+      // The real feed receipt lands on the held row (old feed marked landed; fixed feed deletes it).
+      env.live.controller(outbox).set({ ...held, landed: true });
+      await new Promise((done) => setTimeout(done, 50));
+      expect(says).toBe(1);
+      expect(ids).toEqual([second.id]);
+
+      release.resolve();
+      await Promise.allSettled([firstRun, secondRun]);
+      expect(checks).toBe(1);
+      expect(says).toBe(1);
+      expect(ids).toEqual([second.id]);
+      const rows = env.live.controller(outbox).get();
+      expect(rows.find((one) => one.id === first.id)).toBeUndefined();
+      expect(rows.some((one) => one.hold)).toBe(false);
+      const last = need(rows.find((one) => one.id === second.id), "no second row");
+      expect(last.stand).toBe("sent");
+    } finally {
+      release.resolve();
+      await Promise.allSettled([firstRun, secondRun]);
+      await env.close();
+    }
+  });
+}

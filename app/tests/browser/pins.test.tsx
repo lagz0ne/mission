@@ -3312,3 +3312,103 @@ test("return2 card retry browser double tap: one held check and one dispatch", a
     await chat.close();
   }
 });
+
+for (const outcome of ["stands", "changed", "failed", "link"] as const) {
+  test(`return3 feed receipt wins while unclear card retry holds check (${outcome})`, async () => {
+    const genui = lastGenui();
+    let checks = 0;
+    const sent: unknown[][] = [];
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    const chat = await open({
+      missions: [mission("app", [leg("menu", "ask", "Which side?")])],
+      leads: { app: "idle" },
+      daemon: null,
+      calls: {
+        getPluginCatalog: () => offered(genui).catalog(),
+        listPlugins: () => offered(genui).plugins(),
+        sendAgentMessage: (args) => void sent.push([...args]),
+      },
+      presets: [
+        preset(cardCall, async (_, { input }) => {
+          if (input.method !== "sendAgentMessage") {
+            return { kind: "failed", error: `no ${input.method}` } as const;
+          }
+          return { kind: "failed", error: "Delivery not confirmed." } as const;
+        }),
+        preset(questionCheck, async () => {
+          checks += 1;
+          started.resolve();
+          await release.promise;
+          return outcome === "link"
+            ? ({ kind: "link" } as const)
+            : outcome === "stands"
+              ? ({ kind: "stands" } as const)
+              : outcome === "changed"
+                ? ({ kind: "changed", newer: true } as const)
+                : ({ kind: "failed" } as const);
+        }),
+      ],
+      pins: [pinned(pin("menu", "Which side?", 1, { card: question, leg: "menu" }))],
+    });
+    try {
+      await click(chat.find("[data-ask='menu'] button"));
+      const panel = () => chat.find("[data-ask-panel='menu']:not([hidden])");
+      await expect.poll(() => pressable(panel(), "Take left"), { timeout: 15000 }).toBeTruthy();
+      await click(pressable(panel(), "Take left"));
+      const row = () => outgoingRow(chat.element, "Menu: left");
+      await expect.poll(() => row()?.querySelector("[data-trouble=unclear]")).not.toBeNull();
+
+      const firstId = row()?.getAttribute("data-outgoing");
+      expect(firstId).toMatch(/^mission-human-/);
+      await click(row()?.querySelector<HTMLButtonElement>("[data-again]") ?? null);
+      await started.promise;
+
+      const held = chat.tab.controller(outbox).get().find((one) => one.id === firstId);
+      expect(held?.hold).toBeTruthy();
+
+      const normal = chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea");
+      if (!normal) throw Error("Missing normal box");
+      await userEvent.fill(normal, "Later message");
+      await act(async () => normal.form?.requestSubmit());
+      expect(chat.sends).toEqual([]);
+
+      const stream = chat.stream.get("lead-app");
+      if (!stream) throw Error("Missing stream");
+      stream(
+        JSON.parse(
+          JSON.stringify({
+            type: "agent_stream",
+            payload: {
+              agentId: "lead-app",
+              seq: 99,
+              epoch: "e1",
+              timestamp: said[0]?.timestamp,
+              event: {
+                type: "timeline",
+                provider: "claude",
+                item: { type: "user_message", text: "Menu: left", messageId: firstId },
+              },
+            },
+          }),
+        ),
+      );
+
+      await expect.poll(() => chat.sends.length, { timeout: 3000 }).toBe(1);
+      expect(chat.sends[0]).toContain("Later message");
+      const rows = chat.tab.controller(outbox).get();
+      expect(rows.find((one) => one.id === firstId)).toBeUndefined();
+      expect(rows.some((one) => one.hold)).toBe(false);
+
+      release.resolve();
+      await new Promise((done) => setTimeout(done, 100));
+      expect(checks).toBe(1);
+      expect(sent).toEqual([]);
+      expect(chat.sends).toHaveLength(1);
+    } finally {
+      release.resolve();
+      await chat.close();
+    }
+  });
+}
