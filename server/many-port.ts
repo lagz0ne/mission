@@ -135,6 +135,10 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     createWorktree: async (req) => { const { host, ...rest } = req as HostWorktree; const p = hostAt(host); return p.createWorktree(rest).then(made(spacesAt, p, (w: { id: string; dir: string }) => w.id)); },
     pauseSchedule: async (id, agentId) => (await planAt(id)).pauseSchedule(id, agentId),
     // the accounts of the home: a lead starts there, and its usage is the home's to say
+    ...(home.moveModels ? { moveModels: home.moveModels.bind(home) } : {}),
+    ...(home.providerModes ? { providerModes: home.providerModes.bind(home) } : {}),
+    ...(home.providers ? { providers: home.providers.bind(home) } : {}),
+    ...(home.rotationProfiles ? { rotationProfiles: home.rotationProfiles.bind(home) } : {}),
     ...(home.providerBases ? { providerBases: () => home.providerBases!() } : {}),
     ...(home.providerModels ? { providerModels: (p: string, cwd: string) => home.providerModels!(p, cwd) } : {}),
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),

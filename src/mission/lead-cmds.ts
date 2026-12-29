@@ -1,3 +1,5 @@
+import { rolePick } from "./role-pick.ts";
+import { roleStart, startSays } from "../../shared/role-starts.ts";
 import { ownHome, toolSession } from "../../shared/tool-session.ts";
 import { BRANCH_SYNC, branchNow, type BranchNow, branchSays, notOurs, ONLY_THERE, onlyThere, ownerOf, unseen } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE } from "../../shared/far-lead.ts";
@@ -266,7 +268,7 @@ export const leadSession = operation({
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts, first, noteHome },
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, rolePick, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts, first, noteHome },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     const w = await d.ws.run({ input: m });
@@ -284,8 +286,10 @@ export const spawnLead = operation({
     // with the daemon's accounts and the usage limits its agents' turns stopped on, as the keeper and Engines judge them
     const now = clock.currentTimeMillis();
     // of the daemon that runs the lead: the one that holds its workspace (a port of several daemons holds them all)
-    const T = c.rotation && P.workspacePort ? await P.workspacePort(w).catch(() => P) : P;
-    const [reported, agents, have] = c.rotation ? await Promise.all([
+    const choice = c.roleStarts ? await d.rolePick.run({ input: { role: "lead", key: m.p + "/" + m.s, port: P, workspace: w, dir: m.dir, now } }) : null;
+    const rotate = !choice?.start && c.rotation;
+    const T = rotate && P.workspacePort ? await P.workspacePort(w).catch(() => P) : P;
+    const [reported, agents, have] = rotate ? await Promise.all([
       T.usage ? T.usage().catch(() => null) : null,
       T.agents("all").catch((): PortAgent[] => []),
       // an empty list is a daemon with no account on: none is picked; a read that fails or none to read: not known
@@ -293,22 +297,26 @@ export const spawnLead = operation({
     ]) : [null, [], null];
     // and the accounts the controller's heartbeats found out on that daemon: "home", a host by its serverId; another
     // daemon of this machine is not checked ("" gives none), nor one whose owner cannot be read
-    const probed = c.rotation && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
-    const usage = c.rotation && h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
-    const limits = c.rotation ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } }), ...d.fullOuts.run({ input: { host: probed, now, usage } })] : [];
+    const probed = rotate && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
+    const usage = rotate && h.tokenRoom ? await h.tokenRoom(T, rotate, reported, now) : reported;
+    const limits = rotate ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } }), ...d.fullOuts.run({ input: { host: probed, now, usage } })] : [];
     // a strategy that asks for the same harness, a fallback and a chat with words of its own read what each profile is built on
-    const bases = c.rotation && (c.rotationStrategy?.fallback || c.rotation.fallback?.length || leadStart(c, m.s).own.length > 0) ? await T.providerBases?.().catch(() => undefined) : undefined;
-    const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
+    const bases = rotate && (c.rotationStrategy?.fallback || rotate.fallback?.length || leadStart(c, m.s).own.length > 0) ? await T.providerBases?.().catch(() => undefined) : undefined;
+    const account = choice?.start ? { ...choice.start, lead: choice.start.provider, said: "", why: "", fallback: undefined } : d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : account.lead).split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
     for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
     if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
-    const mode = await startMode(T, w, account.provider, account.mode, account.fallback);
+    if (choice) {
+      labels.startLogin = account.provider.split("/")[0] ?? "";
+      h.err("mission: " + startSays("lead", choice.why, account.provider) + "\n");
+    }
+    const mode = choice?.start?.mode ?? await startMode(T, w, account.provider, account.mode, account.fallback);
     const launch = homeLaunch(h.launchStore, c.ledgerDir, m);
     if (!input.chat) { labels.launch = launch.begin(w, gen); d.first.run({ input: m }).launched(labels.launch); }
-    try { id = await P.run({ workspace: w, provider: account.provider, mode, thinking: account.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
+    try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider: account.provider, mode, thinking: account.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       h.err(`Error: ${msg}\n`);
@@ -615,11 +623,13 @@ type HostLaunch = { m: Mission; name: string; placed?: (at: Placed) => void; fre
  *  daemon there made one. */
 export const hostStart = operation({
   label: "lead.hostStart",
-  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, farTree, onBranch, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts },
+  depends: { canHost, cfg, host: host.required, paseo: paseo.required, text, lfile, append, actor, agentIndex, nextGen, hostNote, rules, newPrompt, takeover, mtag, git: worktreeGit, farTree, onBranch, rolePick, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts },
   run: async (d, { input, clock }: Operation.Ctx<HostLaunch & { attempt?: () => void; moved?: { from: string; branch: string; sha: string } }>): Promise<number> => {
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`, own = leadStart(c, m.s);
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
-    if (!await d.canHost.run({ input: { name, lead: own.provider } })) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${own.provider}`);
+    const legacy = await d.canHost.run({ input: { name, lead: own.provider } });
+    const preferred = m.s === "reporter" || c.roleLocks?.model ? undefined : roleStart(c, key, "lead")?.row;
+    if (!legacy && !(preferred && await d.canHost.run({ input: { name, lead: preferred.model } }))) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${own.provider}`);
     // the handoff the new lead reads is on origin/main, where its worktree there starts; a home with no clone of the
     // project (or one with no origin/main) looks on the host's clone instead, once the worktree is there (the human's
     // yes 12-16: the source of truth at home, the agents and their repos on their machines)
@@ -705,8 +715,11 @@ export const hostStart = operation({
       // the account with the most room there, when the config has a rotation: that host's accounts, its usage, and the
       // usage limits its agents' last turns stopped on (the home's usage says nothing of a host: bugee review M9)
       let start: { provider: string; mode: string; thinking?: string; fallback?: true } = own;
+      const choice = c.roleStarts ? await d.rolePick.run({ input: { role: "lead", key, port: P, workspace: w, dir, server: plan.serverId, now: clock.currentTimeMillis() } }) : null;
       const T = c.rotation || own.mode === "auto" ? await P.host?.(plan.serverId).catch(() => null) : null;
-      if (c.rotation) {
+      if (choice?.start) start = choice.start;
+      else if (!legacy) throw new Die(choice?.why || "the lead cannot run on this host");
+      else if (c.rotation) {
         // a read that fails is said; with no list of the host's accounts the pick could name one it does not have: the
         // config's lead then, as before
         const miss: string[] = [], now = clock.currentTimeMillis();
@@ -729,12 +742,16 @@ export const hostStart = operation({
           start = account;
         }
       }
-      const { provider, thinking, fallback } = start, mode = await startMode(T ?? P, w, provider, start.mode, fallback);
+      if (choice) {
+        labels.startLogin = start.provider.split("/")[0] ?? "";
+        h.err("mission: " + startSays("lead", choice.why, start.provider) + "\n");
+      }
+      const { provider, thinking, fallback } = start, mode = choice?.start?.mode ?? await startMode(T ?? P, w, provider, start.mode, fallback);
       let id = "";
       workspace = w;
       made = plan.agentId;
       input.attempt?.();
-      try { id = await P.run({ workspace: w, provider, mode, thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
+      try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider, mode, thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it

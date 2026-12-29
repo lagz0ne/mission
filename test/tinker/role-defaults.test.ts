@@ -19,6 +19,7 @@ import type { PaseoPort, PortUsage } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
 import { hostLeads, type TermOpen } from "../../server/host-start.ts";
 import { leadStateFile, startLeadMcp } from "../../server/lead-mcp.ts";
+import { selectRole } from "../../server/start-role.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { ROLE_DEFAULTS, roleWordsOf } from "../../shared/role-defaults.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -52,7 +53,10 @@ function world(config: Record<string, unknown>, o: { env?: Record<string, string
   writeFileSync(leadStateFile(led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
   for (const f of Object.values(files)) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: file, ...o.env });
-  const on = (f: string, bases: () => Promise<Record<string, string>>): PaseoPort => ({ ...fakePort(f, NOW), providerBases: bases, usage: async () => o.usage ?? [], providers: async () => ["claude", "claude-b", "codex", "codex-b"] });
+  const on = (f: string, bases: () => Promise<Record<string, string>>): PaseoPort => ({ ...fakePort(f, NOW), providerBases: bases,
+    moveModels: async id => [{ id: "model", names: ["alias"], efforts: ["low", "high"] }, { id: f === files.home ? "here" : "there", names: [], efforts: ["high"] }],
+    providerModes: async ids => Object.fromEntries(ids.map(id => [id, ["auto", "auto-review", "plan"]])),
+    usage: async () => o.usage ?? [], providers: async () => ["claude", "claude-b", "codex", "codex-b"] });
   const home = on(files.home, o.bases ?? (async () => BASES)), b = on(files.b, o.there ?? (async () => BASES));
   const term: TermOpen = async (_id, cwd) => ({ run: async (script, args) => branchTerm(script, args, cwd) ?? { code: 0, out: "mission-shim-ok" }, close: async () => {} });
   /** the mission command (src/mission) */
@@ -75,7 +79,7 @@ function world(config: Record<string, unknown>, o: { env?: Record<string, string
   const runs = (at: keyof typeof files = "home") => loadState(files[at]).calls.filter((c) => c.op === "run");
   /** what the last start asked the daemon for */
   const last = (at: keyof typeof files = "home") => { const r = runs(at).at(-1); return r ? [r.provider, r.mode ?? null, r.thinking ?? null] : null; };
-  return { dir, led, file, cfg, app, core, runs, last, lead: (at: keyof typeof files = "home") => String(loadState(files[at]).agents.find((a) => a.labels.role === "lead")?.id ?? "") };
+  return { dir, led, file, cfg, home, b, app, core, runs, last, lead: (at: keyof typeof files = "home") => String(loadState(files[at]).agents.find((a) => a.labels.role === "lead")?.id ?? "") };
 }
 type World = ReturnType<typeof world>;
 const CORES = ["app", "core"] as const;
@@ -91,12 +95,12 @@ test("the config's four words: each a text, else as if it were not there; both p
   expect(readFileSync(join(import.meta.dir, "../../cmds/mission.ts"), "utf8")).toContain("...roleWordsOf(raw),");
 });
 
-test("the running controller names the four fields in its state file, so the app opens them", async () => {
+test("the running controller names the four fields and roleStarts in its state file, so the app opens them", async () => {
   const w = world({}), dir = join(w.dir, "ctl");
   mkdirSync(dir);
   const scope = await createScope({ capsules: [mcpTool], presets: [preset(mcpTool.runner, () => async () => ({ code: 0, out: "", err: "" }))] }).ready;
   const s = await startLeadMcp({ ledgerDir: dir, configFile: w.file, scope });
-  try { expect(JSON.parse(readFileSync(leadStateFile(dir), "utf8")).roleDefaults).toEqual(["reporter", "reporterMode", "doerThinking", "doerMode"]); }
+  try { expect(JSON.parse(readFileSync(leadStateFile(dir), "utf8")).roleDefaults).toEqual([...ROLE_DEFAULTS, "roleStarts"]); }
   finally { await s.close(); await scope.close(); }
 });
 
@@ -326,3 +330,92 @@ test("at home one account is of its own kind, also when what it is built on does
   const r = await doer({ ...WORDS, lead: "claude-b/lead-model" }, [], { bases: async () => { throw new Error("offline"); } });
   expect({ got: r.got, code: r.code }).toEqual({ got: ["claude-b/lead-model", "acceptEdits", "low"], code: 0 });
 });
+
+const scoped = { roleStarts: {
+  machine: { reviewer: { model: "claude-b/model", effort: "low" } },
+  projects: { gamma: { doer: { model: "codex-b/alias", mode: "auto" } } },
+  missions: { "gamma/one": { lead: { model: "claude-b/model", effort: "low" } } },
+} };
+for (const at of CORES) {
+  test(at + ": scoped roles follow a renamed ledger, start on the named login and label each chat", async () => {
+    const w = world({ ...scoped, worktrees: { gamma: { setup: "" } } });
+    writeFileSync(join(w.led, "names.json"), JSON.stringify({ "gamma/shown": { key: "gamma/one", show: true } }));
+    expect(ok(await w[at](["start", "gamma/shown"])).err).toContain("Starting on claude-b/model.");
+    expect(w.last()).toEqual(["claude-b/model", "auto", "low"]);
+    ok(await w[at](["doer", "start", "gamma/shown", "build"]));
+    expect(w.last()).toEqual(["codex-b/model", "auto-review", "high"]);
+    ok(await w[at](["doer", "start", "gamma/shown", "review", "--reviewer"]));
+    expect(w.last()).toEqual(["claude-b/model", "auto", "low"]);
+    expect(w.runs().map(r => r.labels.startLogin)).toEqual(["claude-b", "codex-b", "claude-b"]);
+  }, 30000);
+  test(at + ": scoped lead skips a full login, then uses the old start if the model is gone", async () => {
+    const w = world({ ...scoped, ...accounts("claude-b", "claude") }, { usage: [used("claude-b", 98), used("claude", 50)] });
+    expect(ok(await w[at](["start", "gamma/one"])).err).toContain("claude-b has no room. Starting on claude/model.");
+    expect(w.last()).toEqual(["claude/model", "auto", "low"]);
+    for (const [lead, why] of [[{}, "expected login/model"], [{ model: "claude/lost" }, "claude does not offer lost"], [{ model: "gone/lost" }, "gone is unavailable"]] as const) {
+      const b = world({ roleStarts: { machine: { lead } } });
+      expect(ok(await b[at](["new", "gamma/fresh", "build"])).err).toContain(why + ". Using the usual settings. Starting on claude/lead-model.");
+      expect(b.last()).toEqual(["claude/lead-model", "auto", "high"]);
+    }
+  }, 30000);
+}
+
+test("scoped roles ask the linked daemon about its model for lead and doer", async () => {
+  const w = world({ worktrees: { gamma: { setup: "" } }, roleStarts: { machine: {
+    lead: { model: "codex-b/there" }, doer: { model: "claude-b/there" }, reviewer: { model: "codex/there" },
+  } } });
+  ok(await w.app(["start", "gamma/one", "--host", "hostb"]));
+  ok(await w.app(["doer", "start", "gamma/one", "do it"]));
+  expect(w.runs("b").map(r => r.provider)).toEqual(["codex-b/there", "claude-b/there"]);
+  expect(w.runs()).toEqual([]);
+}, 30000);
+
+test("scoped defaults leave explicit models, environment settings and reporter alone", async () => {
+  const w = world(scoped, { env: { MISSION_LEAD: "claude/env" } });
+  ok(await w.app(["start", "gamma/one"]));
+  expect(w.last()).toEqual(["claude/env", "auto", "high"]);
+  ok(await w.app(["doer", "start", "gamma/one", "build", "--model", "claude/explicit"]));
+  expect(w.last()).toEqual(["claude/explicit", "auto", "high"]);
+  const chat = world({ roleStarts: { machine: { lead: { model: "claude-b/model" } } } });
+  ok(await chat.app(["reporter", "gamma"]));
+  expect(chat.last()).toEqual(["claude/lead-model", "auto", "medium"]);
+  expect(chat.runs()[0]?.labels.startLogin).toBeUndefined();
+});
+
+test("plugin selector resolves all scoped roles on the linked workspace, including the host's remembered refusals", async () => {
+  const row = { model: "codex-b/there" };
+  const w = world({ roleStarts: { machine: { lead: row, doer: row, reviewer: row } } });
+  const workspace = await w.b.createWorkspace("/there", "b", {});
+  const { port } = manyPort(w.home, [{ name: "b", port: w.b, strict: true, serverId: "srv-b" }]);
+  await port.workspaces("all");
+  const input = { key: "gamma/one", port, workspace, dir: "/home", now: NOW };
+  for (const role of ["lead", "doer", "reviewer"] as const) {
+    expect(await selectRole(w.cfg, { ...input, role })).toEqual({ start: { provider: "codex-b/there", thinking: "high", mode: "auto-review" }, why: "" });
+  }
+  writeFileSync(join(w.led, ".account-memory.json"), JSON.stringify({ refused: [["srv-b\ncodex-b", { at: NOW, here: NOW }]] }));
+  expect(await selectRole(w.cfg, { ...input, role: "lead" })).toMatchObject({ start: { provider: "codex/there" } });
+});
+
+for (const at of CORES) test(at + ": a scoped change takes effect on the next start, unrelated settings survive", async () => {
+  const w = world(scoped);
+  const text = JSON.parse(readFileSync(w.file, "utf8"));
+  text.roleStarts.missions["gamma/one"].lead = { model: "codex/here" };
+  writeFileSync(w.file, JSON.stringify(text));
+  ok(await w[at](["start", "gamma/one"]));
+  expect(w.last()).toEqual(["codex/here", "auto-review", "high"]);
+  expect(JSON.parse(readFileSync(w.file, "utf8"))).toEqual(text);
+});
+
+test("scoped doer and reviewer fall back through a full login, then to the machine when none has room", async () => {
+  const rotation = accounts("claude-b", "claude");
+  const cfg = { ...rotation, roleStarts: { machine: { doer: { model: "claude-b/model" }, reviewer: { model: "claude-b/model" } } } };
+  const usage = [used("claude-b", 99), used("claude", 20)];
+  const d = await doer(cfg, [], { usage });
+  expect(d.got).toEqual(["claude/model", "auto", "high"]);
+  expect(d.err).toContain("claude-b has no room");
+  const review = await doer({ ...cfg, worktrees: { gamma: { setup: "" } } }, ["--reviewer"], { usage });
+  expect(review.got).toEqual(["claude/model", "auto", "high"]);
+  const none = await doer({ ...cfg, doer: "claude/normal" }, [], { usage: [used("claude-b", 99), used("claude", 99)] });
+  expect(none.got).toEqual(["claude/normal", "auto", "high"]);
+  expect(none.err).toContain("Using the usual settings.");
+}, 30000);

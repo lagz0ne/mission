@@ -62,6 +62,8 @@ export interface PortPlan {
   ran?: number;
 }
 export interface RunRequest {
+  /** A checked role choice takes precedence over the daemon profile. */
+  selectedRole?: true;
   session?: import("mission-core/types.ts").LeadSession;
   workspace: string;
   /** <provider>/<model> */
@@ -235,6 +237,11 @@ export function remember(p: PaseoPort): PaseoPort {
     // no change, but the lists are read again after it: what it says may be newer than they are
     ...(p.creation ? { creation: change(p.creation.bind(p)) } : {}),
     ...(p.agentProviderBases ? { agentProviderBases: p.agentProviderBases.bind(p) } : {}),
+    ...(p.moveModels ? { moveModels: p.moveModels.bind(p) } : {}),
+    ...(p.providerModes ? { providerModes: p.providerModes.bind(p) } : {}),
+    ...(p.providers ? { providers: p.providers.bind(p) } : {}),
+    ...(p.usage ? { usage: p.usage.bind(p) } : {}),
+    ...(p.rotationProfiles ? { rotationProfiles: p.rotationProfiles.bind(p) } : {}),
     ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),

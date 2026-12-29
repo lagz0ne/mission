@@ -17,7 +17,9 @@ test("lead starts on its own daemon's provider defaults and respects explicit mo
  await p.run(request);
  await p.run({...request,provider:"work/explicit"});
  expect(launched).toMatchObject([{model:"chosen",thinkingOptionId:"medium"},{model:"explicit",thinkingOptionId:"high"}]);
+ await p.run({...request,provider:"work/chosen",selectedRole:true});
+ expect(launched.at(-1)).toMatchObject({model:"chosen",thinkingOptionId:"high"});
  providers.work.enabled=false;
  await expect(p.run(request)).rejects.toThrow("disabled");
- expect(launched).toHaveLength(2);
+ expect(launched).toHaveLength(3);
 });

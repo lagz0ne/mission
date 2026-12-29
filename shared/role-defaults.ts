@@ -5,7 +5,7 @@ import { DOER_MODES, sameKind } from "./provider-mode.ts";
 /** "reporter" and "reporterMode": provider/model and mode of a new project chat (none: the lead's). "doerThinking" and
  *  "doerMode": effort and first mode of a new doer (none: the lead's effort, the first of doerModes). */
 export const ROLE_DEFAULTS = ["reporter", "reporterMode", "doerThinking", "doerMode"] as const;
-export type RoleWords = { roleStarts?: unknown } & { [K in (typeof ROLE_DEFAULTS)[number]]?: string };
+export type RoleWords = { roleStarts?: unknown; roleFile?: string; roleLocks?: { model: boolean; effort: boolean; mode: boolean } } & { [K in (typeof ROLE_DEFAULTS)[number]]?: string };
 
 /** The config's four words; one that is no text, or an empty one, is as if it were not there. */
 export function roleWordsOf(raw: unknown): RoleWords {
@@ -14,6 +14,12 @@ export function roleWordsOf(raw: unknown): RoleWords {
   if (Object.hasOwn(raw, "roleStarts")) out.roleStarts = Reflect.get(raw, "roleStarts");
   for (const k of ROLE_DEFAULTS) { const v: unknown = Reflect.get(raw, k); if (typeof v === "string" && v !== "") out[k] = v; }
   return out;
+}
+
+/** Environment settings are fixed for the lead, including when a more specific row is present. */
+export function roleLocksOf(env: Record<string, string | undefined>): RoleWords {
+  return env.MISSION_LEAD || env.MISSION_MODE || env.MISSION_THINKING
+    ? { roleLocks: { model: !!env.MISSION_LEAD, mode: !!env.MISSION_MODE, effort: !!env.MISSION_THINKING } } : {};
 }
 
 /** What a config says of the three roles. */

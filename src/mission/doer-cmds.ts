@@ -1,3 +1,5 @@
+import { rolePick } from "./role-pick.ts";
+import { startSays as roleSays } from "../../shared/role-starts.ts";
 import { hostChildSession, ownHome, toolSession } from "../../shared/tool-session.ts";
 import { pageText } from "./doer-cap.ts";
 import { ADOPT_USE, asked, bornAs, doerSince, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, reviewerBranch, stopLine, siblingSlot, startRefusal, treeOf } from "../../shared/doer-slots.ts";
@@ -655,7 +657,7 @@ export const reviewerModel = operation({
  *  one in a worktree of its own there. --reviewer: the reviewer instead, one at most, on the config's model. */
 export const doerStart = operation({
   label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, lock, farPlace, farMission, doerCame, cameAgain, placeBack, siteHere, siteOn, modelOuts, wsFind, reviewerModel },
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, lock, farPlace, farMission, doerCame, cameAgain, placeBack, siteHere, siteOn, modelOuts, wsFind, reviewerModel, rolePick },
   run: async (d, { input: { m, brief, f, why, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     const hand: Hand = f.reviewer !== undefined ? "reviewer" : "doer", reads = hand === "reviewer";
@@ -681,15 +683,21 @@ export const doerStart = operation({
     const there = far === null ? undefined : await d.farPlace.run({ input: { key, far, P, A } }), lead = there?.lead;
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const word = d.cfg.reviewer;
-    if (reads && f.model === undefined && word === undefined) throw new Die(`the config names no model for a reviewer (${REVIEWER_WORD}): add it, or give --model <provider/model>`);
-    const provider = f.model ?? (reads ? await d.reviewerModel.run({ input: { P, model: word?.model ?? "", lead } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), cap = d.cfg.doerModes ?? DOER_MODES;
+    const wants = !open && d.cfg.roleStarts;
+    const workspace = wants ? there?.id ?? d.wsFind.run({ input: { W: await P.workspaces("all").catch(() => []), m } }) : "";
+    const choice = wants ? await d.rolePick.run({ input: { key, role: hand, port: P, workspace, dir: there?.dir ?? m.dir, now, given: f,
+      ...(far ? { server: far.serverId, home: await d.paseo.get().open() } : {}) } }) : null;
+    const selected = open?.selected ?? choice?.start;
+    if (choice?.why) h.err("mission: " + roleSays(hand, choice.why) + "\n");
+    if (reads && !selected && f.model === undefined && word === undefined) throw new Die(`the config names no model for a reviewer (${REVIEWER_WORD}): add it, or give --model <provider/model>`);
+    const provider = selected?.provider ?? f.model ?? (reads ? await d.reviewerModel.run({ input: { P, model: word?.model ?? "", lead } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), cap = d.cfg.doerModes ?? DOER_MODES;
     const only = d.cfg.doerOnly?.[provider.split("/")[0] ?? ""], shut = only ? doerOnlyRefusal(only, { provider, hand, named: f.model !== undefined, effort: f.effort, mode: f.mode }) : "";
     if (shut !== "") throw new Die(shut);
     if (only && far !== null) throw new Die(`${provider.split("/")[0]} starts only on this machine for now: the lead of ${key} runs on host ${far.name}`);
     // the config's own effort and mode of a doer (shared/role-defaults.ts): a reviewer has its word instead
-    const own = reads ? undefined : await doerWords(d.cfg, provider, f, P, far === null ? undefined : await d.paseo.get().open());
+    const own = reads || selected ? undefined : await doerWords(d.cfg, provider, f, P, far === null ? undefined : await d.paseo.get().open());
     for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
-    const thinking = only?.effort ?? f.effort ?? own?.thinking ?? word?.effort ?? d.cfg.thinking, firstMode = own?.firstMode ?? word?.mode ?? cap[0] ?? "auto";
+    const thinking = only?.effort ?? selected?.thinking ?? f.effort ?? own?.thinking ?? word?.effort ?? d.cfg.thinking, firstMode = selected?.mode ?? own?.firstMode ?? word?.mode ?? cap[0] ?? "auto";
     // the daemon that holds the mission's workspace, as mission start asks it (src/mission/lead-cmds.ts spawnLead): none yet, it is made at home
     const onDaemon = async (): Promise<string> => {
       if (far !== null || !P.workspaceHost) return far?.serverId ?? "home";
@@ -701,7 +709,7 @@ export const doerStart = operation({
     const hit = open ? undefined : d.modelOuts.run({ input: { host: onHost, now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
     if (hit) throw new Die(`the account ${hit.id} is at its ${hit.model} limit until ${d.text.iso(hit.until)}: no ${hand} of ${key} starts on that model there. Name another with --model <provider/model>, or start it then`);
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
-    const request: DoerMode = { provider, firstMode, explicit: f.mode, cap, key };
+    const request: DoerMode = { provider, firstMode, explicit: selected?.mode ?? f.mode, cap, key };
     on = there && far ? d.siteOn.run({ input: { P, serverId: far.serverId, name: far.name, cwd: there.dir, workspaceId: there.id } }) : await d.siteHere.run({ input: { P } });
     const mm = there && (extra || reads) ? await d.farMission.run({ input: { on, m, dir: there.dir } }) : m;
     if (open && !reads && (open.branch === "") !== (extra === "")) throw new Die(`an earlier start of a doer of ${key} is not finished (${open.agentId.slice(0, 7)}${open.branch ? `, on ${open.branch}` : ""}): run that start again, or give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}`);
@@ -713,7 +721,7 @@ export const doerStart = operation({
     if (far !== null && !(await (await P.workspacePort?.(there?.id ?? "") ?? P).startsOnce?.(there?.id) ?? true)) throw new Die(`the Paseo of host ${far.name} cannot promise to start a ${hand} only once: update it`);
     const oncely = async (w: string): Promise<boolean> => far !== null || (await (await P.workspacePort?.(w) ?? P).startsOnce?.(w) ?? false);
     // the place, on disk before a thing is made for it
-    const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(runs ? { runs } : {}) };
+    const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(selected ? { selected } : {}), ...(runs ? { runs } : {}) };
     let session: ReturnType<typeof toolSession>;
     if (!open) {
       const now = base(book.look(), at, theirs()), next = take(now, p, reads ? 1 : MAX_DOERS);
@@ -755,6 +763,10 @@ export const doerStart = operation({
       throw e;
     }
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
+    if (choice || selected) {
+      labels.startLogin = provider.split("/")[0] ?? "";
+      h.err("mission: " + roleSays(hand, "", provider) + "\n");
+    }
     // the tag it has from birth: who.ts knows it by this (roles.md)
     const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(runs ? { runs } : {}) } };
     book.change(p.request, { state: "starting", workspaceId: w, runs });

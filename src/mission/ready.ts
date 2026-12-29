@@ -1,3 +1,4 @@
+import { roleStart } from "../../shared/role-starts.ts";
 // Is a machine ready for a project (host-ready)? start --host, new --host, migrate and the pick of a machine ask it before
 // they change anything, so a lead that runs is never ended for a machine that cannot take it; the human asks it with
 // mission ready. The rows and the scripts: shared/ready.ts; the look itself: server/ready.ts. A lead at home is not held
@@ -39,7 +40,9 @@ export const readyRows = operation({
     const { home, fetched, read, text: list } = await d.needsList.run({ input: dir });
     const doubt = !read ? "Git at home does not read whether the project has a list." : !fetched ? "Origin did not answer, so its list may be old." : "";
     // the account that a start takes, or one of the rotation when that has no room
-    const on = (slug: string): string[] => [...new Set([leadStart(c, slug).provider, ...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])].map((x) => x.split("/")[0] ?? "").filter((x) => x !== ""))];
+    const chosen = !c.roleLocks?.model && input.s && input.s !== "reporter" ? roleStart(c, p + "/" + input.s, "lead") : null;
+    const preferred = chosen?.row && !chosen.problems.length ? [chosen.row.model] : [];
+    const on = (slug: string): string[] => [...new Set([...(slug === "reporter" ? [] : preferred), leadStart(c, slug).provider, ...(c.rotation?.accounts ?? []), ...(c.rotation?.fallback ?? [])].map((x) => x.split("/")[0] ?? "").filter((x) => x !== ""))];
     const accounts = on(input.s ?? ""), chat = on("reporter");
     const sid = name === "here" ? "home" : h.ready.serverId(name);
     const refused = sid === "" ? [] : d.heartbeatOuts.run({ input: { host: sid, now } }).map((x) => ({ id: x.id, why: x.why ?? "its last try failed" }));

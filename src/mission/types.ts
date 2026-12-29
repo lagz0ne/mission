@@ -289,7 +289,10 @@ export interface PortPlan {
 export type LeadMcp = { type: "stdio"; command: string; args: string[]; env: Record<string, string> } | { type: "http"; url: string; headers: Record<string, string> };
 export interface LeadSession { agentId: string; systemPrompt: string; mcpServers: Record<string, LeadMcp>; dropped?: boolean }
 /** mode, thinking: none on a fallback account, which starts on its own defaults (another harness may have other words) */
-export interface RunRequest { workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession; birth?: Birth; /** the key the daemon keeps this creation by, when it can (a lead at home: its launch label), for PaseoPort creation */ once?: string }
+export interface RunRequest {
+  /** A checked role choice takes precedence over the daemon profile. */
+  selectedRole?: true;
+  workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession; birth?: Birth; /** the key the daemon keeps this creation by, when it can (a lead at home: its launch label), for PaseoPort creation */ once?: string }
 export type View = "ls" | "all";
 /** host: the serverId of the host it is made on (a many port routes it; server/many-port.ts); none: here */
 export interface WorktreeRequest { repo: string; branch: string; base: string; fresh: boolean; host?: string }

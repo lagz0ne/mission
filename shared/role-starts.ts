@@ -58,3 +58,8 @@ export function roleStart(config: unknown, key: string, role: StartRole, profile
   }
   return null;
 }
+
+/** Only for a configured role. Keep stdout (the new id) usable by scripts. */
+export function startSays(role: StartRole, why: string, provider?: string): string {
+  return role + ": " + (why ? why + (provider ? " " : "") : "") + (provider ? "Starting on " + provider + "." : "");
+}

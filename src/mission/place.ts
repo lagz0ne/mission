@@ -1,3 +1,4 @@
+import { roleStart } from "../../shared/role-starts.ts";
 // Where a lead starts (f-place, the human 12-22 06:4x: use the fleet, not always smith). A start with no pin goes to the
 // least-loaded of home and the linked hosts with a clone of its project; a pin always wins: --host <name|here>, or the
 // ledger's last "host: <name>" note. Only a mission with no lead before is placed: an older one has its checkout where
@@ -59,13 +60,15 @@ export const placeHost = operation({
 
     // a read that came back odd (not finite) counts as down
     const candidates = far.filter((x) => !x.down && Number.isFinite(x.score));
-    const eligible = await Promise.all(candidates.map((x) => d.canHost.run({ input: { name: x.name, lead: d.cfg.lead } })));
+    const row = m.s !== "reporter" && !d.cfg.roleLocks?.model ? roleStart(d.cfg, m.p + "/" + m.s, "lead") : null;
+    const eligible = await Promise.all(candidates.map(async (x) => await d.canHost.run({ input: { name: x.name, lead: d.cfg.lead } })
+      || (!!row?.row && !row.problems.length && await d.canHost.run({ input: { name: x.name, lead: row.row.model } }))));
     const up = candidates.filter((_, i) => eligible[i]);
     if (up.length === 0 || !home || home.down || !Number.isFinite(home.score)) return { name: "", picked: false };
 
     // the least loaded first; one that is not ready for the project is passed over (host-ready), so only as many are looked at as it takes
     for (const best of up.filter((x) => x.score + GAIN < home.score).toSorted((a, b) => a.score - b.score)) {
-      const no = h.ready ? notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: best.name } })) : [];
+      const no = h.ready ? notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name: best.name, ...(row ? { s: m.s } : {}) } })) : [];
       if (no[0]) { h.err("host: " + best.name + " is not ready for " + m.p + ", passed over (" + readyLine(no[0]).replace(/ +/g, " ") + (no.length > 1 ? "; " + (no.length - 1) + " more" : "") + "): mission ready " + m.p + " --host " + best.name + "\n"); continue; }
       h.err("host: picked " + best.name + " (load " + (best.load / Math.max(1, best.cpus)).toFixed(1) + " a CPU; home " + (home.load / Math.max(1, home.cpus)).toFixed(1) + ")\n");
       return { name: best.name, picked: true };

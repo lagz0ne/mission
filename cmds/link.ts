@@ -61,6 +61,8 @@ export const paseoLink = resource({
           agentProviderBases: p.agentProviderBases,
           providerBases: p.providerBases,
           providerModels: p.providerModels,
+          moveModels: p.moveModels?.bind(p),
+          providerModes: p.providerModes?.bind(p),
           workspacePort: p.workspacePort,
           workspaceHost: p.workspaceHost,
           serverId: p.serverId,

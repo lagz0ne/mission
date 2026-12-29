@@ -6,7 +6,7 @@ import { isAbsolute, join } from "node:path";
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
 import { DOER_MODES, type DoerOnly, doerOnlyFault, doerOnlyOf, reviewerOf, type ReviewerWord, startAccounts } from "../../shared/provider-mode.ts";
 import { installedCommand } from "../../shared/tool-session.ts";
-import { type RoleWords, roleWordsOf } from "../../shared/role-defaults.ts";
+import { type RoleWords, roleLocksOf, roleWordsOf } from "../../shared/role-defaults.ts";
 import { type RotationStrategy, rotationStrategyOf } from "../../shared/rotation-strategy.ts";
 
 /** The doer cap when the config file names none: claude's auto and codex's auto-review are one level (the lead, 12-22 09:0x). */
@@ -267,7 +267,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
     ...reviewerOf(raw.reviewer),
     ...doerOnlyOf(raw.doerOnly),
-    ...roleWordsOf(raw),
+    ...roleWordsOf(raw), ...(raw.roleStarts ? { roleFile: file, ...roleLocksOf(env) } : {}),
     mode: env.MISSION_MODE || str("mode", "auto"),
     thinking: env.MISSION_THINKING || str("thinking", "high"),
     reporterThinking: env.MISSION_REPORTER_THINKING || str("reporterThinking", "high"),
