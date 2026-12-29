@@ -7,14 +7,17 @@ Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 Release 51 shipped at 94198eb5. The human restarted mission/app on Codex at 07:00 UTC. The prior workers and reviewer are archived.
 Read the road and newest answer-send notes. Verify the owner and subscribe before assigning work.
 Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29)
-Release 52 is answer-send. Only use m-app on branch m-app, fast-forwarded to the inherited 9a1a733c. Older branch and worker instructions below are historical.
+Release 52 is answer-send. Only use m-app on branch m-app. Older branch and worker instructions below are historical.
 Before each ship run git fetch then git rebase origin/main. Check the integrated candidate before shipping.
-Keep q83-ask-flow and q63-door-go pinned. Q84 is B. Do not ask again.
-Use Fable 5.2 high on dao for independent review. The reviewer role is vacant.
+Q83 A and Q84 B are approved. The Q63 trial ended with automatic rollback. Both question pins closed.
+Reviewer: 68df389b-fddc-4ce4-868a-84c199f53be8 (2026-12-29), Fable 5.2 high on the designated login.
 The human's 07:01 worktree rule is on the mission page. No file claims in assigned worktrees.
 Release 52 at 7c5904ea cleared the 22 Tinker findings and completed the focused Send checks. The doer reported 71 server and 219 browser tests passing, including saved reply IDs on reload.
 The browser stream at a792e58c failed in the sandbox before the tests started. The host results are recorded separately on answer-send.
-Next is integrate-52. Confirm batch-51 (9024c965) on origin/main, rebase and run page and roles tests before the full gate. Review the integrated diff, check generated effects, and prove all 15 wake sends exactly once on a scratch build.
+The builder rebased on batch 51 (9024c965). The first review returned 8036905e for retries that could skip a note or send to an old question.
+At ab5c6c3c the builder reported 134 server tests including page and roles, and 124 pins tests passing. Five other browser files passed at c2d75781 with identical production code. Read the latest integrate-52 verdict before accepting.
+The first effects check stopped on the expected config lock file. The corrected assertion passed at 3f4535f8. Check the latest effects-52 evidence, run the full gate and prove all 15 wake sends exactly once on a scratch build before release.
+During batch 51 installation, wait for reporter clearance before any full release check, release or sign-in switch. Normal Mission work and focused tests may proceed.
 At 08:48 UTC the human ruled out a second account. Give the builder complete batches and review each candidate together.
 After release 52, do Q84 B in Chats, then show Q85 again using real components and the curved enter arrow on Send, then role settings.
 Tell the reporter before the full gate. Use heavy.lock for one heavy run at a time. Never reload a long live chat.
@@ -84,8 +87,8 @@ Tell the reporter before the full release check starts and at once with the resu
    Then `woken-grid-probe.ts` on its build: all 15 sends must arrive exactly once. Delete `$cache/m-answer-send-build` after it.
 </details>
 
-3. `ask-flow-ok`, Q83, with the human since 02:36 UTC. "The pinned question and answer ux is impossible to use." 17 pictures in `ask-flow/pic/`.
-   After a yes: `ask-flow-build`. The app draws the choices itself, not the plugin. Own answer and Close work also while the choices load.
+3. `ask-flow-ok`, Q83 A, approved at 09:24 UTC. Build the flow in the 17 pictures in `ask-flow/pic/` after the Send repair.
+   In `ask-flow-build` the app draws the choices. Own answer and Close work while choices load. Keep the sheet open until receipt and follow through on `pin-receipt`.
 4. `doers-in-list`: the human chose B on 29 December, 04:24 UTC (Q84): doers in the Chats page among the other chats, newest first.
    Build it as in `doers-in-list/doers-B-light.png`, after release 52.
 5. `composer-line`: vendor icon, small model name, account number as a badge on the ring at half past four. The words of the human are on the leg.
@@ -127,9 +130,9 @@ less than 12 GB free. At most one job of each mission waits in its line. The bro
   Fakes only. It changes door files, so mission/mediator-2 must look at it again before it is joined.
 - Notes of the old workers: `handover-058c084/result.md` and `handover-4d9bbb9/doer-5/README.md`.
 
-**With the human: Q63** (leg `ask-door-again`, pin `q63-door-go`). Turn the sign-in switch on again? It needs four free minutes.
-A: go now, the lead's pick. B: later. Read the notes of `proxy-door` first. Check the four script marks right before the run.
-Do it before `cf-oauth` is joined. This is the human's step; do not run it without their answer.
+**Q63 trial ended on 29 December.** The human approved one timed switch on 94198eb5 and confirmed chat and live replies.
+Cloudflare remained unconfirmed. No keep decision arrived in time. The switch rolled back at 09:30:30 UTC.
+Read `proxy-door` before proposing another window. Any new switch needs fresh approval.
 
 **The tally of old legs.** On 28 December a note reopened 401 done legs by mistake. A leg goes back to done only when its commit is in
 the live build **and** an old proof is named: a test run, a live check or the human's words. No proof: it stays open.
@@ -268,7 +271,7 @@ Switching tools by hand shows **Next message** with the tool and permission by t
 - Two daemons can share a label or machine. Check for a mismatch between metadata and labels before retrying refused doer controls.
 
 ## Open work by leg
-- Q63. The door switch needs a new yes from the human. See "Start here".
+- The Q63 trial ended. See `proxy-door` for the rollback checks.
 - `migrate`: the move of this mission has the human's yes since 28 December, 16:09 UTC. Keep full checks out of a move.
   Recheck `move/steps-1-4.md` against branches, worktrees, schedules and shared workspaces. See `move/legs.md` for owners.
   Protect unrelated chats. Scan and back up outstanding branches with authorization. Keep doer worktrees.

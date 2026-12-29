@@ -18,6 +18,11 @@ Duke, 12-29 07:01 UTC via the reporter: "Work and test only in the worktrees of 
 The first checkout is m-app on m-app. Keep each additional worker on its own assigned branch and worktree.
 Duke, 12-29 08:48 UTC via the reporter, on a second login: "No, that meant we need to finish work effieciently"
 Keep one DeepSeek builder. Group changes and their tests for review on the complete candidate.
+On 12-29 at 09:24 UTC Duke approved Q83 A, "build this flow." Keep the answer sheet open until receipt. The 17 approved pictures are on ask-flow-ok.
+Q84 B puts doers among other chats in Chats, newest first. Use the short work title and show the idle count once.
+For Q85 use pictures from real app components and the curved enter arrow on Send. Show the pictures before building the change.
+Q63 covered one four-minute trial. It rolled back. A new sign-in switch needs a new window and approval.
+During the batch 51 installation, the reporter cleared ordinary work and focused tests at 10:07 UTC. Hold the full release check, release and sign-in switch until the reporter clears the window.
 The lead gives the reviewer the prompt below with the leg,
 base and candidate commits, acceptance checks, and paths to the doer's evidence on each handoff.
 On 2026-12-23 Duke asked for continuous releases. The lead clears the assigned doer to ship each verified Mission app revision
