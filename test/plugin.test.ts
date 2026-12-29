@@ -130,23 +130,32 @@ describe("the plugin", () => {
   test("the road nudge: a lead whose turn ends with a report that has no road gets the words of the Stop hook as one message", async () => {
     const A = agents(fixtures()), gold: { name: string; stdout: string }[] = readGold(join(import.meta.dir, "golden-hooks.json"));
     const reason = (name: string): string => JSON.parse(stopDelta(gold.find((g) => g.name === name)!.stdout)).reason;
-    const sent: [string, string][] = [], how: unknown[] = []; let reads = 0, failSend = false;
-    const paseo = (labels: Record<string, string>, text: string, turnId = "t1") => ({ agents: { ref: (id: string) => ({
-      timeline: { refetch: async (o: unknown) => { reads++; how.push(o); return { agent: { labels }, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },
-      refresh: async () => ({ agent: { labels } }),
+    // Count Paseo agent.refresh (live labels) and agent.timeline.refetch (a projected turn) separately.
+    const sent: [string, string][] = [], how: unknown[] = []; let refreshes = 0, reads = 0, failSend = false;
+    const paseo = (labels: Record<string, string>, text: string, turnId = "t1", agent: { labels?: Record<string, string> } | null = { labels }) => ({ agents: { ref: (id: string) => ({
+      timeline: { refetch: async (o: unknown) => { reads++; how.push(o); return { agent, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },
+      refresh: async () => { refreshes++; return { agent: { labels } }; },
       send: async (t: string, o: unknown) => { if (failSend) throw new Error("the agent is gone"); how.push(o); sent.push([id, t]); },
     }) } });
     const end = (a: { id: string; cwd: string; labels: Record<string, string> }, text: string, more: Record<string, unknown> = {}) =>
       hooks["agent.turn.after"]({ agent: { id: a.id, workspaceId: null, parentAgentId: null, provider: "claude", cwd: a.cwd, title: null, background: false, metadata: {} }, turnId: "t1", outcome: { kind: "completed" }, ...more }, { paseo: paseo(a.labels, text) });
     // the plugin has the clock of this machine: a road printed now, in a world whose lines are older
     const roadOf = (a: { labels: Record<string, string> }): string => `alpha/${a.labels.mission} \u{b7} road \u{b7} ${new Date().toISOString().slice(5, 16).replace("T", " ")} UTC\n  \u{25ce}  end\n`;
+    await end({ ...A.chat, cwd: A.l0.cwd }, "WAITING: human - a chat");
+    await end({ ...A.lb, cwd: A.l0.cwd }, "WAITING: human - a lead of beta in the folder of alpha");
+    expect({ refreshes, reads, sent }).toEqual({ refreshes: 2, reads: 0, sent: [] });
     // the third mission of alpha has two legs that wait on the human
-    await end(A.l2, "WAITING: jobs - the build runs");
+    const leadTurn = { agent: { id: A.l2.id, cwd: A.l2.cwd, background: false }, turnId: "t1", outcome: { kind: "completed" } };
+    // A page without an agent needs no second refresh. A page with a newly unlabelled agent must stop the nudge.
+    await hooks["agent.turn.after"](leadTurn, { paseo: paseo(A.l2.labels, "WAITING: jobs - the build runs", "t1", null) });
+    expect({ refreshes, reads }).toEqual({ refreshes: 3, reads: 1 });
     expect(sent).toEqual([[A.l2.id, reason("stop: jobs and no road, while legs wait on the human")]]);
     // the last turn is read whole and as a reader sees it; the words never cut a running turn off
     expect(how).toEqual([{ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }, { activeTurnBehavior: "steer" }]);
     // the turn that the nudge started is not judged; the one after it is
     await end(A.l2, "WAITING: jobs - the build runs");
+    expect(sent.length).toBe(1);
+    await hooks["agent.turn.after"](leadTurn, { paseo: paseo(A.l2.labels, "WAITING: jobs - the build runs", "t1", {}) });
     expect(sent.length).toBe(1);
     await end(A.l2, "All is done.\nWAITING: human - which one?");
     expect(sent[1]).toEqual([A.l2.id, reason("stop: a report with no road").replaceAll("alpha/" + A.l0.labels.mission, "alpha/" + A.l2.labels.mission)]);
@@ -161,13 +170,11 @@ describe("the plugin", () => {
     await end(A.l0, "WAITING: human - x", { outcome: { kind: "failed", error: { message: "x" } } });
     await end(A.l0, "WAITING: human - x", { outcome: { kind: "canceled", reason: "the human" } });
     await end(A.l0, "WAITING: human - x", { turnId: null });
-    await end({ ...A.chat, cwd: A.l0.cwd }, "WAITING: human - a chat");
-    await end({ ...A.lb, cwd: A.l0.cwd }, "WAITING: human - a lead of beta in the folder of alpha");
     expect(sent).toEqual([]);
     // an agent outside the projects of the config file: Paseo is not even asked
-    reads = 0;
+    reads = refreshes = 0;
     await end({ ...A.l0, cwd: tmpdir() }, "WAITING: human - x");
-    expect({ reads, sent }).toEqual({ reads: 0, sent: [] });
+    expect({ refreshes, reads, sent }).toEqual({ refreshes: 0, reads: 0, sent: [] });
     // a newer turn started before the read: nothing to judge
     await hooks["agent.turn.after"]({ agent: { id: A.l0.id, cwd: A.l0.cwd, background: false }, turnId: "t0", outcome: { kind: "completed" } }, { paseo: paseo(A.l0.labels, "WAITING: human - x", "t1") });
     expect(sent).toEqual([]);
