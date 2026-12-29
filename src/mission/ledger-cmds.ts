@@ -531,7 +531,7 @@ export const cmdNote = operation({
       const n = lines.filter((l) => l.kind === "note" && l.leg === id).length + 1;
       d.host.get().out(`note ${m.p}/${m.s}: ${id} (${n} ${n === 1 ? "note" : "notes"})\n`);
       const changed = missionChanged(txt);
-      if (role === "lead" && !changed && /^decided: mission changed/i.test(txt))
+      if ((role === "lead" || role === "human") && !changed && /^decided: mission changed/i.test(txt))
         d.host.get().say("Saved as a note. No legs reopened. To change the goal, use decided: mission changed: <new goal>");
       const reset = changed ? changes.filter(l => l.kind === "leg" && l.review === "recheck").length : 0;
       if (reset) d.host.get().say(`Mission changed: ${reset} done legs go back for a recheck.`);

@@ -1139,10 +1139,11 @@ for (const core of ["app", "core"] as const) {
   });
 }
 
-for (const via of ["command", "plugin"]) test(via + ": a mission change note reports only done legs actually reset", async () => {
+for (const via of ["human", "command", "plugin"]) test(via + ": a mission change note reports only done legs actually reset", async () => {
   const w = world();
   const note = async (suffix: string) => {
     const text = "decided: mission changed" + suffix;
+    if (via === "human") return well(await w.app("", ["note", KEY, "build", text], { tty: true })).out;
     if (via === "command") return well(await w.app(LEAD, ["note", KEY, "build", text])).out;
     const r = await w.tool(LEAD, "note", { leg: "build", text });
     expect(r.isError).toBe(false);
