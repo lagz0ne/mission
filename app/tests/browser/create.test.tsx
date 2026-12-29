@@ -166,6 +166,11 @@ const api = board.api({
             ? ({ kind: "found", ...input, legs: [] } as const)
             : ({ kind: "missing" } as const),
     }),
+    "question.stands": operation({
+      label: "test.screen.stands",
+      input: boardApi["question.stands"].input,
+      run: () => ({ kind: "stands" }) as const,
+    }),
     "ask.answer": operation({
       label: "test.create.answer",
       input: boardApi["ask.answer"].input,

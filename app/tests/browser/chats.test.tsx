@@ -108,6 +108,11 @@ const api = board.api({
       input: boardApi["mission.read"].input,
       run: () => ({ kind: "missing" }) as const,
     }),
+    "question.stands": operation({
+      label: "test.screen.stands",
+      input: boardApi["question.stands"].input,
+      run: () => ({ kind: "stands" }) as const,
+    }),
     "ask.answer": operation({
       label: "test.chats.answer",
       input: boardApi["ask.answer"].input,

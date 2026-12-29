@@ -13,6 +13,7 @@ import type { Line } from "@repo/src/mission/types.ts";
 import { capsule, operation, resource, tag } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { readAskKey, readPinKey } from "./question-key";
 import {
   boardApi,
   type ChatPins,
@@ -566,6 +567,57 @@ export const pinsIn = operation({
   },
 });
 
+/** Whether the ask or pin a waited reply names still stands, read fresh under the road lock. */
+export const standsOf = operation({
+  label: "ledgers.stands",
+  input: boardApi["question.stands"].input,
+  depends: { dir: ledgerDir, host: host.required, readLedger, legs, pinsIn },
+  run: async (d, { input }) => {
+    const ask = input.ask === undefined ? undefined : readAskKey(input.ask);
+    const pin = input.pin === undefined ? undefined : readPinKey(input.pin);
+    const missing = { kind: "changed", newer: false } as const;
+    if ((input.ask !== undefined && !ask) || (input.pin !== undefined && !pin)) return missing;
+    if (!ask && !pin) return { kind: "stands" } as const;
+
+    const locked = async <T>(file: string, look: () => T): Promise<T> => {
+      const free = await d.host.get().flock(`${file}.road.lock`, 20);
+      if (free === "busy") throw new Error("the road is busy");
+      try {
+        return look();
+      } finally {
+        await free();
+      }
+    };
+
+    if (ask) {
+      if (ask.slug === "reporter") return missing;
+      const file = `${d.dir}/${ask.project}/${ask.slug}.jsonl`;
+      if (!d.host.get().exists(file)) return missing;
+      const state = await locked(file, () => {
+        const lines = d.readLedger.run({ input: file });
+        const road = d.legs.run({ input: lines });
+        return road.find((one) => one.leg === ask.leg)?.state === "ask"
+          ? road.find((one) => one.leg === ask.leg)?.at === ask.since
+            ? ("stands" as const)
+            : ("newer" as const)
+          : ("closed" as const);
+      });
+      if (state === "closed") return missing;
+      if (state === "newer") return { kind: "changed", newer: true } as const;
+    }
+
+    if (pin) {
+      const file = `${d.dir}/${pin.project}/${pin.slug}.jsonl`;
+      if (!d.host.get().exists(file)) return missing;
+      const there = await locked(file, () =>
+        d.pinsIn.run({ input: file }).some((one) => one.pin === pin.name && one.at === pin.at),
+      );
+      if (!there) return missing;
+    }
+    return { kind: "stands" } as const;
+  },
+});
+
 /**
  * The human takes a pin off: the same line as `mission unpin`, by human. The pin goes as they saw it (`at`): one an agent
  * changed since stays, as they have not read it. One that is off already, or is not there, is off: nothing is written.
@@ -777,7 +829,7 @@ export const follow = resource({
 export const ledgers = capsule({
   label: "ledgers",
   config: { dir: ledgerDir.required, host: host.required },
-  exports: { read: readBoard, detail: detailOf, answer: answerOf, unpin: unpinOf, follow },
+  exports: { read: readBoard, detail: detailOf, stands: standsOf, answer: answerOf, unpin: unpinOf, follow },
   hooks: {
     async start({ next, load }) {
       const done = await next();

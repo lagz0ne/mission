@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  existsSync,
   writeFileSync,
   renameSync,
   utimesSync,
@@ -40,6 +41,7 @@ async function joined(dir: string) {
         implement: {
           "board.read": store.read,
           "mission.read": store.detail,
+          "question.stands": store.stands,
           "ask.answer": store.answer,
           "projects.read": operation({
             label: "test.board.projects",
@@ -552,7 +554,7 @@ async function questionLedger() {
     await server.close();
     rmSync(dir, { recursive: true, force: true });
   };
-  return { answer, append, ask, later, read, close, tab, file, doer };
+  return { answer, append, ask, later, read, close, tab, file, dir, doer };
 }
 
 test("an answer to a leg that a doer holds sends it back to that doer, as `mission note` does", async () => {
@@ -1448,6 +1450,98 @@ test("a different answer under the lock refuses the stale draft but accepts a fr
 
     expect(await answer({ ...ask, answered: t, text: "bottom" })).toEqual({ kind: "noted" });
     expect(read().slice(saved.length)).toContain("human: bottom");
+  } finally {
+    await close();
+  }
+});
+
+test("question.stands reads the ledger fresh under the lock: ask and pin keys", async () => {
+  const { append, tab, close } = await questionLedger();
+  const stands = (input: { ask?: string; pin?: string }) =>
+    tab.run(board.api["question.stands"], { input });
+  const ask = "p/one a 2026-12-24T10:02:00Z";
+  try {
+    expect(await stands({ ask })).toEqual({ kind: "stands" });
+    // answered, but the same asking still stands
+    append({ t: "2026-12-24T10:02:30Z", by: "human", kind: "note", leg: "a", text: "human: left" });
+    expect(await stands({ ask })).toEqual({ kind: "stands" });
+    // replaced: a newer ask on the same leg
+    append({
+      t: "2026-12-24T10:03:00Z",
+      by: "paseo-a",
+      kind: "leg",
+      leg: "a",
+      state: "ask",
+      review: "ask",
+      text: "Publish now?",
+    });
+    expect(await stands({ ask })).toEqual({ kind: "changed", newer: true });
+    const newer = "p/one a 2026-12-24T10:03:00Z";
+    expect(await stands({ ask: newer })).toEqual({ kind: "stands" });
+    // closed: the leg went on
+    append({
+      t: "2026-12-24T10:04:00Z",
+      by: "paseo-a",
+      kind: "leg",
+      leg: "a",
+      state: "now",
+      review: "building",
+      text: "building",
+    });
+    expect(await stands({ ask: newer })).toEqual({ kind: "changed", newer: false });
+    // unknown mission and a key that does not read
+    expect(await stands({ ask: "p/nope a 2026-12-24T10:02:00Z" })).toEqual({
+      kind: "changed",
+      newer: false,
+    });
+    expect(await stands({ ask: "not a key" })).toEqual({ kind: "changed", newer: false });
+    expect(await stands({ pin: "not json" })).toEqual({ kind: "changed", newer: false });
+
+    // pins: there, rewritten (new at), then off
+    append(pinLine(1, "plan", "Pick the plan"));
+    const pinKey = (minute: number) => JSON.stringify(["p", "one", "lead", "plan", at(minute)]);
+    expect(await stands({ pin: pinKey(1) })).toEqual({ kind: "stands" });
+    append(pinLine(2, "plan", "Pick another plan"));
+    expect(await stands({ pin: pinKey(1) })).toEqual({ kind: "changed", newer: false });
+    expect(await stands({ pin: pinKey(2) })).toEqual({ kind: "stands" });
+    append({ t: at(3), by: "human", kind: "unpin", pin: "plan", who: "human" });
+    expect(await stands({ pin: pinKey(2) })).toEqual({ kind: "changed", newer: false });
+    expect(await stands({ pin: JSON.stringify(["p", "nope", "lead", "plan", at(1)]) })).toEqual({
+      kind: "changed",
+      newer: false,
+    });
+  } finally {
+    await close();
+  }
+});
+
+
+test("question.stands reads a reporter pin, refuses traversal before touching files, and reads ask and pin in their own ledgers", async () => {
+  const { tab, close, dir } = await questionLedger();
+  const stands = (input: { ask?: string; pin?: string }) =>
+    tab.run(board.api["question.stands"], { input });
+  try {
+    writeFileSync(`${dir}/p/reporter.jsonl`, jsonl(pinLine(1, "plan", "Pick the plan")));
+    const key = (minute: number) => JSON.stringify(["p", "reporter", "lead", "plan", at(minute)]);
+    expect(await stands({ pin: key(1) })).toEqual({ kind: "stands" });
+    appendFileSync(`${dir}/p/reporter.jsonl`, jsonl(pinLine(2, "plan", "Pick another plan")));
+    expect(await stands({ pin: key(1) })).toEqual({ kind: "changed", newer: false });
+    expect(await stands({ pin: key(2) })).toEqual({ kind: "stands" });
+
+    const before = existsSync(`${dir}/../x.jsonl.road.lock`);
+    expect(await stands({ ask: "../x a 2026-12-24T10:02:00Z" })).toEqual({
+      kind: "changed",
+      newer: false,
+    });
+    expect(await stands({ pin: JSON.stringify(["..", "x", "lead", "plan", at(1)]) })).toEqual({
+      kind: "changed",
+      newer: false,
+    });
+    expect(await stands({ ask: "p/a/one a 2026-12-24T10:02:00Z" })).toEqual({
+      kind: "changed",
+      newer: false,
+    });
+    expect(existsSync(`${dir}/../x.jsonl.road.lock`)).toBe(before);
   } finally {
     await close();
   }

@@ -261,6 +261,7 @@ export default defineMain(async ({ env, args, signal, stdout, stderr, exit }) =>
         implement: {
           "board.read": store.read,
           "mission.read": store.detail,
+          "question.stands": store.stands,
           "ask.answer": store.answer,
           "mission.run": life.run,
           "doer.run": life.doer,

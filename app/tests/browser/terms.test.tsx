@@ -210,7 +210,12 @@ async function setUp(first: string, fails: string[] = [], extra: string[] = []) 
         input: boardApi["mission.read"].input,
         run: () => ({ kind: "missing" }) as const,
       }),
-      "ask.answer": operation({
+      "question.stands": operation({
+      label: "test.screen.stands",
+      input: boardApi["question.stands"].input,
+      run: () => ({ kind: "stands" }) as const,
+    }),
+    "ask.answer": operation({
         label: "test.terms.answer",
         input: boardApi["ask.answer"].input,
         run: () => ({ kind: "noted" }) as const,
