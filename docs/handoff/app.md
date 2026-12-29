@@ -50,7 +50,7 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | Browser parts 1 to 7 of 8, one at a time | green on `49dc0ce3` at the first try, 05:00 UTC; files and logs in `$cache/m-live-checks/tinker-parts.uk19Hb` |
    | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); mended in `a250984e`; green at the first try, and the join OK, 05:24 UTC |
    | Full release check | started 05:27 UTC on `94198eb5` by `switch-speed/gate.sh`; look at `gate.out` and `gate.exit` beside it |
-   | Next command | when `gate.exit` is 0: steps 5 to 7 of the release list below, with the build in `src-94198eb5` |
+   | Next command | `switch-speed/ship.sh 94198eb5` waits for `gate.exit` and ships by itself (push to main, switch, health, back to `src-b48676eb` when not healthy). Read `ship.out` and `ship.exit`: 0 = live, 10 to 20 = stopped before the switch with the reason in `ship.out`, 30 = went back. `ship.sh --probe 94198eb5` looks again. If the check is red: read the part log under `$cache/m-parts-two-94198eb5/gate-*/`, mend, commit, start `gate.sh` and `ship.sh` again with the new sha. After live: `switch-speed/run-live.sh` for the after times (before: `0a-*.json`), tell the human and the reporter, close leg `switch-speed` |
    | Full release check, push to main, ship, live look, times for the human | open |
 
    Three whole `tinker check` runs on this branch ended red at one test over its time limit, each time another one, on a box with much disk wait. Run alone they are
