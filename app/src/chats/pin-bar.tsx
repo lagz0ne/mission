@@ -179,16 +179,20 @@ export function PinOpen(props: Key & { pin: PinShown; lead: string; line?: boole
   const { line = true, askPanel, ...pin } = props;
   const panel = useController(openPanel);
   const key = JSON.stringify([pin.project, pin.slug, pin.lead, pin.pin.pin, pin.pin.at]);
-  const select = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (!node || !askPanel || pin.pin.card === "") return;
-      const now = panel.get();
-      if (now.id === askPanel && now.pin !== key) panel.set({ ...now, pin: key });
-    },
-    [panel, askPanel, key],
-  );
+  const mine = useCallback(() => {
+    if (!askPanel || pin.pin.card === "") return;
+    const now = panel.get();
+    if (now.id === askPanel && now.pin !== key) panel.set({ ...now, pin: key });
+  }, [panel, askPanel, key, pin.pin.card]);
   return (
-    <div ref={select} data-pin={pin.pin.pin} className="flex flex-col gap-2.5">
+    <div
+      data-pin={pin.pin.pin}
+      className="flex flex-col gap-2.5"
+      onPointerDownCapture={mine}
+      onKeyDownCapture={mine}
+      onFocusCapture={mine}
+      onClickCapture={mine}
+    >
       {line ? <p className="text-sm font-medium break-words">{pin.pin.text}</p> : null}
       <PinCard {...pin} />
       <PinFoot {...pin} />
