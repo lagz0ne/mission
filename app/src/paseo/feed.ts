@@ -224,6 +224,29 @@ const isMessage = resource({
     (item.type === "tool_call" && peerCalls.has(item.name)),
 });
 
+/** What the daemon lists for an agent, read at the moment a feed asks: its own row, or its host's. */
+const listedOf = operation({
+  label: "paseo.chat.listed",
+  input: z.object({ agent: z.string(), server: z.string() }),
+  depends: {
+    agents: agents.controller,
+    leads: bridge.live.farLeads.where({}),
+    doers: bridge.live.farDoers.where({}),
+    views: hostViews.controller,
+  },
+  run: ({ agents, leads, doers, views }, { input }): Agent | undefined => {
+    const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === input.agent);
+    if (!input.server) return mine(agents.get());
+
+    const far = [...leads.get(), ...doers.get()].find(
+      (one) => one.server === input.server && one.agent.id === input.agent,
+    );
+    if (far) return far.stale ? undefined : far.agent;
+    const view = views.get()[input.server];
+    return view && !view.out ? mine(view.agents) : undefined;
+  },
+});
+
 /**
  * Follows one agent while a chat on screen reads it: the newest items first, then each stream event, drawn once a
  * frame. Paseo's own reducer joins chunks the same way (APP/types/stream.ts, appendAssistantMessage). Built at once,
@@ -235,6 +258,7 @@ const following = resource({
   depends: (c) => ({
     isMessage,
     local: agents.controller,
+    listed: listedOf,
     views: hostViews.controller,
     timeline: bridge.api["agent.timeline"],
     stream: bridge.api["agent.follow"],
@@ -253,6 +277,7 @@ const following = resource({
     {
       isMessage,
       local,
+      listed,
       views,
       timeline,
       stream,
@@ -400,17 +425,7 @@ const following = resource({
 
       // A stop or a lost connection can cost us the last turn event. The list can speak before
       // the last chunk draws or after it. Only a fresh answer from this agent's own server counts.
-      listed: () => {
-        const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === agent);
-        if (!server) return mine(local.get());
-
-        const far = [...bridge.live.farLeads.where({}).get(), ...bridge.live.farDoers.where({}).get()].find(
-          (one) => one.server === server && one.agent.id === agent,
-        );
-        if (far) return far.stale ? undefined : far.agent;
-        const view = views.get()[server];
-        return view && !view.out ? mine(view.agents) : undefined;
-      },
+      listed: () => listed.run({ input: { agent, server } }),
       stopped: () => {
         const tail = shown.at(-1);
         if (tail?.phase !== "streaming" || !grows.has(tail.item.type)) return;
@@ -796,7 +811,7 @@ const following = resource({
       // The agent's stream through Mission's server, until the feed pauses or opens again.
       listen: async (mine: number) => {
         const left = new AbortController();
-        const sources = server ? [leads, doers, views] : [local];
+        const sources = server ? [views] : [local];
         const leave = sources.map((source) => source.watch(feed.stopped));
         stop = () => {
           leave.forEach((off) => off());

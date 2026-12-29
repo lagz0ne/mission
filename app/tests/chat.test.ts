@@ -6,8 +6,9 @@ import { expect, test, vi } from "vite-plus/test";
 import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
-import { farDoers } from "@/paseo/far";
+import { farDoers, farLeads } from "@/paseo/far";
 import { chatPlaces } from "@/paseo/far-homes";
+import { homes } from "@/paseo/homes";
 import {
   feeds,
   firstPage,
@@ -210,8 +211,8 @@ async function start(
   fake: ReturnType<typeof fakeDaemon>,
   tab = fakeScreen(),
   seeded?: Seed,
-  observe?: Parameters<typeof joined>[1]["observe"],
-  clock?: Parameters<typeof joined>[1]["clock"],
+  observe?: Parameters<typeof joining>[1]["observe"],
+  clock?: Parameters<typeof joining>[1]["clock"],
 ) {
   const backend = paseo({
     store: { getItem: () => null, setItem: () => undefined },
@@ -1811,7 +1812,6 @@ test("one bulk write replaces a chat page, retaining identical rows and the firs
   }
 });
 
-
 test("a chat's first answer is kept and drawn when its server becomes known as the same one and doers are told", async () => {
   const fake = fakeDaemon();
   const firstRead = Promise.withResolvers<object>();
@@ -1879,5 +1879,79 @@ test("a chat's old answer in flight is not drawn when its server really differs"
   expect(asks).toBeGreaterThanOrEqual(2);
   expect(chat.order()).toBe("20 21");
   chat.release();
+  await live.close();
+});
+
+test("a chat's first answer is kept when its server becomes known as the same one and far leads are told", async () => {
+  const fake = fakeDaemon();
+  const firstRead = Promise.withResolvers<object>();
+  const timeline = fake.link.timeline.bind(fake.link);
+  let asks = 0;
+  fake.link.timeline = (...args) => {
+    asks += 1;
+    return asks === 1 ? (firstRead.promise as ReturnType<typeof timeline>) : timeline(...args);
+  };
+  const { live, tab, server, backend } = await start(fake);
+  await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
+  live.resolve(chatPlaces).of([{ agent: "a1", server: "srv-far" }])(null);
+  const first = switchTo(live, "a1");
+  tab.step();
+  await expect.poll(() => asks).toBe(1);
+  const chat = openChat(live);
+
+  server.controller(farLeads).set({
+    agent: entry.agent,
+    server: "srv-far",
+    host: "vibea",
+    stale: false,
+  });
+  await new Promise((done) => setTimeout(done, 50));
+
+  expect(asks).toBe(1);
+  firstRead.resolve(JSON.parse(JSON.stringify(page)));
+  expect(await first).toBe(true);
+  await tab.draw();
+
+  expect(asks).toBe(1);
+  expect(chat.order()).toBe("10 11");
+  chat.release();
+  await live.close();
+});
+
+test("a far chat whose last line streams lists its idle row without throwing and settles the line", async () => {
+  const fake = fakeDaemon();
+  const { live, tab, server, backend } = await start(fake);
+  await expect.poll(() => live.resolve(backend.agents).get().length).toBe(1);
+  live.controller(homes).set({ a1: "srv-far" });
+  await new Promise((done) => setTimeout(done, 20));
+  const stopDoers = live.resolve(bridge.live.farDoers.where({})).watch(() => undefined);
+  const chat = openChat(live);
+  await tab.draw();
+  await expect.poll(() => chat.order()).toBe("10 11");
+
+  fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "closed" } } });
+  await expect.poll(() => live.resolve(backend.agents).get()[0]?.status).toBe("closed");
+  server.controller(farDoers).set({
+    agent: { ...entry.agent, status: "idle", labels: { ...entry.agent.labels, role: "doer" } },
+    server: "srv-far",
+    host: "vibea",
+    stale: false,
+  });
+  server.controller(farLeads).set({
+    agent: { ...entry.agent, id: "lead1", status: "idle" },
+    server: "srv-far",
+    host: "vibea",
+    stale: false,
+  });
+  await expect.poll(() => live.resolve(bridge.live.farDoers.where({})).get().length).toBe(1);
+  await new Promise((done) => setTimeout(done, 50));
+
+  fake.emit(streamed(12, timeline({ type: "assistant_message", text: "More", messageId: "m2" })));
+  await expect.poll(() => tab.pending()).toBe(1);
+  await tab.draw();
+
+  expect(chat.line("12")).toMatchObject({ line: { phase: "complete" } });
+  chat.release();
+  stopDoers();
   await live.close();
 });
