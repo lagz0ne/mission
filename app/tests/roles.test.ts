@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 
 import { writeWatchedConfig } from "@repo/server/config-write.ts";
 import { loadConfig } from "@repo/server/core/config.ts";
+import { tryFlock } from "@repo/server/core/lock.ts";
 import { disk } from "@repo/server/disk.ts";
+import { configLock } from "@repo/shared/config-lock.ts";
 import { pickAccount } from "@repo/src/mission/accounts.ts";
 import { cfg, hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
@@ -72,6 +74,7 @@ async function world(env: Record<string, string> = {}, agentProfiles: unknown[] 
     scope.run(rolesSet, { input: { role, was, patch } });
   return {
     file,
+    add: () => scope.run(missionPage.add, { input: { name: "toy", dir: root } }),
     support,
     row,
     save,
@@ -81,6 +84,23 @@ async function world(env: Record<string, string> = {}, agentProfiles: unknown[] 
     text: () => readFileSync(file, "utf8"),
   };
 }
+
+test("a held config lock asks both save paths to try again and leaves the file alone", async () => {
+  const w = await world();
+  const lead = await w.row("lead");
+  const release = await tryFlock(configLock(w.file), 0);
+  if (release === "busy") throw Error("Expected to hold the config lock");
+  try {
+    const why = "Somebody else is saving, try again";
+    const [role, project] = await Promise.all([w.save(lead, { model: "sonnet" }), w.add()]);
+    expect(role).toEqual({ kind: "refused", why });
+    expect(project).toEqual({ kind: "failed", why });
+    expect(w.text()).toBe(fileText);
+  } finally {
+    await release();
+  }
+  expect(await w.save(lead, { model: "sonnet" })).toEqual({ kind: "saved" });
+}, 35_000);
 
 test("an edit alongside the watch preserves roleStarts and the winner's change", async () => {
   const w = await world();

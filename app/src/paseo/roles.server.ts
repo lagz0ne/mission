@@ -6,7 +6,7 @@ import { host } from "@repo/src/mission/deps.ts";
 import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
-import { configOf, configPut, doerOnlyWrong, env } from "@/board/page.server";
+import { configBusy, configOf, configPut, doerOnlyWrong, env } from "@/board/page.server";
 
 import type { EnginesSaved } from "./account-contract";
 import { accountRows } from "./accounts.server";
@@ -321,6 +321,7 @@ export const rolesSet = operation({
       const put = await roleWrite.run({ input: { profiles, change: input } });
 
       if (put === "put") return { kind: "saved" };
+      if (put === "busy") return configBusy;
       if (put === "failed") return failed;
       if (put !== "moved") return put;
     }

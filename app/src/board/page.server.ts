@@ -115,9 +115,12 @@ export const doerOnlyWrong = operation({
   },
 });
 
+export const configBusy = { kind: "refused", why: "Somebody else is saving, try again" } as const;
+
 /**
  * Puts a new text in the config file's place, in one step: it keeps its mode (0600 for a new one), and a link still
  * names it. "moved": the file is no longer what the change was made from (another program wrote it), so nothing is put.
+ * "busy": another writer held the lock through the wait. "failed": the file could not be written.
  * Refused, with why: `mission` could not read the new text, as it names a provider for doers only (doerOnlyWrong).
  */
 export const configPut = operation({
@@ -142,7 +145,7 @@ export const configPut = operation({
     try {
       fs.mkdirSync(real.slice(0, real.lastIndexOf("/")), { recursive: true });
       const lock = await disk.flock(configLock(real), 20);
-      if (lock === "busy") return "failed";
+      if (lock === "busy") return "busy";
       free = lock;
       if ((await linkEnd.run({ input: file })) !== real) return "moved";
       const mode = fs.existsSync(real) ? fs.statSync(real).mode & 0o777 : 0o600;
@@ -157,7 +160,7 @@ export const configPut = operation({
       return "failed";
     } finally {
       await free?.();
-      fs.rmSync(temp, { force: true });
+      if (free) fs.rmSync(temp, { force: true });
     }
   },
 });
@@ -193,6 +196,7 @@ export const configChange = operation({
       const text = `${JSON.stringify(made.next, null, 2)}\n`;
       const put = await configPut.run({ input: { file, was: now.text, text } });
       if (put === "put") return { kind: "written" } as const;
+      if (put === "busy") return { ...configBusy, plain: true } as const;
       // its words are for the person, with no path in them
       if (typeof put === "object") return { ...put, plain: true } as const;
       if (put === "failed") break;

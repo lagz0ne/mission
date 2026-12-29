@@ -82,6 +82,22 @@ async function joined(root: string, env: Record<string, string>) {
   return { server, tab, read };
 }
 
+test("a config whose parent is a regular file still reports the failed write", async () => {
+  const root = mkdtempSync(`${tmpdir()}/page-`);
+  const file = `${root}/blocked/config.json`;
+  writeFileSync(`${root}/blocked`, "keep");
+  const { tab, server } = await joined(root, { MISSION_CONFIG: file, HOME: root });
+  try {
+    const result = await tab.run(board.api["project.add"], { input: { name: "toy", dir: root } });
+    expect(result).toEqual({ kind: "failed", why: `Could not write ${file}` });
+    expect(readFileSync(`${root}/blocked`, "utf8")).toBe("keep");
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a mission's page is read where it works, with its worktree as the ledger names it", async () => {
   const root = mkdtempSync(`${tmpdir()}/page-`);
   const home = `${root}/home`;
