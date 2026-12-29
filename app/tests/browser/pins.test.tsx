@@ -9,6 +9,7 @@ import type { ChatPins, Mission } from "@/board/contract";
 import { tapWaits } from "@/components/tap";
 import { bridge } from "@/paseo/bridge";
 import { cardCall } from "@/paseo/card-sends";
+import { say } from "@/paseo/feed";
 import { answerNoteCall } from "@/board/answer";
 import { filePanel } from "@/paseo/files";
 import { homes } from "@/paseo/homes";
@@ -2457,7 +2458,6 @@ test("a waiting Project pin reply does not go when its pin is taken off or repla
   }
 });
 
-
 test("after the link returns a waiting answer is sending, not waiting, so Remove is gone", async () => {
   const gate = Promise.withResolvers<void>();
   let calls = 0;
@@ -2498,3 +2498,135 @@ test("after the link returns a waiting answer is sending, not waiting, so Remove
     gate.resolve();
   }
 });
+
+test("a text answer given while the link is down goes once when it is back: one note, one message", async () => {
+  let noteCalls = 0;
+  let noted = 0;
+  const chat = await open({
+    missions: [mission("app", [leg("date", "ask", "Show the date?")])],
+    leads: { app: "idle" },
+    presets: [
+      preset(answerNoteCall, async () => {
+        noteCalls += 1;
+        if (noteCalls === 1) {
+          throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a1"), { sent: false });
+        }
+        noted += 1;
+        return { kind: "noted" } as const;
+      }),
+    ],
+  });
+  try {
+    await click(chat.find("[data-ask='date'] > button"));
+    const box = chat.element.querySelector<HTMLTextAreaElement>("[data-ask-panel='date'] textarea");
+    if (!box) throw Error("Missing answer field");
+    await userEvent.fill(box, "Use today");
+    await act(async () => box.form?.requestSubmit());
+
+    const row = () => chat.find("[data-outgoing]");
+    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+    const first = row()?.getAttribute("data-outgoing");
+    expect(first).toMatch(/^mission-human-/);
+
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect.poll(() => chat.sends.length, { timeout: 3000 }).toBe(1);
+    expect(noteCalls).toBe(2);
+    expect(noted).toBe(1);
+    expect(chat.sends).toHaveLength(1);
+    expect(chat.sendIds[0]).toBe(first);
+    expect(chat.element.textContent).not.toContain("Not sent");
+  } finally {
+    await chat.close();
+  }
+});
+
+test("the link drops between the note and the telling: one note, one message", async () => {
+  let noteCalls = 0;
+  let sayCalls = 0;
+  const ids: (string | undefined)[] = [];
+  const chat = await open({
+    missions: [mission("app", [leg("date", "ask", "Show the date?")])],
+    leads: { app: "idle" },
+    presets: [
+      preset(answerNoteCall, async () => {
+        noteCalls += 1;
+        return { kind: "noted" } as const;
+      }),
+      preset(say, async (_, { input }) => {
+        sayCalls += 1;
+        ids.push(input.messageId);
+        if (sayCalls === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+        return { kind: "sent" } as const;
+      }),
+    ],
+  });
+  try {
+    await click(chat.find("[data-ask='date'] > button"));
+    const box = chat.element.querySelector<HTMLTextAreaElement>("[data-ask-panel='date'] textarea");
+    if (!box) throw Error("Missing answer field");
+    await userEvent.fill(box, "Use today");
+    await act(async () => box.form?.requestSubmit());
+
+    const row = () => chat.find("[data-outgoing]");
+    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+    const first = row()?.getAttribute("data-outgoing");
+
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect.poll(() => sayCalls, { timeout: 3000 }).toBe(2);
+    expect(noteCalls).toBe(1);
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[0]).toBe(first);
+  } finally {
+    await chat.close();
+  }
+});
+
+for (const how of ["replaced", "closed"] as const) {
+  test(`the question changes while a text answer waits (${how}): nothing arrives`, async () => {
+    let noteCalls = 0;
+    const chat = await open({
+      missions: [mission("app", [leg("date", "ask", "Show the date?")])],
+      leads: { app: "idle" },
+      presets: [
+        preset(answerNoteCall, async () => {
+          noteCalls += 1;
+          if (noteCalls === 1) {
+            throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a2"), { sent: false });
+          }
+          return { kind: "noted" } as const;
+        }),
+      ],
+    });
+    try {
+      await click(chat.find("[data-ask='date'] > button"));
+      const box = chat.element.querySelector<HTMLTextAreaElement>("[data-ask-panel='date'] textarea");
+      if (!box) throw Error("Missing answer field");
+      await userEvent.fill(box, "Use today");
+      await act(async () => box.form?.requestSubmit());
+      await expect.poll(() => chat.find("[data-outgoing] [data-waits=link]")?.textContent).toBe("Waiting for the connection");
+
+      await act(async () => {
+        chat.write.set(
+          how === "replaced"
+            ? mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })])
+            : mission("app", [leg("date", "done", "Done")]),
+        );
+      });
+      await act(async () => chat.tab.controller(pongRounds).set(1));
+      await expect.poll(() => chat.find("[data-outgoing] [data-trouble=unsent]")).not.toBeNull();
+      expect(noteCalls).toBe(1);
+      expect(chat.sends).toHaveLength(0);
+      expect(chat.answers).toEqual([]);
+      const row = chat.find("[data-outgoing]");
+      expect(row?.textContent ?? "").toContain("Use today");
+      expect(row?.textContent ?? "").toContain("Not sent.");
+      expect(row?.textContent ?? "").toContain("The question changed.");
+
+      await act(async () => row?.querySelector<HTMLButtonElement>("[data-edit]")?.click());
+      expect(chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.value ?? "").toContain("Use today");
+    } finally {
+      await chat.close();
+    }
+  });
+}

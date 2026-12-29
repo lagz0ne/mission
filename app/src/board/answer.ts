@@ -1,6 +1,7 @@
 import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
+import { cardQuestion } from "@/paseo/card-sends";
 import { say } from "@/paseo/feed";
 import { bridge } from "@/paseo/bridge";
 import { linkTurn, linkWake, waitLinkWhy } from "@/paseo/link-wake";
@@ -216,9 +217,16 @@ const answerTry = operation({
     line: z.optional(z.object({ agent: z.string(), id: z.string() })),
     noted: z.boolean(),
     answered: z.string(),
+    key: z.string(),
   }),
-  depends: { step: answerStep, wake: linkWake, wait: answerWait, sending: answerSending },
-  run: async ({ step, wake, wait, sending }, { input }) => {
+  depends: {
+    step: answerStep,
+    wake: linkWake,
+    wait: answerWait,
+    sending: answerSending,
+    question: cardQuestion,
+  },
+  run: async ({ step, wake, wait, sending, question }, { input }) => {
     for (;;) {
       const mark = wake.seen();
       const done = await step.run({ input });
@@ -228,6 +236,9 @@ const answerTry = operation({
 
       const waited = await wait.run({ input: { ...input.line, mark } });
       if (waited.kind === "go") {
+        if (input.mode === "note" && question.run({ input: { ask: input.key } })) {
+          return { kind: "refused", why: "The question changed. Check it before trying again." } as const;
+        }
         sending.run({ input: input.line });
 
         continue;
@@ -285,6 +296,7 @@ const saveNote = operation({
         line,
         noted: held.noted,
         answered: held.asked?.answered ?? "",
+        key: held.key,
       },
     });
   },
@@ -297,7 +309,38 @@ const tellLead = operation({
   run: async (
     { tryLink },
     { input }: { input: { reply: Reply; line: { agent: string; id: string } } },
-  ) => tryLink.run({ input: { mode: "tell", reply: input.reply, line: input.line, noted: false, answered: "" } }),
+  ) =>
+    tryLink.run({
+      input: {
+        mode: "tell",
+        reply: input.reply,
+        line: input.line,
+        noted: false,
+        answered: "",
+        key: "",
+      },
+    }),
+});
+
+/** Keep a refused answer in the chat as Not sent when its question changed; true when the row was kept. */
+const keepChanged = operation({
+  label: "board.answer.keepChanged",
+  input: z.object({ agent: z.string(), id: z.string(), ask: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+
+    if (!row) return false;
+    outbox.set({
+      ...row,
+      stand: "unsent",
+      waitingLink: false,
+      error: "The question changed.",
+      reason: "",
+      ask: input.ask,
+    });
+    return true;
+  },
 });
 
 export const answer = operation({
@@ -308,10 +351,11 @@ export const answer = operation({
     saveNote,
     tellLead,
     took,
+    keep: keepChanged,
     outbox: outbox.controller,
     unsent: unsent.controller,
   },
-  run: async ({ holdAsk, saveNote, tellLead, took, outbox, unsent }, { input }) => {
+  run: async ({ holdAsk, saveNote, tellLead, took, keep, outbox, unsent }, { input }) => {
     const { held, line } = holdAsk.run({ input });
 
     const put = (one?: Unsent) =>
@@ -324,7 +368,13 @@ export const answer = operation({
         }) as const,
     );
     if (note.kind === "refused") {
-      if (line) outbox.delete(line);
+      if (note.why.includes("The question changed.") && line) {
+        if (keep.run({ input: { ...line, ask: held.key } })) {
+          put();
+          return { kind: "refused", why: "The question changed." } as const;
+        }
+      }
+      if (line && !note.why.includes("The question changed.")) outbox.delete(line);
       put({ ...held, failed: note });
       return note;
     }
@@ -341,7 +391,13 @@ export const answer = operation({
         }) as const,
     );
     if (sent.kind === "failed") {
-      outbox.delete(line);
+      if (sent.error.includes("The question changed.")) {
+        if (keep.run({ input: { ...line, ask: held.key } })) {
+          put();
+          return { kind: "failed", error: "The question changed." } as const;
+        }
+      }
+      if (!sent.error.includes("The question changed.")) outbox.delete(line);
       put({ ...held, noted: true, failed: sent });
       return sent;
     }
