@@ -7,6 +7,8 @@ Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 **The swap of roles has started (start word 29 December 02:57 UTC).** The human: "when the claude is about to be 50% of its usage, swap the role with
 codex. So codex to be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on". The 50 % is the
 weekly limit of the login the leads run on; it stood at 94 %. The reset is 30 December 14:00 UTC. Keep Claude turns few until then.
+- When: not yet (reporter, 02:58 UTC). Work goes on as normal. Retire stops and archives every doer and the reviewer, so the move comes when both
+  doers have committed and stand still, best right after release 51 is live. The reporter says so before it starts. Commit often until then.
 - Lead: Codex Astra high, a fresh start that the reporter runs. If you read this as the new lead, that is you.
 - Doers: DeepSeek high while it works, else Codex Astra high. The two below keep their work. mission/mediator-2 says how you take them over.
 - Reviewer: Fable 5.2 high, in a chat that did not build the work. The open round of release 51 still ends with Astra, the reviewer below.
