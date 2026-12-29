@@ -23,28 +23,28 @@ export const rolePick = operation({
   run: async (d, { input }: Operation.Ctx<RoleRequest>): Promise<Selection | null> => {
     const c = d.cfg, { key, role, port, workspace, now, given } = input;
     if (role === "lead" && key.endsWith("/reporter")) return null;
+    const fallback = ". Using the usual settings.";
     // The command may have waited for the mission lock while a save replaced the file.
     let config: unknown = c;
     if (c.roleFile) {
       try { config = JSON.parse(d.host.get().read(c.roleFile, true) ?? "{}"); }
-      catch { return { why: "Cannot read role settings. Using the usual settings." }; }
+      catch { return { why: "Cannot read role settings" + fallback }; }
     }
     const read = roleStart(config, key, role);
     if (!read) return null;
     if (given?.model || (role === "lead" && c.roleLocks?.model)) return { why: "" };
     const { row, problems } = read;
-    const otherwise = (why: string): Selection => ({ why: why + ". Using the usual settings." });
-    if (!row || problems.length) return otherwise(problems.join(", "));
+    if (!row || problems.length) return { why: problems.join(", ") + fallback };
     const slash = row.model.indexOf("/"), login = row.model.slice(0, slash), model = row.model.slice(slash + 1);
     const target = input.server && input.server !== "home" && port.host ? await port.host(input.server).catch(() => null)
       : workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => null) : port;
-    if (!target) return otherwise("Cannot read the workspace's logins");
+    if (!target) return { why: "Cannot read the workspace's logins" + fallback };
     const on = input.server ?? (workspace && port.workspaceHost ? await port.workspaceHost(workspace).catch(() => "") : "home");
     const [have, reported, agents, bases] = await Promise.all([
       target.providers?.().catch(() => null), target.usage?.().catch(() => null),
       target.agents("all").catch(() => []), target.providerBases?.().catch(() => undefined),
     ]);
-    if (!have) return otherwise("Cannot read the login list");
+    if (!have) return { why: "Cannot read the login list" + fallback };
     // The login kit names its assigned builders layer-<agent>. Discovery alone cannot select one.
     const accounts = c.rotation?.accounts ?? have.filter(id => !id.startsWith("layer-"));
     const others = [...new Set([...accounts, ...(c.rotation?.fallback ?? [])])].filter(id => id !== login);
@@ -87,6 +87,6 @@ export const rolePick = operation({
       }
       return { start: { provider, thinking, mode }, why: id === login ? "" : why + "." };
     }
-    return otherwise(why);
+    return { why: why + fallback };
   },
 });
