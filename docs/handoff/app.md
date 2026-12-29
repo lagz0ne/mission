@@ -49,9 +49,10 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | Server tests, part 1 of 9 | green on `49dc0ce3`, 1288 of 1288, 04:24 UTC |
    | Browser parts 1 to 7 of 8, one at a time | green on `49dc0ce3` at the first try, 05:00 UTC; files and logs in `$cache/m-live-checks/tinker-parts.uk19Hb` |
    | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); mended in `a250984e`; green at the first try, and the join OK, 05:24 UTC |
-   | Full release check | started 05:27 UTC on `94198eb5` by `switch-speed/gate.sh`; look at `gate.out` and `gate.exit` beside it |
-   | Next command | `switch-speed/ship.sh 94198eb5` waits for `gate.exit` and ships by itself (push to main, switch, health, back to `src-b48676eb` when not healthy). Read `ship.out` and `ship.exit`: 0 = live, 10 to 20 = stopped before the switch with the reason in `ship.out`, 30 = went back. `ship.sh --probe 94198eb5` looks again. If the check is red: read the part log under `$cache/m-parts-two-94198eb5/gate-*/`, mend, commit, start `gate.sh` and `ship.sh` again with the new sha. After live: `switch-speed/run-live.sh` for the after times (before: `0a-*.json`), tell the human and the reporter, close leg `switch-speed` |
-   | Full release check, push to main, ship, live look, times for the human | open |
+   | Full release check | GREEN, all 11 parts, 05:27 to 05:49 UTC, `94198eb5` |
+   | Ship | main and the live app are at `94198eb5` since 05:51 UTC, build `2026.12.29-0550`, health 200. Way back: `src-b48676eb`. `ship.sh --probe 94198eb5` looks again |
+   | Next command | after times in `switch-speed/after-51/` (`fast.log`, `slow.log`, JSON); compare `tapToFirstRow` with `0a-*.json`, tell the human, close the leg |
+   | Times for the human | open |
 
    Three whole `tinker check` runs on this branch ended red at one test over its time limit, each time another one, on a box with much disk wait. Run alone they are
    green. So the check runs in parts: `switch-speed/tinker-parts.sh <full sha>` (starts at the server part again; about 15 minutes). Read its `.out`; the
