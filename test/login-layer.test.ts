@@ -175,8 +175,8 @@ test("login layer authenticates locally, streams a fixed route, blocks once and 
     }
   } finally {
     resume();
-    layer.stop(true);
-    proxy.stop(true);
+    await layer.stop(true);
+    await proxy.stop(true);
   }
 }, 30000);
 
@@ -269,8 +269,8 @@ test("one drain can see a concurrent request's limits before its stream ends", a
     expect(json(results())).not.toContain(text);
   } finally {
     release();
-    layer.stop(true);
-    proxy.stop(true);
+    await layer.stop(true);
+    await proxy.stop(true);
   }
 });
 
@@ -352,8 +352,8 @@ test("each process of an agent has its own key, and no key outlives the agent's 
     expect(await status(running)).toBe(401);
     expect(() => issue(d, "nobody")).toThrow();
   } finally {
-    layer.stop(true);
-    proxy.stop(true);
+    await layer.stop(true);
+    await proxy.stop(true);
   }
 });
 
@@ -394,8 +394,8 @@ test("a refusal by the proxy itself blocks no login, and an answer that stopped 
     await (await post()).text();
     expect(rows(d, "usage.jsonl")).toMatchObject([{ input: 7, output: 3, cached: 0 }]);
   } finally {
-    layer.stop(true);
-    proxy.stop(true);
+    await layer.stop(true);
+    await proxy.stop(true);
   }
 });
 
@@ -520,8 +520,8 @@ test("the proxy pin covers both requests and delayed queue reads across a port c
     for (let i = 0; i < 50 && !existsSync(join(d, "limits.jsonl")); i++) await Bun.sleep(20);
     expect(rows(d, "limits.jsonl")[0].trace).toBe(trace);
   } finally {
-    layer.stop(true);
-    proxy.stop(true);
+    await layer.stop(true);
+    await proxy.stop(true);
   }
 }, 10000);
 
@@ -569,8 +569,8 @@ test("first byte and idle deadlines are distinct, with no whole-turn deadline", 
     expect(existsSync(join(d, "usage.jsonl"))).toBe(false);
     expect(readdirSync(join(d, "blocked"))).toEqual([]);
   } finally {
-    layer.stop(true);
-    proxy.stop(true);
+    await layer.stop(true);
+    await proxy.stop(true);
   }
 }, 10000);
 
@@ -595,7 +595,7 @@ test("certificate validity starts at the later of the leaf and CA dates", async 
     expect(readdirSync(join(d, "blocked"))).toEqual([]);
   } finally {
     clock.mockRestore();
-    layer.stop(true);
+    await layer.stop(true);
   }
 });
 
@@ -618,6 +618,6 @@ test("expired certificates prevent startup and a proxy expiring after launch get
     expect(readdirSync(join(d, "blocked"))).toEqual([]);
   } finally {
     clock.mockRestore();
-    layer.stop(true);
+    await layer.stop(true);
   }
 });
