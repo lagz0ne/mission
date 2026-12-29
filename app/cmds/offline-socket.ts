@@ -90,6 +90,7 @@ export const offlineSocket = capsule({
         "open",
         () => {
           delay = 500;
+          resume();
         },
         opts,
       );

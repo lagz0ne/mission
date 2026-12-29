@@ -1,4 +1,5 @@
 import { offlineSocket, pageBuild } from "@repo/app/cmds/offline-socket";
+import { openSocket } from "@repo/app/cmds/socket";
 import { ws } from "@tinkered/bun/client";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, isEventFor } from "@tinkered/core";
@@ -354,6 +355,139 @@ test("a visible restored page resumes watches when a sleeping tab missed online"
     expect(sent).toEqual(["read"]);
   } finally {
     visibility.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+
+test("a new socket opening ends a failed handshake's pause at once and aborts the running health look", async () => {
+  const events = new EventTarget();
+  const clock = makeTestClock({ now: 0 });
+  const sent: string[] = [];
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const app = await tab(sent, events, clock);
+  const probe = vi.spyOn(window, "fetch").mockImplementation((_url, init) =>
+    new Promise<Response>((_done, reject) => {
+      init?.signal?.addEventListener(
+        "abort",
+        () => reject(new DOMException("aborted", "AbortError")),
+        { once: true },
+      );
+    }),
+  );
+
+  try {
+    events.dispatchEvent(new Event("failed"));
+
+    const _read = app.run(ws.client.watch, { input: watch("read") });
+    expect(await app.run(ws.client.call, { input })).toMatchObject({
+      kind: "link",
+      payload: { sent: false },
+    });
+
+    // the health look is now in flight, held back
+    clock.advance(500);
+    await expect.poll(() => probe.mock.calls.length).toBe(1);
+
+    events.dispatchEvent(new Event("open"));
+    await expect.poll(() => sent).toEqual(["read"]);
+
+    await app.run(ws.client.call, { input });
+    expect(sent).toEqual(["read", "send"]);
+
+    // the open aborted the probe; no further health look is made
+    clock.advance(5000);
+    await new Promise((done) => setTimeout(done, 20));
+    expect(probe).toHaveBeenCalledTimes(1);
+  } finally {
+    probe.mockRestore();
+    online.mockRestore();
+    await app.close();
+  }
+});
+
+test("a hidden dial closed while the page stays hidden is a failed handshake", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = { generation: 0 };
+  const handshakes = new EventTarget();
+  const failed: string[] = [];
+  handshakes.addEventListener("failed", () => void failed.push("failed"));
+
+  try {
+    const socket = openSocket("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
+    await new Promise<void>((done) => socket.addEventListener("close", () => done(), { once: true }));
+
+    expect(failed).toEqual(["failed"]);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+test("a hidden dial closed on the show is not a failed handshake; the next shown dial reports its own failure", async () => {
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = { generation: 0 };
+  const handshakes = new EventTarget();
+  const failed: string[] = [];
+  handshakes.addEventListener("failed", () => void failed.push("failed"));
+
+  try {
+    const hidden = openSocket("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
+    // shown before the dial's close arrives: our own drop on the show
+    visibility.mockReturnValue("visible");
+    await new Promise<void>((done) => hidden.addEventListener("close", () => done(), { once: true }));
+
+    expect(failed).toEqual([]);
+
+    // a shown dial that closes before opening reports a failed handshake
+    const shown = openSocket("ws://127.0.0.1:59999", wire, handshakes, false, (one) => new WebSocket(one));
+    await new Promise<void>((done) => shown.addEventListener("close", () => done(), { once: true }));
+
+    expect(failed).toEqual(["failed"]);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+test("a hidden dial that never opens does not grow the health delay: the next open ends the pause and resets the wait", async () => {
+  const events = new EventTarget();
+  const clock = makeTestClock({ now: 0 });
+  const sent: string[] = [];
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const app = await tab(sent, events, clock);
+  const probe = vi
+    .spyOn(window, "fetch")
+    .mockRejectedValueOnce(new TypeError("no network"))
+    .mockResolvedValue(Response.json({ ok: true }));
+
+  try {
+    events.dispatchEvent(new Event("failed"));
+
+    const read = app.run(ws.client.watch, { input: watch("read") });
+    clock.advance(500);
+    await expect.poll(() => probe.mock.calls.length).toBe(1);
+
+    expect(await app.run(ws.client.call, { input })).toMatchObject({
+      kind: "link",
+      payload: { sent: false },
+    });
+
+    events.dispatchEvent(new Event("open"));
+    await new Promise((done) => setTimeout(done, 30));
+
+    expect(sent).toEqual(["read"]);
+
+    // a later failure waits 500 ms again, not 1000
+    events.dispatchEvent(new Event("failed"));
+    clock.advance(499);
+    await expect.poll(() => probe.mock.calls.length).toBe(1);
+
+    clock.advance(1);
+    await expect.poll(() => probe.mock.calls.length).toBe(2);
+
+    await read;
+  } finally {
+    probe.mockRestore();
     online.mockRestore();
     await app.close();
   }

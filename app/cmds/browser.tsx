@@ -21,7 +21,7 @@ import { routeTree } from "@/routes";
 
 import "@/style.css";
 import { shell } from "@/shell";
-import { connection, linkNoteEvent, socketEvent, workerProbe } from "@/shell/connection";
+import { connection, workerProbe } from "@/shell/connection";
 import { stale } from "@/shell/stale";
 import { AppError } from "@/shell/stale-error";
 import { lastChatKey } from "@/shell/state";
@@ -29,6 +29,7 @@ import { link, wake } from "@/shell/wake";
 import { terms } from "@/terms/contract";
 
 import { offlineSocket, pageBuild } from "./offline-socket";
+import { openSocket } from "./socket";
 import { pageZoom } from "./page-zoom";
 import { serverHealth } from "./server-health";
 
@@ -68,41 +69,8 @@ const app = createScope({
     offlineSocket({ link: { events: handshakes } }),
     ws.client({
       url: `${location.origin.replace(/^http/, "ws")}/rpc`,
-      socket: (url) => {
-        const socket = new WebSocket(url);
-        let opened = false;
-        // the tab's link record (src/shell/connection.ts, linkNoteEvent): each dial, its open and its close, timed
-        const began = Date.now();
-        const dial = `dial ${document.visibilityState === "hidden" ? "hidden" : "shown"}`;
-        window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail: dial }));
-        // the socket in use is not open yet (src/shell/connection.ts, socketEvent)
-        window.dispatchEvent(new CustomEvent(socketEvent, { detail: false }));
-
-        socket.addEventListener("open", () => {
-          opened = true;
-          const open = `socket open +${Date.now() - began} ms`;
-          window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail: open }));
-          if (wire.current !== socket) return;
-
-          handshakes.dispatchEvent(new Event("open"));
-          window.dispatchEvent(new CustomEvent(socketEvent, { detail: true }));
-        });
-        socket.addEventListener("close", (event) => {
-          const how = `${event.code}${event.reason ? ` ${event.reason}` : ""}`;
-          const shut = `socket closed ${how} +${Date.now() - began} ms${opened ? "" : ", never open"}`;
-          window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail: shut }));
-          if (wire.current !== socket) return;
-
-          window.dispatchEvent(new CustomEvent(socketEvent, { detail: false }));
-          if (!opened) handshakes.dispatchEvent(new Event("failed"));
-        });
-
-        wire.current = socket;
-        wire.generation += 1;
-        // a dial made while the page is hidden: a phone can freeze it half open (src/shell/wake.ts, unfreeze)
-        wire.dialedHidden = document.visibilityState === "hidden";
-        return wire.current;
-      },
+      socket: (url) =>
+        openSocket(url, wire, handshakes, document.visibilityState === "hidden", (one) => new WebSocket(one)),
     }),
     // The board: the missions, live from the server, which follows the ledgers; one mission in full.
     board.live({
