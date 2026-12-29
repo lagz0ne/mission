@@ -8,7 +8,7 @@ import { pongRounds } from "@/shell/wake";
 import { bridge } from "./bridge";
 import { agents } from "./chat";
 import { chatPlace } from "./chat-place";
-import { type Agent, firstItems, humanMessageId } from "./contract";
+import { type Agent, firstItems, humanMessageId, openItems } from "./contract";
 import type { TimelineCursor, TimelineItem, TimelineMessage, TimelinePage } from "./daemon";
 import { picture, sentFile } from "./file-contract";
 import { finds } from "./find";
@@ -704,7 +704,7 @@ const following = resource({
 
       ask: (after?: TimelineCursor) =>
         timeline
-          .run({ input: { agent, ...where, limit: after ? keep : firstItems, after } })
+          .run({ input: { agent, ...where, limit: after ? keep : openItems, after } })
           .catch((error: unknown) => String(error)),
 
       // The page's items first, if it brought this chat's: they draw before any read.

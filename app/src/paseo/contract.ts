@@ -204,6 +204,8 @@ export const daemonReach = data<"unknown" | "on" | "out">({
 
 /** A chat reads this many of its newest items when it opens; a page brings as many (src/first.server.ts). */
 export const firstItems = 80;
+/** A chat's first open asks for fewer items; older ones come as the top is reached. */
+export const openItems = 20;
 
 /**
  * Paseo, live: its agents, its workspaces and their labels, whether it is in reach, and the linked hosts' leads and doers,

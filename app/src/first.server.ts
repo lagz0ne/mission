@@ -5,7 +5,7 @@ import { missions } from "@/board/contract";
 import { order } from "@/board/order";
 import { signedIn } from "@/gate.server";
 import { timelineOf } from "@/paseo/bridge.server";
-import { agents, daemonReach, firstItems, workspaces } from "@/paseo/contract";
+import { agents, daemonReach, openItems, workspaces } from "@/paseo/contract";
 import { farDoers, farLeads, farReach } from "@/paseo/far";
 
 /**
@@ -58,7 +58,7 @@ export const firstPage = operation({
     }
 
     const agent = input.agent;
-    const read = agent ? await timeline.settle({ input: { agent, limit: firstItems } }) : undefined;
+    const read = agent ? await timeline.settle({ input: { agent, limit: openItems } }) : undefined;
     const page = read?.status === "success" ? read.value : undefined;
 
     // the workspaces when Paseo is in reach: out of reach the mirror has none, and an empty list would read as ready

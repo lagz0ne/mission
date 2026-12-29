@@ -7,7 +7,7 @@ import { expect, onTestFinished, test } from "vite-plus/test";
 
 import { paseo } from "@/paseo";
 import { ChatBody } from "@/paseo/chat-screen";
-import { firstItems } from "@/paseo/contract";
+import { openItems } from "@/paseo/contract";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 
 import { chatPage } from "./chat-page";
@@ -400,16 +400,18 @@ function said(seq: number) {
 }
 
 /** A daemon with a long chat: pages of it, older ones read as the human scrolls up; `hold` keeps the next one back. */
-function history(count: number) {
+function history(count: number, item = said) {
   const entries = Array.from({ length: count }, (_, at) => ({
     seqStart: at + 1,
     timestamp: `t${at + 1}`,
-    item: said(at + 1),
+    item: item(at + 1),
   }));
+  const limits: number[] = [];
   const listeners = new Set<(message: TimelineMessage) => void>();
   const gate = { shut: Promise.resolve() };
   const fake = fakeLink([entry("idle")], false, {
     timeline: async (_agent, limit, _after, before) => {
+      limits.push(limit ?? 0);
       if (before) await gate.shut;
       const upTo = before ? before.seq - 1 : count;
       const from = Math.max(0, upTo - (limit ?? 40));
@@ -436,14 +438,14 @@ function history(count: number) {
     });
     return () => open.now();
   };
-  return { fake, listeners, hold };
+  return { fake, listeners, hold, limits };
 }
 
 test("scrolling up through a long chat, older pages coming in, moves nothing the human reads", async () => {
   // the live sweep (12-14): about 30 shifts and a total of 1.3 to 3.5 on a scroll up, when an older page came in.
   // The browser's own scroll anchoring is left as it is (Chrome has it): the chat's hold must be the only anchor.
   const side = history(400);
-  const chat = await mount(side, "Line 400", 401 - firstItems);
+  const chat = await mount(side, "Line 400", 401 - openItems);
   const style = document.createElement("style");
   style.textContent = skips;
   document.head.append(style);
@@ -505,3 +507,34 @@ test("scrolling up through a long chat, older pages coming in, moves nothing the
   expect(shift.seen.total).toBeLessThan(0.01);
   // ~13 s alone on a free box (main, 12-15), past the 15 s default when a full check shares it: room for that.
 }, 60_000);
+
+
+test("opening a long chat asks once for 20 items and draws the last line", async () => {
+  const side = history(400);
+  const chat = await mount(side, "Line 400", 401 - openItems);
+  onTestFinished(async () => chat.close());
+  expect(side.limits).toEqual([20]);
+  expect(chat.host.textContent).toContain("Line 400");
+});
+
+test("when 20 newest items fold short, older ones come by themselves and the last line stays", async () => {
+  const short = (seq: number) => {
+    if (seq === 400) return { type: "assistant_message", text: "Line 400" };
+    if (seq === 381) return { type: "assistant_message", text: "Line 381" };
+    if (seq > 220) return call(`c${seq}`, "Read", "completed", "");
+    return said(seq);
+  };
+  const side = history(400, short);
+  const chat = await mount(side, "Line 400", 401 - openItems);
+  onTestFinished(async () => chat.close());
+  await frames();
+  const last = chat.column.querySelector('[data-at="400"]');
+  const top = topOf(last);
+
+  // no scroll and no tap: the visible older observer keeps reading while the button stays in view
+  await expect
+    .poll(() => chat.column.querySelectorAll("[data-at]").length, { timeout: 5000 })
+    .toBeGreaterThan(100);
+  await frames();
+  expect(Math.abs(topOf(chat.column.querySelector('[data-at="400"]')) - top)).toBeLessThan(1);
+});
