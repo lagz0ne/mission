@@ -6,10 +6,12 @@ import { z } from "zod/mini";
 // says it is open but carries nothing: the browser learns of it only when TCP gives up, tens of seconds to minutes
 // later, and Tinker reopens a socket only once it closes. So the tab pings the server when it shows again, when the
 // network comes back or changes, and every 20 s while it shows. A silent wake takes 2 s. A network estimate
-// change (Chrome also fires these on ordinary RTT shifts) or data arriving while the ping is in flight earns
-// one more interval. Only the reply clears the check: a busy downlink can mask a broken uplink.
+// change earns one more interval; frames arriving on the socket keep the check open while they are not older than
+// quiet, up to most from the ping. Only the reply clears the check: a busy downlink can mask a broken uplink.
 
 const deadline = 2_000;
+const quiet = 4_000;
+const most = 12_000;
 
 /** While the tab shows, it looks this often. */
 const every = 20_000;
@@ -71,17 +73,30 @@ export const check = operation({
     const wire = socket.current;
     await unfreeze.run({ input });
     let grace = input;
+    const started = clock.currentTimeMillis();
+    let lastHeard = started;
+    let heardAny = false;
+    const waiting = new Set<AbortController>();
+    const wake = () => {
+      for (const one of waiting) one.abort();
+      waiting.clear();
+    };
     const heard = () => {
       grace = true;
+      wake();
     };
-    const once = { signal: stop, once: true };
+    const message = () => {
+      heardAny = true;
+      lastHeard = clock.currentTimeMillis();
+      wake();
+    };
     if (wire) {
-      wire.addEventListener("message", heard, once);
-      wire.addEventListener("open", heard, once);
+      wire.addEventListener("message", message, { signal: stop });
+      wire.addEventListener("open", heard, { signal: stop, once: true });
     }
     // Chrome can report a new estimate after the wake ping left. Give that same ping its one extra interval.
     const network: unknown = Reflect.get(globalThis.navigator, "connection");
-    if (network instanceof EventTarget) network.addEventListener("change", heard, once);
+    if (network instanceof EventTarget) network.addEventListener("change", heard, { once: true, signal: stop });
 
     // A ping sent after a close opens a new socket. Ignore a late answer on a socket since replaced.
     const expected = () =>
@@ -95,18 +110,45 @@ export const check = operation({
       return true;
     };
     const reply = ping.run({ input: {}, signal: stop }).then(confirm, () => true);
-    const wait = () =>
-      clock.sleep(deadline, stop).then(
-        () => false,
-        () => true,
-      );
-    let answered = await Promise.race([reply, wait()]);
-    if (!answered && grace) answered = await Promise.race([reply, wait()]);
-    over.abort();
-    if (answered || signal.aborted || wire !== socket.current) return { kind: "alive" } as const;
+    try {
+      for (;;) {
+        if (stop.aborted) return { kind: "alive" } as const;
+        const now = clock.currentTimeMillis();
+        const hard = started + most;
+        const graceAt = started + deadline * 2;
+        const limit = Math.min(
+          hard,
+          heardAny
+            ? Math.max(lastHeard + quiet, grace ? graceAt : 0)
+            : grace
+              ? graceAt
+              : started + deadline,
+        );
+        if (now >= limit) break;
 
-    await drop.run();
-    return { kind: "dead" } as const;
+        const sleeper = new AbortController();
+        waiting.add(sleeper);
+        const timer = clock
+          .sleep(limit - now, AbortSignal.any([stop, sleeper.signal]))
+          .then(
+            () => "timer" as const,
+            () => "woke" as const,
+          );
+        let outcome: "reply" | "timer" | "woke";
+        try {
+          outcome = await Promise.race([reply.then(() => "reply" as const), timer]);
+        } finally {
+          waiting.delete(sleeper);
+        }
+        if (outcome === "reply") return { kind: "alive" } as const;
+      }
+      if (stop.aborted || signal.aborted || wire !== socket.current) return { kind: "alive" } as const;
+
+      await drop.run();
+      return { kind: "dead" } as const;
+    } finally {
+      over.abort();
+    }
   },
 });
 

@@ -2,7 +2,7 @@ import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, data, operation, tag } from "@tinkered/core";
 import { makeTestClock, memory } from "@tinkered/core/testing";
 import { act } from "react";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 
 import { link, pong, pongRounds, wake } from "@/shell/wake";
 
@@ -212,7 +212,7 @@ test("reconnect: frames in flight buy time for the reply without masking a faile
 
     server.controller(lag).set(60_000);
     window.dispatchEvent(new Event("online"));
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 12; i++) {
       await pass(1_000);
       wire.current?.dispatchEvent(new Event("message"));
     }
@@ -303,6 +303,84 @@ test("a socket dialed while hidden is dropped at once when the tab shows, not af
     await pass(2_000);
     expect(dropped()).toBe(1);
   } finally {
+    await close();
+  }
+});
+
+
+test("reconnect: messages keep a slow line alive while they come and the reply lands at 9 s", async () => {
+  const { server, close, dropped, pass, wire, rounds } = await open();
+  try {
+    server.controller(lag).set(9_000);
+    window.dispatchEvent(new Event("online"));
+    for (let i = 0; i < 6; i += 1) {
+      await pass(1_500);
+      wire.current?.dispatchEvent(new Event("message"));
+    }
+    await expect.poll(rounds).toBe(1);
+    expect(dropped()).toBe(0);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect: messages with no reply are dropped at 12 s, once", async () => {
+  const { server, close, dropped, pass, wire } = await open();
+  try {
+    server.controller(lag).set(60_000);
+    window.dispatchEvent(new Event("online"));
+    for (let i = 0; i < 8; i += 1) {
+      await pass(1_500);
+      wire.current?.dispatchEvent(new Event("message"));
+    }
+    await expect.poll(dropped).toBe(1);
+    await pass(1_000);
+    expect(dropped()).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect: no message and no pong drops at 2 s", async () => {
+  const { server, close, dropped, pass } = await open();
+  try {
+    server.controller(lag).set(60_000);
+    window.dispatchEvent(new Event("online"));
+    await pass(1_999);
+    expect(dropped()).toBe(0);
+    await pass(1);
+    await expect.poll(dropped).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect: one message at 0.5 s then silence drops at 4.5 s", async () => {
+  const { server, close, dropped, pass, wire } = await open();
+  try {
+    server.controller(lag).set(60_000);
+    window.dispatchEvent(new Event("online"));
+    await pass(500);
+    wire.current?.dispatchEvent(new Event("message"));
+    await pass(3_999);
+    expect(dropped()).toBe(0);
+    await pass(1);
+    await expect.poll(dropped).toBe(1);
+  } finally {
+    await close();
+  }
+});
+
+test("reconnect: a page hidden in the wait is not dropped", async () => {
+  const { server, close, dropped, pass } = await open();
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  try {
+    server.controller(lag).set(60_000);
+    window.dispatchEvent(new Event("online"));
+    await pass(4_000);
+    expect(dropped()).toBe(0);
+  } finally {
+    visibility.mockRestore();
     await close();
   }
 });
