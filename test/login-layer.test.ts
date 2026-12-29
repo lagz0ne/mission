@@ -573,3 +573,26 @@ test("first byte and idle deadlines are distinct, with no whole-turn deadline", 
     proxy.stop(true);
   }
 }, 10000);
+
+test("expired certificates prevent startup and a proxy expiring after launch gets its own mark", async () => {
+  const { d, post } = trial();
+  const { spyOn } = await import("bun:test");
+  const { certificates: load } = await import("../login-layer/layer.ts");
+  const stopped = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = stopped.port!;
+  await stopped.stop(true);
+  const layer = start(d, 0, port);
+  const clock = spyOn(Date, "now");
+  try {
+    expect((await post(layer.url)).headers.get("x-mission")).toBe("proxy-down");
+    clock.mockReturnValue(Date.now() + 367 * 86400000);
+    expect(() => start(d, 0, port)).toThrow("layer-certificate-expired");
+    expect(() => load(d, "proxy")).toThrow("proxy-certificate-expired");
+    const res = await post(layer.url);
+    expect([res.status, res.headers.get("x-mission")]).toEqual([503, "proxy-certificate-expired"]);
+    expect(readdirSync(join(d, "blocked"))).toEqual([]);
+  } finally {
+    clock.mockRestore();
+    layer.stop(true);
+  }
+});

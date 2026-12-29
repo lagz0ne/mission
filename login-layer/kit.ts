@@ -16,6 +16,8 @@ import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import {
+  CertificateError,
+  certificates,
   clearBlock,
   end,
   expire,
@@ -160,7 +162,7 @@ wire_api = "responses"
 supports_websockets = false
 request_max_retries = 0
 stream_max_retries = 0
-stream_idle_timeout_ms = 300000
+stream_idle_timeout_ms = 1800000
 [shell_environment_policy]
 exclude = ["MISSION_ROUTE_KEY", "CODEX_CA_CERTIFICATE"]
 `;
@@ -295,6 +297,7 @@ async function main() {
         process.exitCode = 78;
         break;
       }
+      certificates(d, "proxy");
       // Even a failed bind can exit zero. Never forward the proxy's account diagnostics.
       try {
         if ((await childProcess(bin, ["-local-model", "-config", path], clean(d), d, true)) === null) break;
@@ -311,6 +314,11 @@ async function main() {
 }
 if (import.meta.main)
   main().catch((e) => {
+    if (e instanceof CertificateError) {
+      console.error(e.message);
+      process.exitCode = 78;
+      return;
+    }
     console.error(
       e instanceof Error && !e.message.includes("\n") && !e.message.includes("{") && e.name === "Error"
         ? e.message

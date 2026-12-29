@@ -201,24 +201,48 @@ function queueReader(d: string, base: string, tls: BunFetchRequestInitTLS) {
   };
 }
 
+export class CertificateError extends Error {}
+
+// Only fixed names and parsed dates reach the service journal.
+export function certificates(d: string, service: "layer" | "proxy") {
+  const load = (suffix: string) => {
+    const name = service + suffix + ".pem";
+    try {
+      const pem = read(join(d, name));
+      const cert = new X509Certificate(pem);
+      const end = Date.parse(cert.validTo);
+      console.error(name + " expires " + new Date(end).toISOString());
+      return { pem, cert, end };
+    } catch {
+      throw new CertificateError("Missing or invalid certificate: " + name);
+    }
+  };
+  const leaf = load(""),
+    ca = load("-ca");
+  const end = Math.min(leaf.end, ca.end);
+  if (end <= Date.now()) throw new CertificateError(service + "-certificate-expired");
+  return { leaf: leaf.pem, ca: ca.pem, pinned: leaf.cert.raw, end };
+}
+
 // Allow the proxy to return an HTTP refusal until it starts streaming. After
 // that its 15 s SSE comments count as progress even when the model is quiet.
-export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { firstMs: 240_000, idleMs: 60_000 }) {
+export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { firstMs: 600_000, idleMs: 60_000 }) {
   loginsOf(d);
   const base = "https://127.0.0.1:" + upstream,
     auth = "Bearer " + read(join(d, "internal"));
-  const pinned = new X509Certificate(read(join(d, "proxy.pem")));
+  const layer = certificates(d, "layer"),
+    proxy = certificates(d, "proxy");
   const tls = {
-    ca: read(join(d, "proxy-ca.pem")),
+    ca: proxy.ca,
     rejectUnauthorized: true,
     checkServerIdentity: (_host: string, peer: import("node:tls").PeerCertificate) =>
-      pinned.raw.equals(peer.raw) ? undefined : Error("Unexpected proxy certificate."),
+      proxy.pinned.equals(peer.raw) ? undefined : Error("Unexpected proxy certificate."),
   };
   const limits = queueReader(d, base, tls);
   return Bun.serve({
     hostname: "127.0.0.1",
     port,
-    tls: { key: read(join(d, "layer.key")), cert: read(join(d, "layer.pem")) },
+    tls: { key: read(join(d, "layer.key")), cert: layer.leaf },
     idleTimeout: 30,
     maxRequestBodySize: 32 * 1024 * 1024,
     error: () => local(500, "layer-error"),
@@ -264,6 +288,10 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       const timeout = new AbortController();
       const abort = () => timeout.abort();
       const failedStart = () => {
+        if (Date.now() >= proxy.end) {
+          console.error("proxy-certificate-expired");
+          return local(503, "proxy-certificate-expired");
+        }
         if (!timeout.signal.aborted) return local(503, "proxy-down");
         console.error("proxy-first-byte-timeout");
         return local(504, "proxy-first-byte-timeout");
