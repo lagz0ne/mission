@@ -75,7 +75,9 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
 4. `doers-in-list`: the human chose B on 29 December, 04:24 UTC (Q84): doers in the Chats page among the other chats, newest first.
    Build it as in `doers-in-list/doers-B-light.png`, after release 52.
 5. `composer-line`: vendor icon, small model name, account number as a badge on the ring at half past four. The words of the human are on the leg.
-   The pictures are with the human as Q85 (`composer-line/q85-card.md`), my pick A. No build before the answer. A DeepSeek doer cannot see pictures: look yourself.
+   Q85, the human at 04:53 UTC: "must use real component to show me, the intention seems write, details are not. Also, change the send button to the curved enter
+   icon instead". So: new pictures from the app's real components on a branch, all states of the Send button, then Q85 again. No drawn HTML page any more, also for
+   `role-settings`.
    After it `role-settings`: a page where the human sets lead, doer and reviewer (model, login) and sees which setting holds. The human's words are on
    the leg. No build before mission/mediator-2 gives the format; a phone picture for the human first.
 6. `find-cost`: a find in a chat can stop all of Mission's Paseo for 48 s.
