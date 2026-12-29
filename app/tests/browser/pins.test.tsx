@@ -3181,6 +3181,7 @@ for (const one of [
       calls: {
         getPluginCatalog: () => offered(genui).catalog(),
         listPlugins: () => offered(genui).plugins(),
+        sendAgentMessage: (args) => void sent.push([...args]),
       },
       presets: [
         preset(cardCall, async (_, { input }) => {
@@ -3223,7 +3224,7 @@ for (const one of [
       await click(row()?.querySelector<HTMLButtonElement>("[data-again]") ?? null);
       await expect.poll(() => sent.length).toBe(one.sent);
       expect(checks).toBe(2);
-      expect(calls).toBe(1 + one.sent);
+      expect(calls).toBe(1);
       if (one.sent === 0) {
         await expect.poll(() => row()?.textContent ?? "").toContain(one.text);
         expect(row()?.querySelector("[data-again]")).toBeNull();
