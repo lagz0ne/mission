@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -33,7 +33,9 @@ test("two writers, one config through two names, stale change rejected and a fre
   const root = mkdtempSync(join(tmpdir(), "config-writers-")), real = join(root, "real"), link = join(root, "config");
   try {
     const was = JSON.stringify({ roleStarts });
-    writeFileSync(real, was, { mode: 0o640 });
+    writeFileSync(real, was, { mode: 0o600 });
+    chmodSync(real, 0o640); // Set the fixture's starting mode even under a restrictive umask.
+    expect(statSync(real).mode & 0o777).toBe(0o640);
     symlinkSync("real", link);
     const attempts = await Promise.allSettled([real, link].map((file, n) => writeWatchedConfig(file, was, JSON.stringify({ roleStarts, n }))));
     expect(attempts.filter((one) => one.status === "fulfilled")).toHaveLength(1);
