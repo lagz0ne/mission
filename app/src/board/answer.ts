@@ -2,6 +2,7 @@ import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { cardQuestion } from "@/paseo/card-sends";
+import { questionCheck } from "./question-stands";
 import { say } from "@/paseo/feed";
 import { bridge } from "@/paseo/bridge";
 import { linkTurn, linkWake, waitLinkWhy } from "@/paseo/link-wake";
@@ -142,13 +143,9 @@ const tellOutcome = operation({
 const tellTry = operation({
   label: "board.answer.tellTry",
   input: z.object({ reply, line: z.object({ agent: z.string(), id: z.string() }) }),
-  depends: { changed: legChanged, say, outbox: outbox.controller, outcome: tellOutcome },
-  run: async ({ changed, say, outbox, outcome }, { input }) => {
-    const { reply, line } = input;
-
-    if (changed.run({ input: reply })) {
-      return { kind: "done", result: { kind: "failed", error: "The question changed." } as const } as const;
-    }
+  depends: { say, outbox: outbox.controller, outcome: tellOutcome },
+  run: async ({ say, outbox, outcome }, { input }) => {
+    const { line } = input;
 
     const row = outbox.of(line).get();
     if (!row) {
@@ -224,30 +221,64 @@ const answerTry = operation({
     wake: linkWake,
     wait: answerWait,
     sending: answerSending,
-    question: cardQuestion,
+    check: questionCheck,
+    outbox: outbox.controller,
   },
-  run: async ({ step, wake, wait, sending, question }, { input }) => {
+  run: async ({ step, wake, wait, sending, check, outbox }, { input }) => {
     for (;;) {
-      const mark = wake.seen();
       const done = await step.run({ input });
 
       if (done.kind === "done") return done.result;
       if (!input.line) return done.result;
 
-      const waited = await wait.run({ input: { ...input.line, mark } });
-      if (waited.kind === "go") {
-        if (input.mode === "note" && question.run({ input: { ask: input.key } })) {
-          return { kind: "refused", why: "The question changed. Check it before trying again." } as const;
+      let mark = wake.seen();
+      let proceed = false;
+      while (!proceed) {
+        const waited = await wait.run({ input: { ...input.line, mark } });
+        if (waited.kind !== "go") {
+          const why = waited.kind === "late" ? waitLinkWhy : "Not sent.";
+          return input.mode === "note"
+            ? ({ kind: "refused", why } as const)
+            : ({ kind: "failed", error: why } as const);
         }
-        sending.run({ input: input.line });
-
-        continue;
+        const askKey =
+          input.mode === "note"
+            ? input.key
+            : `${input.reply.project}/${input.reply.slug} ${input.reply.leg} ${input.reply.since}`;
+        const checked = await check.run({ input: { ask: askKey } });
+        if (checked.kind === "link") {
+          mark = wake.seen();
+          continue;
+        }
+        if (checked.kind === "failed") {
+          const row = outbox.of(input.line).get();
+          if (row) {
+            outbox.set({
+              ...row,
+              stand: "unsent",
+              waitingLink: false,
+              waitingAt: undefined,
+              error: "Could not check the question.",
+              reason: "",
+              over: false,
+            });
+          }
+          return input.mode === "note"
+            ? ({ kind: "refused", why: "Could not check the question." } as const)
+            : ({ kind: "failed", error: "Could not check the question." } as const);
+        }
+        if (checked.kind === "changed") {
+          const changed = input.mode === "note" || checked.newer;
+          if (changed) {
+            return input.mode === "note"
+              ? ({ kind: "refused", why: "The question changed. Check it before trying again." } as const)
+              : ({ kind: "failed", error: "The question changed." } as const);
+          }
+        }
+        proceed = true;
       }
-
-      const why = waited.kind === "late" ? waitLinkWhy : "Not sent.";
-      return input.mode === "note"
-        ? ({ kind: "refused", why } as const)
-        : ({ kind: "failed", error: why } as const);
+      sending.run({ input: input.line });
+      continue;
     }
   },
 });
@@ -376,6 +407,10 @@ export const answer = operation({
           return { kind: "refused", why: "The question changed." } as const;
         }
       }
+      if (note.why.includes("Could not check the question.")) {
+        put({ ...held, failed: note });
+        return note;
+      }
       if (line && !note.why.includes("The question changed.")) outbox.delete(line);
       put({ ...held, failed: note });
       return note;
@@ -398,6 +433,10 @@ export const answer = operation({
           put();
           return { kind: "failed", error: "The question changed." } as const;
         }
+      }
+      if (sent.error.includes("Could not check the question.")) {
+        put({ ...held, noted: true, failed: sent });
+        return sent;
       }
       if (!sent.error.includes("The question changed.")) outbox.delete(line);
       put({ ...held, noted: true, failed: sent });
