@@ -10,13 +10,14 @@ export async function flock(f: string, wait: number, busy: () => never, shared =
 }
 
 export async function tryFlock(f: string, wait: number, shared = false): Promise<(() => Promise<void>) | "busy"> {
-  const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done) => {
+  const got = await new Promise<(() => Promise<void>) | "busy" | "no flock">((done, reject) => {
     // the child holds the lock while its stdin is open; it lets go when this process ends, however it ends
     const ch = spawn("flock", [...(shared ? ["-s"] : []), ...(wait > 0 ? ["-w", String(wait)] : ["-n"]), f, "sh", "-c", "echo ok; read x"], { stdio: ["pipe", "pipe", "ignore"] });
-    ch.on("error", () => done("no flock"));
+    ch.on("error", (err: NodeJS.ErrnoException) => err.code === "ENOENT" ? done("no flock") : reject(err));
     // letting go is done only when the child is gone: the next lock in this process must find the file free
     ch.stdout.once("data", () => done(() => new Promise<void>((gone) => { if (ch.exitCode !== null || ch.signalCode !== null) return gone(); ch.once("close", () => gone()); ch.stdin.end(); })));
-    ch.on("close", () => done("busy"));
+    // Before the handshake only exit 1 means contention. Other exits are lock or command failures.
+    ch.on("close", (code, signal) => code === 1 ? done("busy") : reject(new Error(`flock failed for ${f} (${signal ?? code})`)));
   });
   if (got !== "no flock") return got;
   // a box with no flock: a folder is the lock; one older than 10 minutes was left behind
@@ -27,7 +28,8 @@ export async function tryFlock(f: string, wait: number, shared = false): Promise
   for (;;) {
     try { mkdirSync(d); break; }
     catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EEXIST" || Date.now() >= until) return "busy";
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      if (Date.now() >= until) return "busy";
       await new Promise(resolve => setTimeout(resolve, 50));
     }
   }

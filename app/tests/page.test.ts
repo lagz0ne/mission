@@ -82,6 +82,23 @@ async function joined(root: string, env: Record<string, string>) {
   return { server, tab, read };
 }
 
+test("a config lock that cannot be created reports a write failure", async () => {
+  const root = mkdtempSync(`${tmpdir()}/page-`);
+  // The config fits in a filename, its .lock sibling exceeds the filesystem limit.
+  const file = `${root}/${"a".repeat(254)}`;
+  writeFileSync(file, "{}");
+  const { tab, server } = await joined(root, { MISSION_CONFIG: file, HOME: root });
+  try {
+    const result = await tab.run(board.api["project.add"], { input: { name: "toy", dir: root } });
+    expect(result).toEqual({ kind: "failed", why: `Could not write ${file}` });
+    expect(readFileSync(file, "utf8")).toBe("{}");
+  } finally {
+    await tab.close();
+    await server.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a config whose parent is a regular file still reports the failed write", async () => {
   const root = mkdtempSync(`${tmpdir()}/page-`);
   const file = `${root}/blocked/config.json`;
