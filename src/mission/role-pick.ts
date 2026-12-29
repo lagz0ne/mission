@@ -45,7 +45,9 @@ export const rolePick = operation({
       target.agents("all").catch(() => []), target.providerBases?.().catch(() => undefined),
     ]);
     if (!have) return otherwise("Cannot read the login list");
-    const others = [...new Set([...(c.rotation?.accounts ?? have), ...(c.rotation?.fallback ?? [])])].filter(id => id !== login);
+    // The login kit names its assigned builders layer-<agent>. Discovery alone cannot select one.
+    const accounts = c.rotation?.accounts ?? have.filter(id => !id.startsWith("layer-"));
+    const others = [...new Set([...accounts, ...(c.rotation?.fallback ?? [])])].filter(id => id !== login);
     const family = providerFamily(login, bases);
     if (family && c.rotationStrategy?.fallback === "same-family-first")
       others.sort((a, b) => Number(providerFamily(b, bases) === family) - Number(providerFamily(a, bases) === family));

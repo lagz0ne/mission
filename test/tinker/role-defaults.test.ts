@@ -433,6 +433,18 @@ for (const at of CORES) test(at + ": a scoped change takes effect on the next st
   expect(JSON.parse(readFileSync(w.file, "utf8"))).toEqual(text);
 });
 
+test("scoped fallback without rotation skips assigned layer builders but keeps ordinary logins", async () => {
+  const row = { model: "codex/model" };
+  const w = world({ roleStarts: { machine: { lead: row, reviewer: row, doer: { model: "layer-trial/model" } } } },
+    { usage: [used("codex", 99)], bases: async () => ({ ...BASES, "layer-trial": "codex" }) });
+  w.home.providers = async () => ["codex", "layer-trial", "codex-b"];
+  const input = { key: "gamma/one", port: w.home, dir: w.dir, now: NOW };
+  for (const role of ["lead", "reviewer", "doer"] as const) {
+    const selected = await selectRole(w.cfg, { ...input, role });
+    expect(selected?.start?.provider).toBe(role === "doer" ? "layer-trial/model" : "codex-b/model");
+  }
+});
+
 test("scoped doer and reviewer fall back through a full login, then to the machine when none has room", async () => {
   const rotation = accounts("claude-b", "claude");
   const cfg = { ...rotation, roleStarts: { machine: { doer: { model: "claude-b/model" }, reviewer: { model: "claude-b/model" } } } };
