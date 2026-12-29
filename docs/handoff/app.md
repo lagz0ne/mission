@@ -46,7 +46,7 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | Review of Astra | PASS on `24b42b0f`; later commits are tests and `tinker.graph` only, read by the lead |
    | `tinker check --no-tests` | clean on `49dc0ce3` |
    | Server tests, part 1 of 9 | green on `49dc0ce3`, 1288 of 1288, 04:24 UTC |
-   | Browser parts 1 to 8 of 9, and the join with `--write` | held since 04:23 UTC for the install of `168a4f2c`; go on with `kill -CONT 1573815` (the script's inner bash) when the reporter says it is done |
+   | Browser parts 1 to 8 of 9, and the join with `--write` | 1 to 4 green on 29 December, 04:49 UTC, the rest runs; files in `$cache/m-live-checks/tinker-parts.uk19Hb` |
    | Full release check, push to main, ship, live look, times for the human | open |
 
    Three whole `tinker check` runs on this branch ended red at one test over its time limit, each time another one, on a box with much disk wait. Run alone they are
@@ -75,8 +75,7 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
 4. `doers-in-list`: the human chose B on 29 December, 04:24 UTC (Q84): doers in the Chats page among the other chats, newest first.
    Build it as in `doers-in-list/doers-B-light.png`, after release 52.
 5. `composer-line`: vendor icon, small model name, account number as a badge on the ring at half past four. The words of the human are on the leg.
-   Phone and desktop pictures first: `composer-line/index.html` and `shoot.cjs` are written, no picture is taken yet. A DeepSeek doer cannot see
-   pictures: look at them yourself. Then a card for the human, before any build.
+   The pictures are with the human as Q85 (`composer-line/q85-card.md`), my pick A. No build before the answer. A DeepSeek doer cannot see pictures: look yourself.
    After it `role-settings`: a page where the human sets lead, doer and reviewer (model, login) and sees which setting holds. The human's words are on
    the leg. No build before mission/mediator-2 gives the format; a phone picture for the human first.
 6. `find-cost`: a find in a chat can stop all of Mission's Paseo for 48 s.
