@@ -34,6 +34,10 @@ export type Outgoing = {
   /** the order the human sent in: a message to an agent goes once all before it went */
   at: number;
   stand: Stand;
+  /** the link never carried this try (fault sent: false): it waits for the link, not for a person */
+  waitingLink?: boolean;
+  /** when the wait for the link began, by the tab's clock (ms) */
+  waitingAt?: number;
   /** sent after the running turn (Ctrl+Enter), as Paseo queues it */
   queue: boolean;
   /** Send now acts on this queue entry, never a second send. */

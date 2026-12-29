@@ -162,7 +162,7 @@ function SaidActions({
  * screen reader.
  */
 function OnItsWay({ one, blocked }: { one: Outgoing; blocked: boolean }) {
-  const going = one.stand === "waiting" || one.stand === "sending";
+  const going = (one.stand === "waiting" && !one.waitingLink) || one.stand === "sending";
   return going && !blocked ? (
     <span
       role="status"
@@ -180,7 +180,21 @@ function OnItsWay({ one, blocked }: { one: Outgoing; blocked: boolean }) {
  * Paseo queues it), behind a message that failed, or failed itself.
  */
 function Where({ one, blocked }: { one: Outgoing; blocked: boolean }) {
-  if (one.stand === "unsent" || one.stand === "unclear") return <Trouble one={one} />;
+  if (stuck.has(one.stand)) return <Trouble one={one} />;
+
+  return <WhereGoing one={one} blocked={blocked} />;
+}
+
+/** A message that is not failed: waiting on the link, behind another, on its files, or after this turn. */
+function WhereGoing({ one, blocked }: { one: Outgoing; blocked: boolean }) {
+  if (one.waitingLink) {
+    return (
+      <div className="ml-auto flex max-w-[94%] flex-col items-end gap-1">
+        <Waits kind="link" said="Waiting for the connection" />
+        <Mend one={one} />
+      </div>
+    );
+  }
   if (blocked) {
     return (
       <div className="ml-auto flex max-w-[94%] flex-col items-end gap-1">
@@ -244,7 +258,7 @@ function Queued({ one }: { one: Outgoing }) {
 }
 
 /** Why a message waits, in small words under it. */
-function Waits({ kind, said }: { kind: "blocked" | "queued" | "files"; said: string }) {
+function Waits({ kind, said }: { kind: "blocked" | "queued" | "files" | "link"; said: string }) {
   return (
     <p data-waits={kind} className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
       {kind === "queued" ? <ListEnd className="size-3.5" aria-hidden /> : null}
@@ -357,7 +371,8 @@ export function OutgoingRows({ agent }: { agent: string }) {
     return one.restored || theirs === server || !listed({ agent, server: theirs });
   });
   const all = mine.toSorted((a, b) => a.at - b.at);
-  const firstStuck = all.find((one) => stuck.has(one.stand))?.at ?? Number.POSITIVE_INFINITY;
+  const firstStuck =
+    all.find((one) => stuck.has(one.stand) || one.waitingLink)?.at ?? Number.POSITIVE_INFINITY;
 
   const going = useData(messageFiles.where({ agent })).filter((file) => file.stand === "going");
   const waits = new Set(going.map((file) => file.message));

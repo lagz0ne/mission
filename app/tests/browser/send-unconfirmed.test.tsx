@@ -143,6 +143,7 @@ async function open(o: {
     });
   // the message is still on its way: its quiet mark in the chat (outgoing.tsx)
   const card = () => host.querySelector("[data-sending]");
+  const waiting = () => host.querySelector("[data-waits=link]")?.textContent ?? "";
   const alert = () => host.querySelector<HTMLElement>("[role='alert']")?.innerText ?? "";
   const close = async () => {
     await act(async () => root.unmount());
@@ -151,7 +152,7 @@ async function open(o: {
   };
   // the raw reason of a failure: in its title, not its words
   const reason = () => host.querySelector<HTMLElement>("[role='alert'] p")?.title ?? "";
-  return { send, card, alert, reason, reads, close, fake };
+  return { send, card, waiting, alert, reason, reads, close, fake };
 }
 
 test("the answer is lost on the link, but the message is in the chat: sent, no unconfirmed warning", async () => {
@@ -211,11 +212,12 @@ test("no chat on screen: the send's id needs no mark, so the chat is read for it
   }
 });
 
-test("a link fault that sent nothing says not sent at once: the chat is not read", async () => {
+test("a link fault that sent nothing waits for the connection: the chat is not read", async () => {
   const ui = await open({ chat: [{ text: "continue", seq: 6 }], lost: true, unsent: true });
   try {
     await ui.send("continue");
-    await expect.poll(() => ui.alert()).toContain("Not sent");
+    await expect.poll(() => ui.waiting()).toBe("Waiting for the connection");
+    expect(ui.alert()).not.toContain("Not sent");
     expect(ui.reads).toHaveLength(0);
   } finally {
     await ui.close();

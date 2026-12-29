@@ -109,7 +109,7 @@ export const beginReply = operation({
   run: async ({ turnFor, outbox }, { input }) => {
     const me = await turnFor.run({ input });
     if (!me) return false;
-    outbox.set({ ...me, stand: "sending" });
+    outbox.set({ ...me, stand: "sending", waitingLink: false });
     return true;
   },
 });

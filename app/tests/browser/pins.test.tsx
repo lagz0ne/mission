@@ -7,9 +7,12 @@ import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context"
 
 import type { ChatPins, Mission } from "@/board/contract";
 import { tapWaits } from "@/components/tap";
+import { bridge } from "@/paseo/bridge";
+import { cardCall } from "@/paseo/card-sends";
 import { filePanel } from "@/paseo/files";
 import { homes } from "@/paseo/homes";
 import { outbox } from "@/paseo/outbox";
+import { pongRounds } from "@/shell/wake";
 
 import { fence, offered } from "./genui-mount";
 import { genuis, type Genui } from "./genui/bundles";
@@ -531,10 +534,15 @@ async function projectPins(
   status = "idle",
   height = 844,
   guard?: number,
+  send?: (args: readonly unknown[], server?: string) => unknown,
+  morePresets: NonNullable<Parameters<typeof openMission>[1]["presets"]> = [],
 ) {
   await browser.viewport(width, height);
   const sent: unknown[][] = [];
-  const presets = guard === undefined ? [] : [preset(tapWaits, () => ({ guard }))];
+  const presets = [
+    ...(guard === undefined ? [] : [preset(tapWaits, () => ({ guard }))]),
+    ...morePresets,
+  ];
   const screen = await openMission("/m/mission/app#missions", {
     missions: plain,
     leads: { app: "idle" },
@@ -543,7 +551,10 @@ async function projectPins(
     timelines: { "full-id": said },
     daemon: null,
     presets,
-    calls: { sendAgentMessage: (args) => void sent.push([...args]) },
+    calls: {
+      sendAgentMessage: (args, server) =>
+        send ? send(args, server) : void sent.push([...args]),
+    },
     reporters: [
       {
         agent: {
@@ -2251,5 +2262,196 @@ test("a reload while a card waits behind another message keeps its pin and card 
     }
   } finally {
     await shut();
+  }
+});
+
+const waitsForLink = (row: () => HTMLElement | null) =>
+  expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+
+const linkCall = (genui: Genui | null, send: (args: readonly unknown[]) => unknown) =>
+  preset(cardCall, async (_deps, { input }) => {
+    if (input.method === "sendAgentMessage") {
+      return { kind: "done", value: await send(input.args) } as const;
+    }
+    if (genui && input.method === "getPluginCatalog") {
+      return { kind: "done", value: offered(genui).catalog() } as const;
+    }
+    if (genui && input.method === "listPlugins") {
+      return { kind: "done", value: offered(genui).plugins() } as const;
+    }
+    return { kind: "failed", error: `no ${input.method} in this test` } as const;
+  });
+
+test("a Project pin reply that never left waits for the connection and sends once with the same id", async () => {
+  let down = true;
+  const attempts: { id?: string }[] = [];
+  const sent: unknown[][] = [];
+  const chat = await projectPins(
+    [pin("plan", "Q78 · Which plan?", 1)],
+    390,
+    "idle",
+    844,
+    undefined,
+    undefined,
+    [
+      linkCall(null, (args) => {
+        const read = z.object({ messageId: z.string() }).safeParse(args[2]);
+        const id = read.success ? read.data.messageId : "";
+        attempts.push({ id });
+        if (down) {
+          throw Object.assign(
+            bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w1"),
+            { sent: false },
+          );
+        }
+        sent.push([...args]);
+      }),
+    ],
+  );
+  try {
+    await click(chat.chip());
+    const panel = need(
+      chat.element.querySelector<HTMLElement>("[data-pin-panel]:not([hidden])"),
+      "pin panel",
+    );
+    const field = need(panel.querySelector("textarea"), "reply field");
+    await userEvent.fill(field, "Probe link");
+    await click(need(panel.querySelector<HTMLButtonElement>("button[aria-label=Send]"), "Send"));
+
+    const row = () => need(outgoingRow(chat.element, "Probe link"), "waiting row");
+    await waitsForLink(row);
+
+    expect(sent).toHaveLength(0);
+    expect(row().textContent).not.toContain("Not sent");
+    expect(row().textContent).not.toContain("Could not confirm");
+
+    const id = row().getAttribute("data-outgoing");
+    expect(id).toMatch(/^mission-human-/);
+    expect(attempts.length).toBeGreaterThan(0);
+
+    down = false;
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect.poll(() => sent.length, { timeout: 3000 }).toBe(1);
+    expect(sent).toMatchObject([
+      ["full-id", "Q78 (plan): Probe link", { messageId: id }],
+    ]);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(sent).toHaveLength(1);
+  } finally {
+    down = false;
+  }
+});
+
+for (const how of ["closed", "replaced"] as const) {
+  test(`a waiting pin answer does not go when its question is ${how}: Not sent. The question changed.`, async () => {
+    const genui = lastGenui();
+    let down = true;
+    const sent: unknown[][] = [];
+    const chat = await open({
+      missions: [mission("app", [leg("menu", "ask", "Which side?")])],
+      leads: { app: "idle" },
+      daemon: null,
+      calls: {
+        getPluginCatalog: () => offered(genui).catalog(),
+        listPlugins: () => offered(genui).plugins(),
+      },
+      presets: [
+        linkCall(genui, (args) => {
+          if (down) {
+            throw Object.assign(
+              bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "q1"),
+              { sent: false },
+            );
+          }
+          sent.push([...args]);
+        }),
+      ],
+      pins: [pinned(pin("menu", "Which side?", 1, { card: question, leg: "menu" }))],
+    });
+    try {
+      await click(chat.find("[data-ask='menu'] button"));
+      const panel = () => chat.find("[data-ask-panel='menu']:not([hidden])");
+      await expect.poll(() => pressable(panel(), "Take left"), { timeout: 15_000 }).toBeTruthy();
+      await click(pressable(panel(), "Take left"));
+      const row = () => outgoingRow(chat.element, "Menu: left");
+      await expect
+        .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+        .toBe("Waiting for the connection");
+      expect(sent).toHaveLength(0);
+
+      await act(async () => {
+        chat.write.set(
+          how === "closed"
+            ? mission("app", [leg("menu", "done", "Done")])
+            : mission("app", [
+                leg("menu", "ask", "Which side?", { since: "2026-12-11T10:05:00Z" }),
+              ]),
+        );
+      });
+      down = false;
+      await act(async () => chat.tab.controller(pongRounds).set(1));
+      await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+      expect(row()?.textContent).toContain("Not sent.");
+      expect(row()?.textContent).toContain("The question changed.");
+      expect(row()?.textContent).toContain("Menu: left");
+      await new Promise((done) => setTimeout(done, 500));
+      expect(sent).toHaveLength(0);
+    } finally {
+      down = false;
+    }
+  });
+}
+
+test("a waiting Project pin reply does not go when its pin is taken off or replaced", async () => {
+  let down = true;
+  const sent: unknown[][] = [];
+  const chat = await projectPins(
+    [pin("plan", "Q78 · Which plan?", 1)],
+    390,
+    "idle",
+    844,
+    undefined,
+    undefined,
+    [
+      linkCall(null, (args) => {
+        if (down) {
+          throw Object.assign(
+            bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w2"),
+            { sent: false },
+          );
+        }
+        sent.push([...args]);
+      }),
+    ],
+  );
+  try {
+    await click(chat.chip());
+    const panel = chat.element.querySelector<HTMLElement>("[data-pin-panel]:not([hidden])");
+    const field = panel?.querySelector("textarea");
+    if (!field) throw Error("No reply field");
+    await userEvent.fill(field, "Probe pin change");
+    await click(panel?.querySelector("button[aria-label=Send]"));
+    const row = () => outgoingRow(chat.element, "Probe pin change");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+
+    await act(async () =>
+      chat.writePins.set({
+        project: "mission",
+        slug: "reporter",
+        pins: [pin("plan", "Q78 · Which plan?", 2)],
+      }),
+    );
+    down = false;
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    expect(row()?.textContent).toContain("Not sent.");
+    expect(row()?.textContent).toContain("The question changed.");
+    expect(row()?.textContent).toContain("Probe pin change");
+    await new Promise((done) => setTimeout(done, 500));
+    expect(sent).toHaveLength(0);
+  } finally {
+    down = false;
   }
 });
