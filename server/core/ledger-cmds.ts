@@ -235,7 +235,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   try {
     const role = gate(c, m, act).role, current = readLedger(f);
     if (current.length !== lines.length) die("the leg changed while waiting. Read the road and try again.");
-    const review = await reviewTarget(git, m.dir, role, text, () => !!c.farLeadOf?.(`${m.p}/${m.s}`));
+    const review = await reviewTarget(git, m.dir, role, text, () => !!c.farLeadOf?.(`${m.p}/${m.s}`), c.farDoer);
     const { target } = review;
     notice = review.notice;
     const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id, target)).filter(x => !x.open), id), die, c.cfg.mediator === "on", target);

@@ -76,10 +76,12 @@ export async function checkedRun<T extends { rc: number }>(git: Git, tree: () =>
 /** A linked lead's checks prove behavior only. Decide by the mission's active
  *  lead record before consulting Git. At home even a main checkout must resolve
  *  the requested commit, and a commit outside main needs its own checked SHA. */
-export async function reviewTarget(git: Git, dir: string, role: Role, text: string, linkedLead: () => boolean) {
+export async function reviewTarget(git: Git, dir: string, role: Role, text: string, linkedLead: () => boolean, farDoer = false) {
   const request = mark(text);
   if (role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return { target: "", notice: "" };
   if (linkedLead()) return { target: "", notice: "Home cannot see this commit. The lead must check it on the linked host." };
+  // A doer with its own remote grant cannot run even the Git lookup at home.
+  if (farDoer) return { target: "remote-doer", notice: "" };
   const id = String(request[2]).toLowerCase();
   const sha = (await git(dir, ["rev-parse", "--verify", id + "^{commit}"]))?.trim() ?? "";
   if (!full(sha) || !sha.startsWith(id)) return { target: "unknown", notice: "" };
@@ -162,6 +164,8 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
           (shipping || mark(prior.text)?.[2]?.toLowerCase() === request[2]?.toLowerCase());
         if (!canShip(old?.state ?? "", prior?.worker === worker && (prior.review === "building" || matching), !!blocked))
           return fail(`${id} is no longer yours to ship. Read the road and corrections.`);
+        if (!shipping && target === "remote-doer")
+          return fail(`${id} needs a check at home. Ask your lead to check ${request[2]} and hand it over.`);
         if (!shipping && !passed()) {
           if (target && evidence(lines, id).some(l => l.kind === "result" && l.proof === "behavior" && l.res === "ok"))
             return fail(`${id} needs a passing check on this clean commit. Run the check again on ${request[2]}.`);

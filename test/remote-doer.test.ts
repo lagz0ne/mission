@@ -61,6 +61,10 @@ test("a remote doer under a home lead writes only while its separate grant and l
     expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(false);
     edit = 0;
     expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(true);
+    const beforeReady = readFileSync(ledger, "utf8"), sha = "a".repeat(40);
+    const ready = await access.run(token, ["leg", mission, "build", "now", "ready for check " + sha]);
+    expect(ready).toEqual({ code: 1, out: "", err: "mission: build needs a check at home. Ask your lead to check " + sha + " and hand it over.\n" });
+    expect(readFileSync(ledger, "utf8")).toBe(beforeReady);
     expect(await post("note", note)).toBe(true);
     expect(await post("open", { mission, leg:"build", stream:"build.1", text:"docs" })).toBe(true);
     expect(await post("log", { mission, stream:"build.1", text:"done" })).toBe(true);

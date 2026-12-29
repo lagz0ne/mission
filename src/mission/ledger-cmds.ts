@@ -403,7 +403,7 @@ export const cmdLeg = operation({
       const role = d.gate.run({ input: { m, a: act } }).role;
       const current = d.readLedger.run({ input: f });
       if (current.length !== lines.length) throw new Die("the leg changed while waiting. Read the road and try again.");
-      const review = await reviewTarget(d.landed.git, m.dir, role, txt, () => !!d.host.get().farLeadOf?.(`${m.p}/${m.s}`));
+      const review = await reviewTarget(d.landed.git, m.dir, role, txt, () => !!d.host.get().farLeadOf?.(`${m.p}/${m.s}`), d.caller.farDoer);
       const { target } = review;
       notice = review.notice;
       const changes = transition(current, all, line, role, d.caller.agentId, () =>
