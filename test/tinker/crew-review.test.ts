@@ -14,6 +14,8 @@ import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { runCheckProcess } from "../../server/core/check.ts";
 import { runCli } from "../../server/core/cli.ts";
 import { loadConfig } from "../../server/core/config.ts";
+import { Die } from "../../server/core/ctx.ts";
+import { cmdLeg } from "../../server/core/ledger-cmds.ts";
 import type { PaseoPort, PortAgent } from "../../server/core/port.ts";
 import { disk } from "../../server/disk.ts";
 import { farLeadIdOf, leadInfo, leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
@@ -103,13 +105,14 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
   };
   const cfg = () => loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") });
   /** The mission command. tool: as the lead's mission tool runs it. */
-  const app = async (id: string, argv: string[], more: { tty?: boolean; tool?: boolean } = {}): Promise<Said> => {
+  const app = async (id: string, argv: string[], more: { tty?: boolean; tool?: boolean; farDoer?: boolean } = {}): Promise<Said> => {
     const said = { out: "", err: "" };
     const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, farLeadOf, check: async (at, cmd, s) => (w.cut === "log" && cmd.includes("'log' '-g'") ? { rc: 128, out: "" } : disk.check(at, cmd, s)), out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
     const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
     const a = missionApp({ cfg: { ...cfg(), ...(argv.includes("--roles") ? { commandSha } : {}), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
     const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), a] }).ready;
-    try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: wt, tty: more.tty ?? false, tool: more.tool ?? id === LEAD } }); return { code: code === 0 ? 0 : 1, ...said }; } finally { await live.close(); }
+    const remote = more.farDoer ? { farDoer: true, remote: { mission: KEY, host: "far", name: "far" } } : {};
+    try { const code = await live.run(a.main, { input: { argv, agentId: id, taskActor: "", cwd: wt, tty: more.tty ?? false, tool: more.tool ?? id === LEAD, ...remote } }); return { code: code === 0 ? 0 : 1, ...said }; } finally { await live.close(); }
   };
   /** The same words in the plugin's core. */
   const deps = () => ({ cfg: cfg(), farLeadOf: farLeadIdOf(ledgers), tty: false, cwd: wt, now: () => Date.now(), paseo: async () => port, check: runCheckProcess });
@@ -117,13 +120,27 @@ function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode
     const r = await runCli(argv, { ...deps(), ...more, agentId: id });
     return { code: r.code === 0 ? 0 : 1, out: r.stdout, err: r.stderr };
   };
+  // The local CLI has no far-doer flag. Supply the trusted caller to its handler directly.
+  const farLeg = async (which: "app" | "core", ...text: string[]): Promise<Said> => {
+    const agentId = "fa000001-0000-4000-8000-000000000000", args = [KEY, "build", "now", ...text];
+    if (which === "app") return app(agentId, ["leg", ...args], { tool: true, farDoer: true });
+    let out = "";
+    try {
+      await cmdLeg({ ...deps(), agentId, taskActor: "", linkedMission: KEY, farDoer: true,
+        w: s => { out += s + "\n"; }, e: s => { throw Error(s); } }, args);
+      return { code: 0, out, err: "" };
+    } catch (e) {
+      if (!(e instanceof Die)) throw e;
+      return { code: e.code, out, err: "mission: " + e.message + "\n" };
+    }
+  };
   /** The mission tool that the plugin gives an agent. */
   const tool = async (id: string, name: string, input: Record<string, unknown>): Promise<{ text: string; isError: boolean }> => runTool(TOOLS.find((t) => t.command === name)!, { mission: KEY, ...input }, id, deps());
   const start = (...more: string[]) => app(LEAD, ["doer", "start", KEY, "review leg build", "--reviewer", ...more]);
   /** A commit of the doer on the mission's branch. */
   const work = (text: string): string => { writeFileSync(join(wt, "code.ts"), text); git(wt, "commit", "-q", "-am", text); return git(wt, "rev-parse", "HEAD"); };
   const verdict = (id: string, word: string, sha: string, why = "the test of x fails in y.ts:3", leg = "build") => app(id, ["verdict", KEY, leg, word, sha, why], { tool: true });
-  return Object.assign(w, { app, core, tool, start, work, verdict, port, tokens });
+  return Object.assign(w, { app, core, farLeg, tool, start, work, verdict, port, tokens });
 }
 const well = (r: Said): Said => { expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: "" }); return r; };
 const no = (r: Said, line: string): void => { expect({ code: r.code, err: r.err }).toEqual({ code: 1, err: `mission: ${line}\n` }); };
@@ -1034,6 +1051,54 @@ for (const core of ["app", "core"] as const) {
 }
 
 for (const core of ["app", "core"] as const) {
+  test(core + ": a far doer retries after the home lead checks the requested commit", async () => {
+    const w = world(), run = w[core];
+    well(await w.farLeg(core));
+    const ready = (sha: string) => w.farLeg(core, "ready for check " + sha);
+    writeFileSync(join(w.wt, "branch.test.ts"), `import { expect, test } from "bun:test";
+test("value", async () => expect(await Bun.file("code.ts").text()).toStartWith("pass"));`);
+    git(w.wt, "add", "branch.test.ts");
+    const check = async (sha: string, res: "ok" | "fail") => {
+      git(w.wt, "update-ref", "refs/remotes/origin/main", sha);
+      well(await run(LEAD, ["open", KEY, "build.home", "check at home", "--leg", "build",
+        "--check", "nice bun test ./branch.test.ts", "--baseline-ok", "verify the doer's commit"]));
+      well(await run(LEAD, ["close", KEY, "build.home", sha]));
+      expect(w.lines().at(-1)).toMatchObject({ kind: "result", checkedSha: sha, proof: "behavior", res });
+    };
+    const refused = async (sha: string) => no(await ready(sha),
+      "build needs a passing behavior check. Ask your lead to check " + sha + " at home, then send this line again.");
+    const failed = w.work("fail");
+    await check(failed, "fail");
+    await refused(failed);
+    await check(w.work("pass earlier"), "ok");
+    const sha = w.work("pass now");
+    await refused(sha);
+    await check(sha, "ok");
+    well(await ready(sha));
+    expect(w.lines().at(-1)).toMatchObject({ review: "ready" });
+    well(await run(LEAD, ["leg", KEY, "build", "done", "checked " + sha]));
+    expect(w.lines().at(-1)).toMatchObject({ review: "done" });
+  });
+
+  test(core + ": a far doer can shorten only a unique checked commit, even outside the home repository", async () => {
+    const w = world(), prefix = "deadbee", sha = prefix + "f".repeat(33);
+    const ready = (id: string) => w.farLeg(core, "ready for check " + id);
+    const check = "nice bun test ./branch.test.ts";
+    const record = (stream: string, checkedSha: string, res: "ok" | "fail") => {
+      const rows = [{ kind: "open", leg: "build", check }, { kind: "close" },
+        { kind: "result", proof: "behavior", res, ran: check, checkedSha, when: "close" }];
+      writeFileSync(w.ledger, rows.map(row => JSON.stringify({ t: T, by: "mission", stream, ...row }) + "\n").join(""), { flag: "a" });
+    };
+    record("build.old", sha, "ok");
+    well(await w.farLeg(core));
+    expect((await ready(sha)).code).toBe(1);
+    record("build.first", sha, "ok");
+    record("build.second", prefix + "0".repeat(33), "fail");
+    no(await ready(prefix), prefix + " matches multiple checked commits at home. Use the full SHA.");
+    well(await ready("DEADBEEF"));
+    expect(w.lines().at(-1)).toMatchObject({ review: "ready" });
+  });
+
   test(core + ": after batch, ready in the project folder needs the checked commit", async () => {
     const w = world(), run = w[core], dir = w.proj, lines = w.lines();
     lines[0]!.text = "checkout: main";

@@ -89,6 +89,19 @@ export async function reviewTarget(git: Git, dir: string, role: Role, text: stri
   return { target, notice: "" };
 }
 
+// A remote doer can name only a commit recorded at home. Even a failed check
+// can make a prefix ambiguous. The leg's current evidence decides whether it passed.
+function checkedCommits(lines: readonly Line[], prefix: string): Set<string> {
+  const matches = new Set<string>();
+  for (const l of lines) {
+    const sha = l.checkedSha;
+    if (l.kind !== "result" || l.proof !== "behavior" || typeof sha !== "string" || !full(sha) || !sha.startsWith(prefix)) continue;
+    matches.add(sha);
+    if (matches.size > 1) break;
+  }
+  return matches;
+}
+
 // Check the result in append order. Ledger times have second precision, and two takes can be in the same second.
 export function evidence(lines: readonly Line[], id: string, target = "") {
   let start = 0;
@@ -128,7 +141,7 @@ export function evidence(lines: readonly Line[], id: string, target = "") {
 export const missionChanged = (text: string): boolean => /^decided: mission changed\s*(?:$|[:.,;(\p{Pd}])/iu.test(text);
 
 export function transition(lines: readonly Line[], road: Road, change: Line, role: Role, worker: string,
-  passed: () => boolean, fail: (why: string) => never, watch = false, target = ""): Line[] {
+  passed: (work: Line[]) => boolean, fail: (why: string) => never, watch = false, target = ""): Line[] {
   const id = String(change.leg), prior = latest(lines, id), old = road.find(l => l.leg === id);
   const lead = role === "lead" || role === "human";
   const result: Line[] = [change];
@@ -164,9 +177,12 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
           (shipping || mark(prior.text)?.[2]?.toLowerCase() === request[2]?.toLowerCase());
         if (!canShip(old?.state ?? "", prior?.worker === worker && (prior.review === "building" || matching), !!blocked))
           return fail(`${id} is no longer yours to ship. Read the road and corrections.`);
-        if (!shipping && target === "remote-doer")
-          return fail(`${id} needs a check at home. Ask your lead to check ${request[2]} and hand it over.`);
-        if (!shipping && !passed()) {
+        if (!shipping && target === "remote-doer") {
+          const [sha, other] = checkedCommits(lines, request[2]!.toLowerCase());
+          if (other) return fail(`${request[2]} matches multiple checked commits at home. Use the full SHA.`);
+          if (!sha || !passed(evidence(lines, id, sha)))
+            return fail(`${id} needs a passing behavior check. Ask your lead to check ${request[2]} at home, then send this line again.`);
+        } else if (!shipping && !passed(evidence(lines, id, target))) {
           if (target && evidence(lines, id).some(l => l.kind === "result" && l.proof === "behavior" && l.res === "ok"))
             return fail(`${id} needs a passing check on this clean commit. Run the check again on ${request[2]}.`);
           return fail(`${id} has no passing behavior check since work began. Close a stream that runs tests or the app first.`);
@@ -184,7 +200,7 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
       if (change.state === "done" && prior?.review === "recheck" && change.text === prior.text)
         return fail(`${id}: record the result of rechecking this leg against the current mission.`);
       if (prior?.worker && change.state === "done" && old?.state !== "done" &&
-          !canFinish(prior.review === "ready" || prior.review === "recheck", prior.review === "recheck" || passed(), !!blocked))
+          !canFinish(prior.review === "ready" || prior.review === "recheck", prior.review === "recheck" || passed(evidence(lines, id)), !!blocked))
         return fail(`${id} needs a checked ready for check <sha> from its doer before review.`);
       if (prior?.review === "back" && change.state === "done")
         return fail(`${id} was returned. Have the doer take it and return checked work first.`);

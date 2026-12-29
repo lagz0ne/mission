@@ -1,4 +1,4 @@
-import { checkedRun, evidence, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
@@ -238,7 +238,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
     const review = await reviewTarget(git, m.dir, role, text, () => !!c.farLeadOf?.(`${m.p}/${m.s}`), c.farDoer);
     const { target } = review;
     notice = review.notice;
-    const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id, target)).filter(x => !x.open), id), die, c.cfg.mediator === "on", target);
+    const changes = transition(current, all, line, role, c.agentId, work => proven(lstate(work).filter(x => !x.open), id), die, c.cfg.mediator === "on", target);
     appendLines(f, changes.map(jline).join(""));
   } finally { await free(); }
   c.w(`road ${m.p}/${m.s}: ${id} ${state}`);

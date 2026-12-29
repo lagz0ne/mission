@@ -1,4 +1,4 @@
-import { checkedRun, evidence, missionChanged, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, missionChanged, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
@@ -406,8 +406,8 @@ export const cmdLeg = operation({
       const review = await reviewTarget(d.landed.git, m.dir, role, txt, () => !!d.host.get().farLeadOf?.(`${m.p}/${m.s}`), d.caller.farDoer);
       const { target } = review;
       notice = review.notice;
-      const changes = transition(current, all, line, role, d.caller.agentId, () =>
-        d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id, target) }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on", target);
+      const changes = transition(current, all, line, role, d.caller.agentId, work =>
+        d.proven.run({ input: { st: d.lstate.run({ input: work }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on", target);
       d.append.run({ input: { file: f, line, changes } });
     } finally { await free(); }
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
