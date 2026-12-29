@@ -146,48 +146,42 @@ export const cardQuestion = operation({
   },
 });
 
-/** Wait for the link when the row is waiting; only a waited row checks whether its question changed. */
-const cardWait = operation({
-  label: "paseo.cardSends.wait",
-  input: z.object({
-    agent: z.string(),
-    id: z.string(),
-    ask: z.optional(z.string()),
-    pin: z.optional(z.string()),
-    mark: z.number(),
-  }),
-  depends: { outbox: outbox.controller, turn: linkTurn, check: questionCheck },
-  run: async ({ outbox, turn, check }, { input, clock }) => {
-    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+/** Whether the reply names an ask or a pin to check. */
+const cardNamedOf = operation({
+  label: "paseo.cardSends.named",
+  input: z.object({ ask: z.optional(z.string()), pin: z.optional(z.string()) }),
+  run: (_, { input }) => input.ask !== undefined || input.pin !== undefined,
+});
 
-    if (!row) return { kind: "gone" } as const;
-    if (!row.waitingLink) return { kind: "go" } as const;
-
-    const step = await turn.run({
-      input: { agent: input.agent, id: input.id, mark: input.mark },
-    });
-
-    if (step.kind !== "go") return step;
-
-    if (input.ask === undefined && input.pin === undefined) return { kind: "go" } as const;
-    const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
-    if (checked.kind === "link") return { kind: "link" } as const;
-    if (checked.kind === "stands") return { kind: "go" } as const;
-
+/** Mark the row unsent when its question could not be checked. */
+const cardWaitFailed = operation({
+  label: "paseo.cardSends.waitFailed",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
     const now = outbox.of({ agent: input.agent, id: input.id }).get();
-    if (checked.kind === "failed") {
-      if (now) {
-        outbox.set({
-          ...now,
-          stand: "unsent",
-          waitingLink: false,
-          waitingAt: undefined,
-          error: "Could not check the question.",
-          reason: "",
-        });
-      }
-      return { kind: "failed" } as const;
+    if (now) {
+      outbox.set({
+        ...now,
+        stand: "unsent",
+        waitingLink: false,
+        waitingAt: undefined,
+        error: "Could not check the question.",
+        reason: "",
+      });
     }
+
+    return { kind: "failed" } as const;
+  },
+});
+
+/** Mark the row unsent and over when its question changed. */
+const cardWaitChanged = operation({
+  label: "paseo.cardSends.waitChanged",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    const now = outbox.of({ agent: input.agent, id: input.id }).get();
     if (now) {
       outbox.set({
         ...now,
@@ -200,7 +194,51 @@ const cardWait = operation({
         over: true,
       });
     }
+
     return { kind: "changed" } as const;
+  },
+});
+
+/** Wait for the link when the row is waiting; only a waited row checks whether its question changed. */
+const cardWait = operation({
+  label: "paseo.cardSends.wait",
+  input: z.object({
+    agent: z.string(),
+    id: z.string(),
+    ask: z.optional(z.string()),
+    pin: z.optional(z.string()),
+    mark: z.number(),
+  }),
+  depends: {
+    outbox: outbox.controller,
+    turn: linkTurn,
+    check: questionCheck,
+    named: cardNamedOf,
+    failed: cardWaitFailed,
+    changed: cardWaitChanged,
+  },
+  run: async ({ outbox, turn, check, named, failed, changed }, { input }) => {
+    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+
+    if (!row) return { kind: "gone" } as const;
+    if (!row.waitingLink) return { kind: "go" } as const;
+
+    const step = await turn.run({
+      input: { agent: input.agent, id: input.id, mark: input.mark },
+    });
+
+    if (step.kind !== "go") return step;
+
+    if (!named.run({ input: { ask: input.ask, pin: input.pin } })) return { kind: "go" } as const;
+
+    const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
+    if (checked.kind === "link") return { kind: "link" } as const;
+    if (checked.kind === "stands") return { kind: "go" } as const;
+    if (checked.kind === "failed") {
+      return failed.run({ input: { agent: input.agent, id: input.id } });
+    }
+
+    return changed.run({ input: { agent: input.agent, id: input.id } });
   },
 });
 
@@ -315,6 +353,50 @@ const cardAttempt = operation({
   },
 });
 
+/** What a waited card reply's state means before the next try: stop, wait for the link, or go on. */
+const cardOutcome = operation({
+  label: "paseo.cardSends.outcome",
+  input: z.object({
+    kind: z.enum(["gone", "go", "late", "link", "changed", "failed"]),
+  }),
+  run: (_, { input }) => {
+    if (input.kind === "gone") {
+      return { kind: "stop", answer: { kind: "failed", error: "Not sent." } } as const;
+    }
+    if (input.kind === "late") {
+      return {
+        kind: "stop",
+        answer: { kind: "failed", error: waitLinkWhy, unsent: true, plain: waitLinkWhy },
+      } as const;
+    }
+    if (input.kind === "changed") {
+      return {
+        kind: "stop",
+        answer: {
+          kind: "failed",
+          error: "The question changed.",
+          unsent: true,
+          plain: "The question changed.",
+        },
+      } as const;
+    }
+    if (input.kind === "failed") {
+      return {
+        kind: "stop",
+        answer: {
+          kind: "failed",
+          error: "Could not check the question.",
+          unsent: true,
+          plain: "Could not check the question.",
+        },
+      } as const;
+    }
+    if (input.kind === "link") return { kind: "link" } as const;
+
+    return { kind: "go" } as const;
+  },
+});
+
 /** Keep a pin's own send options and result. Like a normal message, a pin retries with the very same id. */
 export const cardSends = resource({
   label: "paseo.cardSends",
@@ -328,8 +410,20 @@ export const cardSends = resource({
     wait: cardWait,
     attempt: cardAttempt,
     call: cardCall,
+    outcome: cardOutcome,
   },
-  factory: ({ panel, answers, outbox, queueReply, cardAtPress, wake, wait, attempt, call }) => {
+  factory: ({
+    panel,
+    answers,
+    outbox,
+    queueReply,
+    cardAtPress,
+    wake,
+    wait,
+    attempt,
+    call,
+    outcome,
+  }) => {
     const pending = new Map<string, { id: string; promise: Promise<Called> }>();
 
     const send = async (
@@ -355,27 +449,9 @@ export const cardSends = resource({
           input: { agent, id: queued.id, ask, pin, mark },
         });
 
-        if (waited.kind === "gone") return { kind: "failed", error: "Not sent." } as const;
-        if (waited.kind === "late") {
-          return { kind: "failed", error: waitLinkWhy, unsent: true, plain: waitLinkWhy } as const;
-        }
-        if (waited.kind === "changed") {
-          return {
-            kind: "failed",
-            error: "The question changed.",
-            unsent: true,
-            plain: "The question changed.",
-          } as const;
-        }
-        if (waited.kind === "failed") {
-          return {
-            kind: "failed",
-            error: "Could not check the question.",
-            unsent: true,
-            plain: "Could not check the question.",
-          } as const;
-        }
-        if (waited.kind === "link") {
+        const next = outcome.run({ input: { kind: waited.kind } });
+        if (next.kind === "stop") return next.answer;
+        if (next.kind === "link") {
           mark = wake.seen();
           continue;
         }
