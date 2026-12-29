@@ -62,7 +62,10 @@ test("manager review: historical reset lines replay unchanged and later human co
     { t: old.t, by: "lead", kind: "leg", leg: "b", text: "recheck: verified deadbeef", state: "next", review: "recheck" },
     { t: old.t, by: "lead", kind: "leg", leg: "c", text: "recheck: verified deadbeef", state: "next", review: "recheck" });
   expect(r.at("b").review).toBe("recheck");
+  r.doer("ready for check deadbeef");
+  expect(r.at("a").review).toBe("ready");
   r.note("decided: mission changed. Film and timeline together", "lead");
+  expect(r.at("a").review).toBe("ready");
   expect(r.at("b").review).toBe("recheck");
   expect(r.at("c").review).toBe("recheck");
   r.note("human: another correction", "doer");
