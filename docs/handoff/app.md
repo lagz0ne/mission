@@ -9,7 +9,7 @@ be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek
 Then the new lead finishes 51 from the table below. At 04:26 UTC an order to move at once came and was taken back:
 "nvm, missed 5 hours with weekly". So the old order holds: release 51 first. The reporter says so before it starts. Commit often until then.
 Retire then archives both doers and the reviewer. If you read this as the new lead, that is you:
-1. Read `mission road mission/app`, then the newest notes of `switch-speed` and `answer-send`.
+1. Read `mission road mission/app`, then the newest notes of `answer-send`. Release 51 (`switch-speed`) is live and closed; release 52 is `answer-send`.
 2. Start new doers in `m-app` and `m-app-d2` on the branches below and write their ids in the Doer line, one line for both.
 - Doers: DeepSeek high while it works, else Codex Astra high.
 - Reviewer: Fable 5.2 high, in a chat that did not build the work. Until `168a4f2c` runs, a Claude reviewer has no Mission tools: its verdict is its last message.
@@ -33,7 +33,7 @@ A reviewer has no verdict tool. Its verdict is its last message; write it as a n
 **On the live Paseo one whole-chat read stops everybody.** No find in chat, no resume or refresh of a chat, no fork, no rewind, no whole agent activity.
 Use scratch servers for those. Keep live measuring runs few and note their time; count runs that fall into a stop apart.
 
-**Live.** Release 50, `b48676eb`, build `2026.12.29-0015`, folder `src-b48676eb`, since 29 December 00:19 UTC.
+**Live.** Release 51, `94198eb5`, build `2026.12.29-0550`, folder `src-94198eb5`, since 29 December 05:51 UTC. Before it: `src-b48676eb`.
 The way back is `src-7f5288ce/app` (release 49). Proof: `release-50/`. Older release numbers below are history.
 Main is `168a4f2c` (mission/mediator-2). The human said yes to its install (Q82, 29 December 02:21 UTC); mission/mediator-2 runs it.
 Main is ours until release 51 is out: no other push. Tell the reporter before the full release check starts and at once with the result.
@@ -51,8 +51,8 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); mended in `a250984e`; green at the first try, and the join OK, 05:24 UTC |
    | Full release check | GREEN, all 11 parts, 05:27 to 05:49 UTC, `94198eb5` |
    | Ship | main and the live app are at `94198eb5` since 05:51 UTC, build `2026.12.29-0550`, health 200. Way back: `src-b48676eb`. `ship.sh --probe 94198eb5` looks again |
-   | Next command | after times in `switch-speed/after-51/` (`fast.log`, `slow.log`, JSON); compare `tapToFirstRow` with `0a-*.json`, tell the human, close the leg |
-   | Times for the human | open |
+   | After times | `switch-speed/after-51/result.md`: fast line first visits 1.0 to 4.6 s (before 2.9 to 7.8 s, two with none). Leg closed 05:55 UTC. The rest (a long chat, 4.6 s fast, 14.3 s slow) is leg `switch-first-visit` |
+   | Next command | none; this release is finished. Go on with point 2 |
 
    Three whole `tinker check` runs on this branch ended red at one test over its time limit, each time another one, on a box with much disk wait. Run alone they are
    green. So the check runs in parts: `switch-speed/tinker-parts.sh <full sha>` (starts at the server part again; about 15 minutes). Read its `.out`; the
