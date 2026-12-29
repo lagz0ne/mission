@@ -4,14 +4,15 @@
 This mission runs on Mission's own Paseo since 28 December, 16:16 UTC. The branches below are only in this repo, unless a line says live.
 Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 
-**The swap of roles has started (start word 29 December 02:57 UTC).** The human: "when the claude is about to be 50% of its usage, swap the role with
-codex. So codex to be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on". The 50 % is the
-weekly limit of the login the leads run on; it stood at 94 %. The reset is 30 December 14:00 UTC. Keep Claude turns few until then.
-- When: not yet (reporter, 02:58 UTC). Work goes on as normal. Retire stops and archives every doer and the reviewer, so the move comes when both
-  doers have committed and stand still, best right after release 51 is live. The reporter says so before it starts. Commit often until then.
-- Lead: Codex Astra high, a fresh start that the reporter runs. If you read this as the new lead, that is you.
-- Doers: DeepSeek high while it works, else Codex Astra high. The two below keep their work. mission/mediator-2 says how you take them over.
-- Reviewer: Fable 5.2 high, in a chat that did not build the work. The open round of release 51 still ends with Astra, the reviewer below.
+**The lead moves to Codex after release 51 is live.** The human, 02:57 UTC: "when the claude is about to be 50% of its usage, swap the role with codex. So codex to
+be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on". At 04:26 UTC an order to move at once came and was taken back:
+"nvm, missed 5 hours with weekly". So the old order holds: release 51 first. The reporter says so before it starts. Commit often until then.
+Retire then archives both doers and the reviewer. If you read this as the new lead, that is you:
+1. Read `mission road mission/app`, then the newest notes of `switch-speed` and `answer-send`.
+2. Start new doers in `m-app` and `m-app-d2` on the branches below and write their ids in the Doer line, one line for both.
+- Doers: DeepSeek high while it works, else Codex Astra high.
+- Reviewer: Fable 5.2 high, in a chat that did not build the work. Until `168a4f2c` runs, a Claude reviewer has no Mission tools: its verdict is its last message.
+- The human's pins stay: `q83-ask-flow` (my pick A) and `q63-door-go`. Q84 is answered: B. Ask none of them again.
 
 Doer: d0b632c8-4db8-43fe-8d1f-d69613fb847d (12-29); second: 8c7cb6ac-8704-45c5-8c0f-5fcb05e4f98e (12-29) both complaints of the human move at once
 The first works in `m-app` on `answer-send`, the second in `m-app-d2` on `switch-speed`. Keep the Doer line in this one-line form, else the ledger refuses the second doer.
@@ -37,28 +38,45 @@ Main is `168a4f2c` (mission/mediator-2). The human said yes to its install (Q82,
 Main is ours until release 51 is out: no other push. Tell the reporter before the full release check starts and at once with the result.
 
 **In work, in this order.** Each leg has `brief.md` in its evidence folder. Read the newest notes of the leg first.
-1. `switch-speed`, doer 2, branch `mission-app/switch-speed`. This is release 51. The human: "The speed of switching mission is quite horrible";
-   every switch, phone, over 5 s, the new mission opens but stays empty. Four mends are in, on `168a4f2c`, head `67027e31`: one ask per first visit,
-   no wait after a return, the newest 20 items first, a busy line is not cut. Telemetry is out of 51 on purpose.
-   Astra returned `67027e31`. Doer 2 writes test and commit for each point, in this order; the code for the first three is in its tree and I read it:
-   State 03:35 UTC: these four review points are closed (`37a482f5`, `4bf556e7`, `456ebc66`, `2d48ef11`). Astra's second look left two small ones, with doer 2 now:
-   the 400 lines hold while the chat streams (`feed.ts` before), and the backoff tests check 1 ms before each deadline.
-   Then: `tinker check --no-tests` clean, `tinker check --write` once on the committed tree (`switch-speed/tinker-write.sh`), commit the graph,
-   "ready for check <sha>", a short look by Astra at the last commit, word to the reporter, full check, push, ship, live look.
+1. `switch-speed`, worktree `m-app-d2`, branch `mission-app/switch-speed`, doer 2, head `49dc0ce3` on `168a4f2c`. This is release 51. The human:
+   "The speed of switching mission is quite horrible"; every switch, phone, over 5 s, the new mission opens but stays empty.
+   | Point | State |
+   |---|---|
+   | One ask per first visit, no wait after a return, newest 20 items first, a busy line is not cut | done |
+   | Review of Astra | PASS on `24b42b0f`; later commits are tests and `tinker.graph` only, read by the lead |
+   | `tinker check --no-tests` | clean on `49dc0ce3` |
+   | Server tests, part 1 of 9 | green on `49dc0ce3`, 1288 of 1288, 04:24 UTC |
+   | Browser parts 1 to 8 of 9, and the join with `--write` | held since 04:23 UTC for the install of `168a4f2c`; go on with `kill -CONT 1573815` (the script's inner bash) when the reporter says it is done |
+   | Full release check, push to main, ship, live look, times for the human | open |
+
+   Three whole `tinker check` runs on this branch ended red at one test over its time limit, each time another one, on a box with much disk wait. Run alone they are
+   green. So the check runs in parts: `switch-speed/tinker-parts.sh <full sha>` (starts at the server part again; about 15 minutes). Read its `.out`; the
+   exit code is in `tinker-parts.exit`. No test, time limit or `tinker.json` may change for it. Then commit `tinker.graph` and `tinker.effects` if they changed.
+   Then: tell the reporter, `bash "$cache/m-parts-gate-two.sh" "$PWD" <sha8> src-b48676eb`, GREEN and a build, push to main (fast forward, never force),
+   switch the `current` link, restart `mission-app`, health 200 within 60 s, else the link goes back to `src-b48676eb`. Tell the reporter at once.
    Proof for the human: `switch-speed/run-live.sh` with `switch-speed.ts`, fast and slow, same settings as `switch-speed/0a-*.json`.
    Before, fast line: first message after 2.9 to 6.7 s. Each chat was asked two to three times; now it must be once.
-2. `answer-send`, doer 1, branch `mission-app/answer-send`, release 52. The human: "Send didn't work" on a pinned question. Cause: after a return the
-   page fails calls for 0.5 to 5 s with a fault that says nothing was sent, and the reply was thrown away. `869b2324` came back from Astra with three
-   findings, all closed up to `c4af47e9`. Its second look found three more, checked by the lead, with doer 1 now: (1) an answer kept because its question
-   changed is lost on reload; (2) two cards under one ask share the wrong pin; (3) the check after a wait reads the tab's old copy: one server call
-   `question.stands` after each wait. The full order is on the leg.
-   Then code check, second review, and `woken-grid-probe.ts` on its build: all 15 sends must arrive exactly once. Delete `$cache/m-answer-send-build` after it.
+2. `answer-send`, worktree `m-app`, doer 1, branch `mission-app/answer-send`, release 52. The human: "Send didn't work" on a pinned question. Cause: after a
+   return the page fails calls for 0.5 to 5 s with a fault that says nothing was sent, and the reply was thrown away.
+   | Point | State |
+   |---|---|
+   | Three findings of Astra on `869b2324` | closed up to `c4af47e9` |
+   | A kept answer is lost on reload | closed, `3180c631` |
+   | Two cards under one ask share the wrong pin | closed, `f4237497` |
+   | 3a: the server call `question.stands` | committed, `72861478` |
+   | 3b: ask it after every wait, before the send | see the last commit of the branch and the newest note on the leg |
+   | Code check, second review by Astra or Fable, probe, ship | open |
+
+   Order for 3b: `card-sends.ts` cardWait, `answer.ts` note and tell (tell only when `newer` is true), `sending.ts` carryWait for rows with an ask or pin. A link fault with
+   nothing sent keeps waiting under the same time; another fault gives "Not sent", "Could not check the question.", and the row may go again.
+   Then `woken-grid-probe.ts` on its build: all 15 sends must arrive exactly once. Delete `$cache/m-answer-send-build` after it.
 3. `ask-flow-ok`, Q83, with the human since 02:36 UTC. "The pinned question and answer ux is impossible to use." 17 pictures in `ask-flow/pic/`.
    After a yes: `ask-flow-build`. The app draws the choices itself, not the plugin. Own answer and Close work also while the choices load.
 4. `doers-in-list`: the human chose B on 29 December, 04:24 UTC (Q84): doers in the Chats page among the other chats, newest first.
    Build it as in `doers-in-list/doers-B-light.png`, after release 52.
 5. `composer-line`: vendor icon, small model name, account number as a badge on the ring at half past four. The words of the human are on the leg.
-   Phone and desktop pictures first.
+   Phone and desktop pictures first: `composer-line/index.html` and `shoot.cjs` are written, no picture is taken yet. A DeepSeek doer cannot see
+   pictures: look at them yourself. Then a card for the human, before any build.
    After it `role-settings`: a page where the human sets lead, doer and reviewer (model, login) and sees which setting holds. The human's words are on
    the leg. No build before mission/mediator-2 gives the format; a phone picture for the human first.
 6. `find-cost`: a find in a chat can stop all of Mission's Paseo for 48 s.
