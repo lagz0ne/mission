@@ -56,7 +56,7 @@ export const doersToRetire = operation({
   run: (d, { input }: Operation.Ctx<{ A: readonly PortAgent[]; m: { p: string; s: string }; page: string; leads: readonly string[]; ours: (parent: string) => boolean; places: Places | "gone" | "bad"; facts: RetireFacts }>) => {
     const { A, m, page, leads, ours, places } = input;
     const id = d.pageDoer.run({ input: page }), named = id === "" ? undefined : d.only.run({ input: { A, id } });
-    return retireCrew(A, m, named, places, leads, ours, input.facts);
+    return retireCrew(A, m, named, page, places, leads, ours, input.facts);
   },
 });
 

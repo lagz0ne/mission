@@ -1,3 +1,6 @@
+import { bornLead, placedDoer } from "../shared/crew.ts";
+import { doerLineParser, ORDINALS } from "../shared/doer-slots.ts";
+import { readPage, handReader } from "./core/pair.ts";
 import { CHILD_TOOLS, HTTP_TOOLS, listedTool } from "../shared/lead-tools.ts";
 // The mission command on other hosts (docs/research/hosts-shim.md, the human's yes 12-15): a lead on another host runs
 // `mission` there, and its token is beside it. Both go to that host through a Paseo terminal there (server/term-run.ts)
@@ -626,10 +629,13 @@ async function homeCall(lead, method, params, ms) {
     return j && !j.error && j.result ? j.result : null;
   } catch { return null; }
 }
-/** Does a doer or a worker of this mission run in this host's Paseo: the records it keeps of its agents, read as home's
- *  hold reads them (labels role=doer or role=worker and this project and mission, not archived, running). */
-function workerHere(mission) {
+/** Read this host's own checkout and records with the same rules as home. */
+const pageIds = (${doerLineParser.toString()})(${JSON.stringify(ORDINALS)}).pageIds;
+const readPage = ${readPage.toString()};
+const { runningHand } = (${handReader.toString()})(${placedDoer.toString()}, ${bornLead.toString()});
+function workerHere(mission, cwd) {
   const at = mission.indexOf("/"), p = mission.slice(0, at), s = mission.slice(at + 1);
+  const ids = pageIds(readPage({ hd: cwd || "", s }, readFileSync, require("node:path").posix));
   const root = join(process.env.PASEO_HOME || join(homedir(), ".paseo"), "agents");
   let dirs = [];
   try { dirs = readdirSync(root); } catch { return false; }
@@ -641,9 +647,7 @@ function workerHere(mission) {
       if (n.startsWith(".") || !n.endsWith(".json")) continue;
       try {
         const text = readFileSync(join(root, d, n), "utf8");
-        if (!text.includes('"worker"') && !text.includes('"doer"') && !text.includes('"reviewer"')) continue;
-        const r = JSON.parse(text), l = (r && r.labels) || {};
-        if ((l.role === "doer" || l.role === "reviewer" || l.role === "worker") && l.project === p && l.mission === s && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
+        if (runningHand(JSON.parse(text), p, s, ids)) return true;
       } catch { /* a record that does not read is no worker */ }
     }
   }
@@ -679,7 +683,7 @@ async function hookStop() {
   // sent back once already: not held again, but the road it shows counts as shown
   if (h.stop_hook_active) { if (facts.shown) await homeCall(lead, "mission/hold", { ...facts, again: true }, HOOK_MS); return ""; }
   // jobs or workers: the hold is off whatever runs; else a doer or worker that runs here ends it
-  if (facts.end === null || facts.end.toLowerCase() === "human") facts.worker = workerHere(lead.mission);
+  if (facts.end === null || facts.end.toLowerCase() === "human") facts.worker = workerHere(lead.mission, lead.cwd);
   // no end line: no road nudge, and a worker here ends the hold: nothing to ask home, and no road to keep there
   if (facts.end === null && facts.worker && !facts.shown) return "";
   const r = await homeCall(lead, "mission/hold", facts, HOOK_MS);

@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 
-import { type Listed, placedDoer, type Places, retireCrew, type RetireFacts } from "../../shared/crew.ts";
+import { bornLead, type Listed, placedDoer, type Places, retireCrew, type RetireFacts } from "../../shared/crew.ts";
 import { pageIds } from "../../shared/doer-slots.ts";
 import { contextTokens } from "./budget.ts";
 import { agentRecord } from "./ctx.ts";
@@ -30,12 +30,46 @@ export const pageDoer = (page: string): string => /^Doer:\s*`?([0-9A-Za-z][0-9A-
 
 /** The text a Doer: line is read from: the handoff file, and the page it names (Mission page: `path`, in the checkout). */
 export function pageText(m: { hd: string; s: string }): string {
+  return readPage(m, readFileSync, posix);
+}
+/** Also carried by the linked Stop hook. */
+export function readPage(m: { hd: string; s: string }, readFileSync: typeof import("node:fs").readFileSync, posix: typeof import("node:path").posix): string {
   if (m.hd === "") return "";
   const read = (p: string): string => { try { return readFileSync(`${m.hd}/${p}`, "utf8"); } catch { return ""; } };
   const ho = read(`docs/handoff/${m.s}.md`), raw = /Mission page: `([^`\n]*)`/.exec(ho)?.[1] ?? "", norm = posix.normalize(raw);
   const inside = raw !== "" && !raw.startsWith("/") && norm !== ".." && !norm.startsWith("../");
   return inside ? `${ho}\n${read(raw)}` : ho;
 }
+
+/** Both Stop hooks use the same live records, including doers with no labels. */
+export function handReader(placed: typeof placedDoer, lead: typeof bornLead) {
+  type RecordOfHand = Pick<Listed, "id" | "metadata" | "labels">;
+  function conflict(r: RecordOfHand, key: string): boolean {
+    const tag = r.metadata?.mission;
+    const l = r.labels ?? {}, [project, slug] = key.split("/");
+    if (lead(r) || l.role === "lead" || l.role === "retired" || (l.project && l.project !== project) || (l.mission && l.mission !== slug)) return true;
+    if (!tag || typeof tag !== "object") return false;
+    return ("key" in tag && tag.key !== key) || ("project" in tag && tag.project !== project) || ("slug" in tag && tag.slug !== slug);
+  }
+  function pageHand(r: RecordOfHand, p: string, s: string, ids: readonly string[], labels = false): boolean {
+    const l = r.labels ?? {};
+    if (conflict(r, p + "/" + s)) return false;
+    const tag = r.metadata?.mission;
+    if (tag && typeof tag === "object" && "role" in tag && tag.role !== "doer") return false;
+    if (labels && l.role === "doer" && l.project === p && l.mission === s) return true;
+    return typeof r.id === "string" && placed(r, p + "/" + s, ids);
+  }
+  function runningHand(r: RecordOfHand & { lastStatus?: string; archivedAt?: string }, p: string, s: string, ids: readonly string[]): boolean {
+    if (r.archivedAt || (r.lastStatus !== "running" && r.lastStatus !== "initializing")) return false;
+    const l = r.labels ?? {};
+    const key = p + "/" + s, tag = r.metadata?.mission;
+    if ((l.role === "reviewer" || l.role === "worker") && l.project === p && l.mission === s) return !conflict(r, key);
+    if (tag && typeof tag === "object" && "key" in tag && tag.key === key && "role" in tag && (tag.role === "reviewer" || tag.role === "worker")) return !conflict(r, key);
+    return pageHand(r, p, s, ids, true);
+  }
+  return { runningHand, pageHand };
+}
+export const { runningHand, pageHand } = handReader(placedDoer, bornLead);
 
 export { doerCapSays } from "../../shared/doer-slots.ts";
 
@@ -53,7 +87,7 @@ export const only = <T extends { id: string }>(A: readonly T[], id: string): T |
 /** Archive exact doer places and keep the page fallback for older missions. */
 export function doersToRetire<T extends Listed & { labels: Record<string, string>; status: string }>(A: readonly T[], m: { p: string; s: string }, page: string, leads: readonly string[], ours: (parent: string) => boolean, places: Places | "gone" | "bad", facts: RetireFacts) {
   const id = pageDoer(page), named = id === "" ? undefined : only(A, id);
-  return retireCrew(A, m, named, places, leads, ours, facts);
+  return retireCrew(A, m, named, page, places, leads, ours, facts);
 }
 
 /** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. One with a place goes

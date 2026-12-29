@@ -141,6 +141,38 @@ describe("mission-hook stop on the far host", () => {
     }
     answer = "Go on. (from home)";
   });
+  test("a page doer on the linked host cannot be a born lead or override a foreign birth with labels", async () => {
+    const page = join(wt, "docs/handoff/remote.md");
+    const other = agent({}, "running", { metadata: { mission: { key: "proj/remote" } } });
+    put(page, "Doer: " + other);
+    for (const labelled of [false, true]) {
+      if (labelled) agent({ project: "proj", mission: "remote", role: "doer" }, "running", { metadata: { mission: { key: "proj/other", role: "doer" } } });
+      asked.length = 0;
+      await hook("stop", stopEvent("I fixed it."));
+      expect(asked.at(-1)?.facts.worker).toBe(false);
+    }
+    rmSync(page);
+  });
+  test("a page doer or birth tag alone ends the hold on the linked host", async () => {
+    const page = join(wt, "docs/handoff/remote.md"), file = join(wt, "mission.md");
+    const live = agent({}, "running");
+    put(page, "Mission page: `mission.md`");
+    put(file, "Doer: absent1; second: " + live + " separate tests");
+    asked.length = 0;
+    expect(await hook("stop", stopEvent("I fixed it."))).toMatchObject({ code: 0, out: "" });
+    expect(asked).toHaveLength(0);
+    put(file, "Doer: absent1; second: " + live + " <why>");
+    await hook("stop", stopEvent("I fixed it."));
+    expect(asked.at(-1)?.facts.worker).toBe(false);
+    for (const role of ["worker", "reviewer", "doer"]) {
+      const born = agent({}, "initializing", { metadata: { mission: { role, key: "proj/remote" } } });
+      await hook("stop", stopEvent("news\nWAITING: human - which one?"));
+      expect(asked.at(-1)?.facts.worker).toBe(true);
+      rmSync(join(dir, ".paseo", "agents", "d1", born + ".json"));
+    }
+    rmSync(page);
+    rmSync(file);
+  });
   test("a doer or a worker of the mission that runs here: no end line ends the turn with no call; a report still asks (the road nudge)", async () => {
     asked.length = 0;
     agent({ project: "proj", mission: "remote", role: "doer" }, "idle");

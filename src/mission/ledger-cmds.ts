@@ -1,4 +1,4 @@
-import { checkedRun, evidence, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, missionChanged, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
@@ -85,12 +85,17 @@ export const checkRoute = operation({
 export const runCheck = operation({
   label: "ledger.runCheck",
   depends: { cfg, host: host.required, checkRoute, landed, caller, lfile, readLedger, whoCalls, recordOf, pageText },
-  run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean; opening?: CheckFolder | null } }): Promise<CheckRun> => {
+  run: async (d, { input }: { input: { m: Mission; stream: string; cmd: string; pk: Proof; mine?: boolean; opening?: CheckFolder | null; closedDw?: boolean } }): Promise<CheckRun> => {
     const h = d.host.get(), secs = input.pk === "behavior" ? d.cfg.checkTimeoutRun : d.cfg.checkTimeout;
     const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd, mine: input.mine === true } });
     const m = input.m, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const at = checkAt(m, lines, input.stream, input.opening, () => d.whoCalls.run({ input: m }).role === "doer" ? d.caller.agentId : "",
-      id => checkTree(h.launchStore, d.cfg.ledgerDir, m, id, lines, () => d.recordOf.run({ input: id }), () => d.pageText.run({ input: m })));
+      id => checkTree(h.launchStore, d.cfg.ledgerDir, m, id, lines, () => d.recordOf.run({ input: id }), () => d.pageText.run({ input: m })),
+      dir => (r.kind !== "local" && r.kind !== "box") || h.isDir(dir), input.closedDw);
+    if (at.gone) {
+      if (!at.fallback) return { rc: 127, out: "", notRun: at.gone, refused: true };
+      h.say(`  ${input.stream} (closed): ${at.gone}. Checking in ${at.dir}.`);
+    }
     const local = async (cmd: string) => ({ checkDir: at.dir, ...await checkedRun(d.landed.git, () => input.pk === "behavior" && !input.mine ? at.tree() : "", () => h.check(at.dir, cmd, secs)) });
     switch (r.kind) {
       case "local": return local(input.cmd);
@@ -264,7 +269,7 @@ export const cmdLedger = operation({
         const stale = changedCheck(d.readLedger.run({ input: f }), snapshot.length, x.stream);
         if (stale) { h.say("  " + stale); continue; }
         const opening = checkOpening(snapshot, x.stream);
-        const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, stream: x.stream, cmd: chk, pk, opening } });
+        const pk = d.pkind.run({ input: chk }), r = await d.runCheck.run({ input: { m, stream: x.stream, cmd: chk, pk, opening, closedDw: !x.open && dwx } });
         if (r.notRun) { h.say(`  ${x.stream}${x.open ? "" : " (closed)"}: ${r.notRun} [${pk}]`); continue; }
         let nl = "";
         if (mayWrite) {
@@ -392,17 +397,21 @@ export const cmdLeg = operation({
     d.host.get().mkdir(posix.dirname(f));
     const free = await d.host.get().flock(`${f}.road.lock`, 20);
     if (free === "busy") throw new Die(`another take of a leg of ${m.p}/${m.s} runs now. Try again.`);
+    let notice = "";
     try {
       await d.host.get().refreshDoer?.();
       const role = d.gate.run({ input: { m, a: act } }).role;
       const current = d.readLedger.run({ input: f });
       if (current.length !== lines.length) throw new Die("the leg changed while waiting. Read the road and try again.");
-      const target = await reviewTarget(d.landed.git, m.wt, role, txt);
-      const changes = transition(current, all, line, role, d.caller.agentId, () =>
-        d.proven.run({ input: { st: d.lstate.run({ input: evidence(current, id, target) }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on", target);
+      const review = await reviewTarget(d.landed.git, m.dir, role, txt, () => !!d.host.get().farLeadOf?.(`${m.p}/${m.s}`), d.caller.farDoer);
+      const { target } = review;
+      notice = review.notice;
+      const changes = transition(current, all, line, role, d.caller.agentId, work =>
+        d.proven.run({ input: { st: d.lstate.run({ input: work }).filter(x => !x.open), leg: id } }), why => { throw new Die(why); }, d.cfg.mediator === "on", target);
       d.append.run({ input: { file: f, line, changes } });
     } finally { await free(); }
     d.host.get().out(`road ${m.p}/${m.s}: ${id} ${state}${under ? `, under ${under}` : ""}\n`);
+    if (notice) d.host.get().say(notice);
     // a leg that goes now: its 2 newest notes of this life, so the lead starts from what it learned (note-kinds, 12-04)
     if (state === "now") {
       const ns = d.legSpan.run({ input: { lines: [...lines, line], leg: id } }).notes;
@@ -521,6 +530,11 @@ export const cmdNote = operation({
       d.append.run({ input: { file: f, line, changes } });
       const n = lines.filter((l) => l.kind === "note" && l.leg === id).length + 1;
       d.host.get().out(`note ${m.p}/${m.s}: ${id} (${n} ${n === 1 ? "note" : "notes"})\n`);
+      const changed = missionChanged(txt);
+      if ((role === "lead" || role === "human") && !changed && /^decided: mission changed/i.test(txt))
+        d.host.get().say("Saved as a note. No legs reopened. To change the goal, use decided: mission changed: <new goal>");
+      const reset = changed ? changes.filter(l => l.kind === "leg" && l.review === "recheck").length : 0;
+      if (reset) d.host.get().say(`Mission changed: ${reset} done legs go back for a recheck.`);
     } finally { await free(); }
   },
 });

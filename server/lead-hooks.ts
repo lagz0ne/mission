@@ -39,8 +39,9 @@ export function lastText(entries: readonly Entry[], turnId: string): string | nu
 export interface TurnEnd { agent: { id: string; cwd: string; background: boolean }; turnId: string | null; outcome: { kind: string } }
 /** What the road nudge asks of Paseo. */
 export interface TurnIo {
-  /** the labels of the agent, and the text it ended the turn with (see lastText) */
-  turn(agentId: string, turnId: string): Promise<{ labels: Record<string, unknown>; text: string | null }>;
+  labels(agentId: string): Promise<Record<string, unknown> | undefined>;
+  /** The text the lead ended the turn with, and any fresher labels that came with it. */
+  turn(agentId: string, turnId: string): Promise<{ labels: Record<string, unknown> | undefined; text: string | null }>;
   send(agentId: string, text: string): Promise<void>;
 }
 
@@ -57,9 +58,13 @@ export function roadNudgeHook(cfg: () => Config, warn: (text: string) => void): 
       if (end.outcome.kind !== "completed" || end.turnId === null || end.agent.background) return;
       const c = cfg();
       // most agents end here, with no question to Paseo: they work in no project of the config file
-      if (projectOf(c, end.agent.cwd) === null) return;
-      const { labels, text } = await io.turn(id, end.turnId), L = leadHere(c, labels, end.agent.cwd);
-      if (!L || text === null) return;
+      const project = projectOf(c, end.agent.cwd);
+      if (project === null) return;
+      const lead = leadOf(await io.labels(id));
+      if (lead?.project !== project) return;
+      const { labels, text } = await io.turn(id, end.turnId);
+      const L = labels === undefined ? lead : leadOf(labels);
+      if (L?.project !== project || text === null) return;
       // the turn of a nudge shows the road it asked for: kept, so the next quiet turn needs none
       if (again) { roadSeen(c, L, text, id); return; }
       const say = roadNudge(c, L, text, id);

@@ -22,8 +22,6 @@ export const ADOPT_USE = `mission doer start|adopt <project>/<slug> … --review
 export const modelSays = (a: { provider?: string; model?: string | null; thinking?: string | null; mode?: string | null }): string =>
   `model ${a.provider ?? "?"}${a.model ? "/" + a.model : ""}, effort ${a.thinking ?? "?"}, mode ${a.mode ?? "?"}`;
 const ANY = ORDINALS.join("|");
-const SPLIT = new RegExp("(?:[;,]\\s*|\\s+)(?=(?:" + ANY + "):)", "i");
-const LABEL = new RegExp("(?:^|[;,]|\\s)\\s*(?:" + ANY + "):", "i");
 const MARKS = new RegExp("(?:^Doer|\\b(?:" + ANY + ")):", "gi");
 const SAVED = new RegExp("; (?:" + ANY + "): (.+?): ");
 
@@ -38,33 +36,43 @@ export function uniqueDoers<T extends { id: string }>(agents: readonly T[]): T[]
   return [...new Map(agents.map(a => [a.id, a])).values()];
 }
 
-export function slots(page: string) {
-  const line = /^Doer:.*$/m.exec(page)?.[0] ?? "";
-  const parts = line.split(SPLIT);
-  return ["Doer", ...ORDINALS].map(label => {
-    const items = parts.filter(p => p.toLowerCase().startsWith(label.toLowerCase() + ":"));
-    const m = items.length === 1 ? /^[^:]+:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})`?\s*(?:\((?:\d{4}-)?\d\d-\d\d(?:[ T]\d\d:\d\d)?\)|\(<date>\))?\s*(.*)$/i.exec(items[0] ?? "") : null;
-    return { id: m?.[1] ?? "", reason: m?.[2]?.trim() ?? "" };
-  });
-}
+/** The linked Stop hook carries this same parser, with no imports on that host. */
+export function doerLineParser(ORDINALS: readonly string[]) {
+  const ANY = ORDINALS.join("|");
+  const SPLIT = new RegExp("(?:[;,]\\s*|\\s+)(?=(?:" + ANY + "):)", "i");
+  const LABEL = new RegExp("(?:^|[;,]|\\s)\\s*(?:" + ANY + "):", "i");
+  function slots(page: string) {
+    const line = /^Doer:.*$/m.exec(page)?.[0] ?? "";
+    const parts = line.split(SPLIT);
+    return ["Doer", ...ORDINALS].map(label => {
+      const items = parts.filter(p => p.toLowerCase().startsWith(label.toLowerCase() + ":"));
+      const m = items.length === 1 ? /^[^:]+:\s*`?([0-9A-Za-z][0-9A-Za-z-]{6,79})`?\s*(?:\((?:\d{4}-)?\d\d-\d\d(?:[ T]\d\d:\d\d)?\)|\(<date>\))?\s*(.*)$/i.exec(items[0] ?? "") : null;
+      return { id: m?.[1] ?? "", reason: m?.[2]?.trim() ?? "" };
+    });
+  }
 
-const normalized = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
-/** The ids of the line, by place; "" for one with no reason of its own, or after a place that has none. */
-export function pageIds(page: string) {
-  const whys: string[] = [];
-  let ok = true;
-  return slots(page).map((s, i) => {
-    if (i === 0) return s.id;
-    const why = normalized(s.reason);
-    ok = ok && reason(s.reason) && !whys.includes(why);
-    whys.push(why);
-    return ok ? s.id : "";
-  });
-}
+  const normalized = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  /** The ids of the line, by place; "" for one with no reason of its own, or after a place that has none. */
+  function pageIds(page: string) {
+    const whys: string[] = [];
+    let ok = true;
+    return slots(page).map((s, i) => {
+      if (i === 0) return s.id;
+      const why = normalized(s.reason);
+      ok = ok && reason(s.reason) && !whys.includes(why);
+      whys.push(why);
+      return ok ? s.id : "";
+    });
+  }
 
-function reason(text: string) {
-  return !/[\r\n]/.test(text) && !LABEL.test(text) && (text.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length >= 2;
+  function reason(text: string) {
+    return !/[\r\n]/.test(text) && !LABEL.test(text) && (text.replaceAll("<why>", "").match(/\p{L}/gu) ?? []).length >= 2;
+  }
+
+  return { slots, pageIds, normalized, reason };
 }
+const { slots, pageIds, normalized, reason } = doerLineParser(ORDINALS);
+export { slots, pageIds };
 
 export function ordered(doers: readonly Entry[]) {
   return uniqueDoers(doers).sort((a, b) => (Date.parse(a.created) || 0) - (Date.parse(b.created) || 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));

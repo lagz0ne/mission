@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { Asked, didNotGo, named, observeRecovery, ofMission, recover, releaseRecovery, resting, standing, Stays, takeBack, unsafe } from "./doer-heal.ts";
+import { Asked, didNotGo, missedDoers, named, observeRecovery, ofMission, recover, releaseRecovery, resting, standing, Stays, stoppedOnAccount, takeBack, Unplaced, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -219,6 +219,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     const policy = (c: Config) => JSON.stringify([c.ledgerDir, c.projects, c.rotation, c.rotationStrategy, c.doerModes]);
     const approved = policy(now0), asked = now();
     const [reported, agents, have] = await Promise.all([port.usage?.().catch(e => { o.say?.(`accounts: ${name}: ${e instanceof Error ? e.message : String(e)}`); return null; }) ?? null, port.agents("all"), port.providers?.() ?? null]);
+    // agents("all") returns every page or throws. Archived agents are normally omitted.
+    memory.forgetWarnings(key, new Set(agents.filter(a => a.status !== "archived").map(a => a.id)));
     o.tools?.look(key, name, agents, asked);
     const once = (a: PortAgent, line: string, reason = line): void => {
       const mark = key + "\n" + a.id, on = a.provider ?? "", was = told.get(mark), said = was?.on === on ? was.said : [];
@@ -437,7 +439,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     }
     // Doers need more evidence than a lead. Use the same planners and host limits,
     // but keep their pending switches, resume messages and retries independent.
-    const doers: PortAgent[] = [], hands = agents.filter((a) => a.labels.role === "doer" && !mid.includes(a.id));
+    const warn = missedDoers(c, name, key, port, memory, leads, [...planned, ...goOn], once);
+    const doers: PortAgent[] = [], hands = agents.filter(a => !mid.includes(a.id) && (a.labels.role === "doer" || stoppedOnAccount(a)));
     const doerStays = (a: PortAgent, why: string): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} stays on ${a.provider}: ${why}`);
     const doerFault = (a: PortAgent, what: string, e: unknown): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} ${what}: ${wordsOf(e)}`, what + sameFault(wordsOf(e)));
     const observed = (a: PortAgent) => observeRecovery(c, key, port, a, (line, over) => { if (over) { told.delete(key + "\n" + a.id); o.say?.(line); } else once(a, line); });
@@ -448,6 +451,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const out = new Set<string>(), room = new Set<string>(), persons = new Map<string, string[]>();
       for (const a of hands) {
         try {
+          const reason = resting(a);
+          if (reason instanceof Unplaced && await warn(a, reason.message)) continue;
+          if (a.labels.role !== "doer") continue;
           // its labels first: what follows makes a path of them
           const its = !named(a) || mine(a);
           const [on] = its && a.provider ? await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } }) : [];
@@ -459,7 +465,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             // the Codex watch moves no doer. One that it moved while it had no role, and that was adopted since, is known by the memory's own id
             return await takeBack(c, key, port, a, now(), (to, first) => { if (first) memory.didNotGo(key, a.id, to); memory.takesOut(key, a.id); }) || memory.failed(key, port, a);
           })) continue;
-          const kept = memory.personHeld(key, a), why = resting(a) || (ids.includes(a.provider!) ? kept.why : a.provider + " is not an account of the rotation there");
+          if (its && reason === "" && !every(now0).includes(a.provider!) &&
+              await warn(a, a.provider + " is outside the rotation here. It will not resume automatically")) continue;
+          const kept = memory.personHeld(key, a), why = (reason instanceof Unplaced ? reason.message : reason) || (ids.includes(a.provider!) ? kept.why : a.provider + " is not an account of the rotation there");
           persons.set(a.id, kept.not);
           if (why === "" && its) doers.push(a);
           else if (out.has(a.id)) doerStays(a, why);
@@ -526,6 +534,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         } catch (e) {
           // a try after one that failed is said by how it went
           if (e instanceof Asked && "to" in proposal && memory.broke(key, a.id).some((b) => b.to === proposal.to)) continue;
+          if (e instanceof Unplaced && await warn(a, e.message)) continue;
           if (e instanceof Stays) { doerStays(a, e.message); continue; }
           if (await observed(a)) continue;
           doerFault(a, "waits for verified recovery", e);

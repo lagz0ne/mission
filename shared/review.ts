@@ -3,6 +3,28 @@ type Line = Record<string, unknown>;
 type Role = "human" | "lead" | "doer" | "reviewer" | "other";
 type Road = readonly { leg: string; state: string; text: unknown; waits: string[] | string | null }[];
 
+/** A local start in the main checkout can otherwise leave no ledger line. */
+export const RESTARTED = "restarted: mission start";
+/** Ledger order decides, even within one second. A linked start records its host
+ *  once the lead exists. Older local starts only recorded the checkout they took.
+ *  A checkout marked pending is preparation and still needs a successful start. */
+export function isParked(lines: readonly Line[]): boolean {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    // Before explicit restarts, a retained checkout or adoption left only the
+    // lead's road edits. Reporters also record outgoing sends. Incoming mail,
+    // notes and their generated rechecks or worker resumes prove no restart.
+    if (typeof l.by === "string" && l.by.startsWith("paseo-") && (l.kind === "sent" ||
+      (l.kind === "leg" && l.review !== "recheck" && (["done", "next", "ask", "cut"].includes(String(l.state)) ||
+        (l.state === "now" && !l.worker))))) return false;
+    if (l.kind !== "step" || (l.stream !== "-" && l.stream != null) || typeof l.text !== "string") continue;
+    if (l.text.startsWith("retired:")) return true;
+    if (l.text === RESTARTED || l.text === "host: here" || /^host: \S+ \((?:worktree|main folder) .+ there; gen \d+\)$/.test(l.text)) return false;
+    if (!l.pending && /^worktree: .+ on \S+$/.test(l.text)) return false;
+  }
+  return false;
+}
+
 export const noMail = "a doer sends no mail to another mission. Put it in your report to the lead.";
 export const noReviewerMail = "a reviewer sends no mail: its verdict goes to the lead. Put a question in your last message.";
 export const noDone = (key: string, id: string) =>
@@ -51,15 +73,33 @@ export async function checkedRun<T extends { rc: number }>(git: Git, tree: () =>
   return full(sha) && dir === tree() && sha === await clean() ? { ...result, checkedSha: sha } : result;
 }
 
-/** A ready request for a worktree commit outside main needs a checked SHA.
- *  Resolve short ids in the worktree, never by prefix comparison alone. */
-export async function reviewTarget(git: Git, wt: string | undefined, role: Role, text: string) {
+/** A linked lead's checks prove behavior only. Decide by the mission's active
+ *  lead record before consulting Git. At home even a main checkout must resolve
+ *  the requested commit, and a commit outside main needs its own checked SHA. */
+export async function reviewTarget(git: Git, dir: string, role: Role, text: string, linkedLead: () => boolean, farDoer = false) {
   const request = mark(text);
-  if (!wt || role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return "";
+  if (role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return { target: "", notice: "" };
+  if (linkedLead()) return { target: "", notice: "Home cannot see this commit. The lead must check it on the linked host." };
+  // A doer with its own remote grant cannot run even the Git lookup at home.
+  if (farDoer) return { target: "remote-doer", notice: "" };
   const id = String(request[2]).toLowerCase();
-  const sha = (await git(wt, ["rev-parse", "--verify", id + "^{commit}"]))?.trim() ?? "";
-  if (!full(sha) || !sha.startsWith(id)) return "unknown";
-  return await git(wt, ["merge-base", "--is-ancestor", sha, "origin/main"]) === null ? sha : "";
+  const sha = (await git(dir, ["rev-parse", "--verify", id + "^{commit}"]))?.trim() ?? "";
+  if (!full(sha) || !sha.startsWith(id)) return { target: "unknown", notice: "" };
+  const target = await git(dir, ["merge-base", "--is-ancestor", sha, "origin/main"]) === null ? sha : "";
+  return { target, notice: "" };
+}
+
+// A remote doer can name only a commit recorded at home. Even a failed check
+// can make a prefix ambiguous. The leg's current evidence decides whether it passed.
+function checkedCommits(lines: readonly Line[], prefix: string): Set<string> {
+  const matches = new Set<string>();
+  for (const l of lines) {
+    const sha = l.checkedSha;
+    if (l.kind !== "result" || l.proof !== "behavior" || typeof sha !== "string" || !full(sha) || !sha.startsWith(prefix)) continue;
+    matches.add(sha);
+    if (matches.size > 1) break;
+  }
+  return matches;
 }
 
 // Check the result in append order. Ledger times have second precision, and two takes can be in the same second.
@@ -97,8 +137,11 @@ export function evidence(lines: readonly Line[], id: string, target = "") {
   });
 }
 
+/** A question or a longer phrase about a change is just a note. */
+export const missionChanged = (text: string): boolean => /^decided: mission changed\s*(?:$|[:.,;(\p{Pd}])/iu.test(text);
+
 export function transition(lines: readonly Line[], road: Road, change: Line, role: Role, worker: string,
-  passed: () => boolean, fail: (why: string) => never, watch = false, target = ""): Line[] {
+  passed: (work: Line[]) => boolean, fail: (why: string) => never, watch = false, target = ""): Line[] {
   const id = String(change.leg), prior = latest(lines, id), old = road.find(l => l.leg === id);
   const lead = role === "lead" || role === "human";
   const result: Line[] = [change];
@@ -106,8 +149,9 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
   const next = (leg: string, text: unknown, state: string, review: string) =>
     ({ t: change.t, by: change.by, kind: "leg", leg, text, state, review });
   if (change.kind === "note") {
+    if (isParked(lines)) return result;
     const message = String(change.text);
-    if (lead && /^decided: mission changed\b/i.test(message)) {
+    if (lead && missionChanged(message)) {
       for (const l of road) {
         if (l.state === "done") pending.add(l.leg);
         if (l.state === "now" && latest(lines, l.leg)?.worker) {
@@ -133,10 +177,15 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
           (shipping || mark(prior.text)?.[2]?.toLowerCase() === request[2]?.toLowerCase());
         if (!canShip(old?.state ?? "", prior?.worker === worker && (prior.review === "building" || matching), !!blocked))
           return fail(`${id} is no longer yours to ship. Read the road and corrections.`);
-        if (!shipping && !passed()) {
+        if (!shipping && target === "remote-doer") {
+          const [sha, other] = checkedCommits(lines, request[2]!.toLowerCase());
+          if (other) return fail(`${request[2]} matches multiple checked commits at home. Use the full SHA.`);
+          if (!sha || !passed(evidence(lines, id, sha)))
+            return fail(`${id} needs a passing behavior check. Ask your lead to check ${request[2]} at home, then send this line again.`);
+        } else if (!shipping && !passed(evidence(lines, id, target))) {
           if (target && evidence(lines, id).some(l => l.kind === "result" && l.proof === "behavior" && l.res === "ok"))
             return fail(`${id} needs a passing check on this clean commit. Run the check again on ${request[2]}.`);
-          return fail(`${id} has no passing check since work began. Close a checked stream first.`);
+          return fail(`${id} has no passing behavior check since work began. Close a stream that runs tests or the app first.`);
         }
       } else if (!canTake(old?.state ?? "", !!blocked)) return fail(`${id} is not ready to take. Read the road.`);
       Object.assign(change, { worker, owner: change.by, task: prior?.task ?? old?.text,
@@ -151,7 +200,7 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
       if (change.state === "done" && prior?.review === "recheck" && change.text === prior.text)
         return fail(`${id}: record the result of rechecking this leg against the current mission.`);
       if (prior?.worker && change.state === "done" && old?.state !== "done" &&
-          !canFinish(prior.review === "ready" || prior.review === "recheck", prior.review === "recheck" || passed(), !!blocked))
+          !canFinish(prior.review === "ready" || prior.review === "recheck", prior.review === "recheck" || passed(evidence(lines, id)), !!blocked))
         return fail(`${id} needs a checked ready for check <sha> from its doer before review.`);
       if (prior?.review === "back" && change.state === "done")
         return fail(`${id} was returned. Have the doer take it and return checked work first.`);

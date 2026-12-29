@@ -7,6 +7,13 @@ import { tmpdir } from "node:os";
 import { loadConfig } from "../server/core/config.ts";
 import { serveLeadMcp, tokenStore, leadTokensFile } from "../server/lead-mcp.ts";
 import { doerAccess, doerCredentials } from "../server/remote-doer.ts";
+import { reviewTarget } from "../shared/review.ts";
+
+test("a remote handover never runs Git at home", async () => {
+  const git = (): never => { throw Error("unexpected Git lookup"); };
+  const target = await reviewTarget(git, "", "doer", "ready for check deadbeef", () => false, true);
+  expect(target.target).toBe("remote-doer");
+});
 
 test("a remote doer under a home lead writes only while its separate grant and live assignment agree", async () => {
   const dir = mkdtempSync(join(tmpdir(), "remote-doer-")), mission = "p/one", serverId = "srv-test", agentId = "ccccccc3-1111-4111-8111-111111111111";
@@ -61,6 +68,10 @@ test("a remote doer under a home lead writes only while its separate grant and l
     expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(false);
     edit = 0;
     expect(await post("leg", { mission, leg: "build", state: "now" })).toBe(true);
+    const beforeReady = readFileSync(ledger, "utf8"), sha = "a".repeat(40);
+    const ready = await access.run(token, ["leg", mission, "build", "now", "ready for check " + sha]);
+    expect(ready).toEqual({ code: 1, out: "", err: "mission: build needs a passing behavior check. Ask your lead to check " + sha + " at home, then send this line again.\n" });
+    expect(readFileSync(ledger, "utf8")).toBe(beforeReady);
     expect(await post("note", note)).toBe(true);
     expect(await post("open", { mission, leg:"build", stream:"build.1", text:"docs" })).toBe(true);
     expect(await post("log", { mission, stream:"build.1", text:"done" })).toBe(true);

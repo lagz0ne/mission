@@ -40,7 +40,7 @@ export const TOOLS: ToolSpec[] = [
   tool("ledger", "The open streams of a mission. verify: run the check of each open stream now and write the results. all: closed streams too.",
     { mission: M, verify: flag("Run each check now and write the result"), all: flag("Show closed streams too") }, (i) => [i.mission, ...on("--verify", i.verify), ...on("--all", i.all)]),
   tool("open", "Open a stream in the ledger of your mission: a new task, slice, ship or design round. The tool runs the check now; a check that passes before the work is refused.", STREAM, streamArgs),
-  tool("note", "Save a fact or human correction on one leg. The lead records approved changes with decided: mission changed.",
+  tool("note", "Save a fact or human correction on one leg. The lead records approved changes in this form: decided: mission changed: <new goal>.",
     { mission: M, leg: z.string(), text: z.string() }, (i) => [i.mission, i.leg, i.text]),
   tool("log", "Add a line to an open stream of your mission (a job started, a ship queued, a wait on the human), or a note of the mission with stream \"-\".", STREAM, streamArgs),
   tool("close", "Close a stream of your mission, with the reason (a sha or a task id). The tool runs its check and writes the result.", STREAM, streamArgs),

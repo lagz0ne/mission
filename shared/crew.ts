@@ -3,7 +3,7 @@
 // and the key the daemon keeps that one creation by. So a second start, a lost reply or a crash goes on with the same place and
 // makes no second agent. No file: a mission from before it, and the rules of that time hold.
 import type { Creation, LaunchStore } from "./home-launch.ts";
-import { bornAs, doerSince, MAX_DOERS, uniqueDoers } from "./doer-slots.ts";
+import { bornAs, doerSince, MAX_DOERS, slots, uniqueDoers } from "./doer-slots.ts";
 import { noneMade } from "./home-launch.ts";
 
 /** taken: nothing is made yet. making: its worktree may be there. placed: its worktree is there. starting: its agent may be
@@ -43,12 +43,19 @@ export function madeFor(all: readonly Listed[], a: Listed): string {
   return "";
 }
 /** Mission's word that it made this agent as a lead: its tag names the mission, and no other role. */
-export const bornLead = (a: Listed): boolean => { const t = bornAs(a); return typeof t.key === "string" && (t.role ?? "lead") === "lead"; };
+export function bornLead(a: Pick<Listed, "metadata">): boolean {
+  const tag = a.metadata?.mission;
+  return !!tag && typeof tag === "object" && "key" in tag && typeof tag.key === "string" && (!("role" in tag) || (tag.role ?? "lead") === "lead");
+}
 const byAge = (x: Listed, y: Listed): number => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 /** Did Mission give this agent a doer's place: by its birth tag, which an adopt writes too, or by the page's Doer: line (named). What
  *  its labels say is its own word, and who made it is no word at all: they give no place (crew-door). */
-export const placedDoer = (a: Pick<Listed, "id" | "metadata">, key: string, named: readonly string[]): boolean =>
-  (bornAs(a).key === key && bornAs(a).role === "doer") || named.some((n) => n.length >= 7 && a.id.startsWith(n));
+export function placedDoer(a: Pick<Listed, "id" | "metadata">, key: string, named: readonly string[]): boolean {
+  // Self-contained so the linked Stop hook can use it too.
+  const tag = a.metadata?.mission;
+  return (!!tag && typeof tag === "object" && "key" in tag && tag.key === key && "role" in tag && tag.role === "doer")
+    || named.some((n) => n.length >= 7 && a.id.startsWith(n));
+}
 /** The agents labelled as doers of a mission, the oldest first: what a stop, a set or a retire finds. Those with a place: placedDoer. */
 export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] => uniqueDoers(all.filter((a) => labelled(a, "doer", key) && (bornAs(a).key ?? key) === key)).sort(byAge);
 /** The reviewers of a mission, the oldest first: by the birth tag, which only Mission gives. A label alone makes none. */
@@ -91,10 +98,12 @@ export async function retireFacts(port: { workspaces(view: "all"): Promise<Retir
 /** A place names an exact agent. Check its current ownership before archiving,
  *  even if the page and the place still agree. */
 export function retireCrew<A extends Listed & { labels: Record<string, string>; status: string }>(
-  all: readonly A[], m: { p: string; s: string }, named: A | undefined, places: Places | "gone" | "bad",
+  all: readonly A[], m: { p: string; s: string }, named: A | undefined, handoff: string, places: Places | "gone" | "bad",
   leads: readonly string[], ours: (parent: string) => boolean, facts: RetireFacts,
 ) {
   const key = m.p + "/" + m.s, crew = typeof places === "string" ? [] : places;
+  // A page name alone warrants a warning, even without a reason. It grants no right to archive.
+  const names = slots(handoff).map(s => s.id).filter(Boolean);
   const archive = new Map<string, A>(), running: string[] = [];
   const child = (parent: string) => !!parent && (leads.includes(parent) || ours(parent));
   const agrees = (t: Record<string, unknown>) => (!t.key || t.key === key) && (!t.project || t.project === m.p) && (!t.slug || t.slug === m.s);
@@ -121,7 +130,7 @@ export function retireCrew<A extends Listed & { labels: Record<string, string>; 
     const page = named === a && (labelledHere || (!l.project && !l.mission && child(parent)));
     const candidate = place || page || reviewer || verified || (labelledHere && l.role === "doer");
     if (candidate && eligible(a, place)) archive.set(a.id, a);
-    else if (a.status === "running" && (candidate || bornHere || child(parent)))
+    else if (a.status === "running" && (candidate || bornHere || child(parent) || names.some(id => a.id.startsWith(id))))
       running.push(`still running: agent ${a.id}` + (parent ? ` (parent ${parent})` : ""));
   }
   return { archive: [...archive.values()], running };

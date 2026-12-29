@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { isParked, RESTARTED } from "../../shared/review.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope, resource } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
@@ -1068,3 +1069,51 @@ test("adopt: a chat here does not become the lead while the lead is on B", inWor
     expect(ledger()).toContain('"text":"host: here"');
   }));
 }
+
+for (const core of ["run", "old", "linked"] as const) test(core + ": a retired mission keeps notes without moving legs until start", inWorld(async w => {
+  const file = join(w.led, "gamma/far.jsonl"), meta = { t: "2026-12-14T10:00:00Z", by: "human" };
+  const before = [
+    { ...meta, kind: "leg", leg: "a", state: "now", text: "work" },
+    { ...meta, kind: "leg", leg: "ask-b", state: "ask", text: "Pick?" },
+    { ...meta, by: "paseo-d", kind: "leg", leg: "c", state: "now", text: "build c", worker: "d1", owner: "paseo-d", task: "build c", review: "building" },
+    { ...meta, kind: "leg", leg: "c", state: "done", text: "done", worker: "d1", owner: "human", task: "build c", review: "accepted" },
+    { ...meta, kind: "step", stream: "-", text: "retired: 0 open streams parked; claims freed: none" },
+  ];
+  writeFileSync(file, before.map(x => JSON.stringify(x) + "\n").join(""));
+  const lines = () => readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l));
+  const note = async (text: string) => expect((await w.run("note", KEY, "c", text)).code).toBe(0);
+  for (const text of ["human: yes A", "decided: mission changed", "found: a fact"]) await note(text);
+  expect(lines().slice(before.length).map(l => [l.kind, l.text])).toEqual([
+    ["note", "human: yes A"], ["note", "decided: mission changed"], ["note", "found: a fact"],
+  ]);
+  if (core === "linked") await w.startB();
+  else expect((await w[core]("start", KEY)).code).toBe(0);
+  await note("human: try B");
+  expect(lines().at(-1)).toMatchObject({ kind: "leg", leg: "c", state: "now", review: "building", worker: "d1" });
+}));
+
+const parkedStep = { t: "2026-12-14T10:00:00Z", by: "human", kind: "step", stream: "-", text: "retired: parked" };
+test("old retained checkout and reporter work show a live lead, unlike notes and incoming mail", () => {
+  const agent = { by: "paseo-1234567" };
+  const quiet = [parkedStep, { ...agent, kind: "msg" }, { ...agent, kind: "note", text: "human: fix" },
+    { by: "human", kind: "note", text: "decided: mission changed" }, { ...agent, kind: "leg", state: "now", worker: "d" }];
+  expect(isParked(quiet)).toBe(true);
+  for (const work of [{ kind: "leg", state: "done" }, { kind: "leg", state: "next" }, { kind: "sent" }]) {
+    const live = [...quiet, { ...agent, ...work }];
+    expect(isParked(live)).toBe(false);
+    expect(isParked([...live, parkedStep])).toBe(true);
+  }
+});
+for (const core of ["run", "old"] as const) for (const action of ["adopt", "reporter"])
+  test(core + ": " + action + " records a restart of a parked mission", inWorld(async w => {
+    const file = join(w.led, action === "adopt" ? "gamma/far.jsonl" : "gamma/reporter.jsonl");
+    writeFileSync(file, JSON.stringify(parkedStep) + "\n");
+    if (action === "adopt") {
+      chatHere(w);
+      expect((await (core === "run" ? adopt(w) : w.oldAs("c4a70001", "adopt", KEY))).code).toBe(0);
+    } else {
+      expect((await w[core]("reporter", "gamma")).code).toBe(0);
+      expect((await w[core]("reporter", "gamma")).code).toBe(0);
+    }
+    expect(readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l).text)).toEqual([parkedStep.text, RESTARTED]);
+  }));

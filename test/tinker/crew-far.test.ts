@@ -120,7 +120,10 @@ function world(o: { ownTree?: boolean } = {}) {
   /** The mission command as the lead there calls it; me: a doer there, by its lead's token; says: what the command there read of its label. */
   const app = async (argv: string[], me = "", says = ""): Promise<{ code: number; out: string; err: string }> => {
     const said = { out: "", err: "" };
-    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, ...(w.noLock ? { flock: async () => async () => {} } : {}), termOn, farLeadOf: (k: string) => (k === KEY ? { agentId: LEAD, serverId: "far", name: "far" } : null),
+    const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, ...(w.noLock ? { flock: async () => async () => {} } : {}), termOn,
+      // Run the check in the linked lead's actual checkout, with the usual remote result (no checkedSha).
+      checkOn: (_far, cmd, seconds) => disk.check(at, cmd, seconds),
+      farLeadOf: (k: string) => (k === KEY ? { agentId: LEAD, serverId: "far", name: "far" } : null),
       out: (t) => { said.out += t; }, say: (t) => { said.out += t + "\n"; }, err: (t) => { said.err += t; } }) });
     const P = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: home, close: async () => {} }) }) });
     const a = missionApp({ cfg: { ...loadConfig({ HOME: dir, MISSION_CONFIG: join(dir, "config.json") }), cacheDir: join(dir, "cache") }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: P }) });
@@ -696,4 +699,39 @@ test("a reviewer on a linked host: its own commit there, and a log that git ther
   expect([w.lines().length, w.sent.length]).toEqual([n, 0]);
   git(tree, "reset", "-q", "--hard", sha);
   well(await verdict(sha));
+});
+
+test("a linked doer's passing check hands a commit unknown at home to the lead without attesting it", async () => {
+  const w = world(), home = join(w.dir, "proj");
+  w.merged = true;
+  git(home, "init", "-q", "-b", "main");
+  well(await w.app(["leg", KEY, "road", "next", "the work"]));
+  well(await w.start(1));
+  const id = w.doers()[0]!.id;
+  const doer = (...argv: string[]) => w.app(argv, id);
+  well(await doer("leg", KEY, "road", "now"));
+  well(await doer("open", KEY, "road.test", "change", "--leg", "road", "--check", "nice bun test ./change.test.ts"));
+  writeFileSync(join(w.wt, "change.test.ts"), 'import { expect, test } from "bun:test"; test("there", async () => expect(await Bun.file("a.txt").text()).toBe("a\\n"));');
+  git(w.wt, "add", "change.test.ts");
+  git(w.wt, "commit", "-q", "-m", "only on the linked host");
+  const sha = git(w.wt, "rev-parse", "HEAD").trim();
+  expect(git(w.wt, "status", "--porcelain")).toBe("");
+  expect(() => git(home, "rev-parse", "--verify", sha + "^{commit}")).toThrow();
+  const handover = () => doer("leg", KEY, "road", "now", "ready for check " + sha);
+  const early = await handover();
+  expect(early.code).toBe(1);
+  expect(early.err).toContain("no passing behavior check since work began");
+  expect(early.out).not.toContain("Home cannot see");
+  well(await doer("close", KEY, "road.test", sha));
+  const rows = () => readFileSync(w.ledger, "utf8").trim().split("\n").map(l => JSON.parse(l));
+  const result = rows().at(-1);
+  expect(result).toMatchObject({ kind: "result", proof: "behavior", res: "ok" });
+  expect(result).not.toHaveProperty("checkedSha");
+  const n = rows().length;
+  const ready = well(await handover());
+  expect(ready.out.trim().split("\n")).toEqual([
+    "road proj/one: road now", "Home cannot see this commit. The lead must check it on the linked host.",
+  ]);
+  expect(rows().slice(n)).toMatchObject([{ kind: "leg", review: "ready", text: "ready for check " + sha }]);
+  expect(rows().some(l => l.checkedSha !== undefined)).toBe(false);
 });

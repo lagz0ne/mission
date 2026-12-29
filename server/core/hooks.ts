@@ -8,7 +8,8 @@ import { HIDDEN_PREFIX } from "../../shared/hidden-lines.ts";
 import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { markOf, minuteOf, newRoad, printsAt, printsFile, type Road, takeLine } from "../../shared/road-mark.ts";
 import type { Config } from "./config.ts";
-import { agentFiles, agentRecords } from "./ctx.ts";
+import { runningHand } from "./pair.ts";
+import { agentFiles, agentRecords, pageHands } from "./ctx.ts";
 import { S } from "./jq.ts";
 import { type Leg, type Line, legs, lstate, namedFor, readLedger, wordFor } from "./ledger.ts";
 import { putWhole, textAt } from "./road-print.ts";
@@ -155,16 +156,14 @@ function roadOnce(cfg: Config, L: Lead, facts: TurnFacts): () => Road {
   return () => (got ??= roadOf(cfg, L, facts.end !== null || facts.shown !== undefined));
 }
 
-/** Does a doer or a worker of this mission run now: an agent with the label role=doer (docs/research/mediator-2/doer.md)
- *  or role=worker (worker.md), and this project and mission, running, by the record Paseo keeps of it on disk in one of the homes.
+/** A labelled worker, reviewer or doer, or one placed by birth or by the mission page.
  *  Only a home whose daemon runs counts (live): a daemon that stopped leaves records that say "running" for good. */
 function workerRuns(cfg: Config, L: Lead, homes: readonly string[], live: (home: string) => boolean): boolean {
+  const ids = pageHands(cfg, L.project, L.mission);
   for (const home of homes) if (live(home)) for (const f of agentFiles({ ...cfg, paseoHome: home, otherHome: "" }, (n) => n.endsWith(".json"))) {
     try {
       const text = readFileSync(f, "utf8");
-      if (!text.includes('"worker"') && !text.includes('"doer"') && !text.includes('"reviewer"')) continue;
-      const r = JSON.parse(text), l = r.labels ?? {};
-      if ((l.role === "doer" || l.role === "reviewer" || l.role === "worker") && l.project === L.project && l.mission === L.mission && !r.archivedAt && (r.lastStatus === "running" || r.lastStatus === "initializing")) return true;
+      if (runningHand(JSON.parse(text), L.project, L.mission, ids)) return true;
     } catch { /* a record that does not read is no worker */ }
   }
   return false;

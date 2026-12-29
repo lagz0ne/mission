@@ -62,7 +62,14 @@ export function withCheckFolders(gold: Gold): Gold {
 /** A retire writes the ledger only after its leads are archived (the human's yes 12-08, road-loop lifecycle; in the plugin's core too since
  *  the "retired" line wakes the project's chat, 12-27): where the bash CLI's pause or archive failed, it had already written its retired
  *  line. In both cores. */
-export const unwritten = (name: string, gold: Gold): Gold => withCheckFolders({ ...gold, wrote: Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f))) });
+export const unwritten = (name: string, gold: Gold): Gold => {
+  const wrote = Object.fromEntries(Object.entries(gold.wrote).filter(([f]) => !(UNWRITTEN[name] ?? []).includes(f)));
+  // The reporter case starts alpha again after retiring it, in both cores.
+  if (name === "reporter") wrote["alpha/reporter.jsonl"] += JSON.stringify({
+    t: "2026-12-01T04:00:00Z", by: "human", stream: "-", kind: "step", text: "restarted: mission start",
+  }) + "\n";
+  return withCheckFolders({ ...gold, wrote });
+};
 const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/muke-zamur.jsonl", "beta/juted.jsonl"], "Paseo fails metadata, a workspace and a schedule": ["alpha/muke-zamur.jsonl"] };
 /** The lifecycle fixes (the human's yes 12-08, road-loop lifecycle), applied to a whole golden case:
  *  - a new lead takes the gen after the highest any lead of its mission had (the bash CLI wrote 1): after a closed lead
