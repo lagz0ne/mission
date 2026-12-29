@@ -5,7 +5,8 @@ This mission runs on Mission's own Paseo since 28 December, 16:16 UTC. The branc
 Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 
 **The lead moves to Codex after release 51 is live.** The human, 02:57 UTC: "when the claude is about to be 50% of its usage, swap the role with codex. So codex to
-be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on". At 04:26 UTC an order to move at once came and was taken back:
+be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on". **Limit: at 98 % of the shared Claude login's week the lead stops at a clean point, also if 51 is not live** (reporter, 05:10 UTC; it stood at 96 %).
+Then the new lead finishes 51 from the table below. At 04:26 UTC an order to move at once came and was taken back:
 "nvm, missed 5 hours with weekly". So the old order holds: release 51 first. The reporter says so before it starts. Commit often until then.
 Retire then archives both doers and the reviewer. If you read this as the new lead, that is you:
 1. Read `mission road mission/app`, then the newest notes of `switch-speed` and `answer-send`.
@@ -46,7 +47,9 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | Review of Astra | PASS on `24b42b0f`; later commits are tests and `tinker.graph` only, read by the lead |
    | `tinker check --no-tests` | clean on `49dc0ce3` |
    | Server tests, part 1 of 9 | green on `49dc0ce3`, 1288 of 1288, 04:24 UTC |
-   | Browser parts 1 to 8 of 9, and the join with `--write` | 1 to 4 green on 29 December, 04:49 UTC, the rest runs; files in `$cache/m-live-checks/tinker-parts.uk19Hb` |
+   | Browser parts 1 to 7 of 8, one at a time | green on `49dc0ce3` at the first try, 05:00 UTC; files and logs in `$cache/m-live-checks/tinker-parts.uk19Hb` |
+   | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); the mend is two lines in `offline-socket.test.tsx` |
+   | Next command | `switch-speed/tinker-parts.sh <full sha> $cache/m-live-checks/tinker-parts.uk19Hb`, with that sha written in the folder's file `sha`: part 8 and the join |
    | Full release check, push to main, ship, live look, times for the human | open |
 
    Three whole `tinker check` runs on this branch ended red at one test over its time limit, each time another one, on a box with much disk wait. Run alone they are
