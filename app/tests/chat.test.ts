@@ -1097,7 +1097,7 @@ test("a held older page is dropped when the stream trims the line it belongs to"
   }
   fake.before[81] = pageOf(range(21, 80), true);
   fake.before[21] = pageOf(range(1, 20), false);
-  fake.before[22] = pageOf(range(1, 20), false);
+  fake.before[22] = pageOf(range(1, 21), false);
 
   const readTimeline = fake.link.timeline.bind(fake.link);
   const held = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
@@ -1126,6 +1126,10 @@ test("a held older page is dropped when the stream trims the line it belongs to"
   const again = feed.back();
   await tab.draw();
   expect(await again).toBe(true);
+  const after = [...live.resolve(lines.where({ agent: "a1" })).get()].map((one) => Number(one.id)).sort((a, b) => a - b);
+  expect(after[0]).toBe(1);
+  expect(after.at(-1)).toBe(421);
+  expect(after.every((id, at) => at === 0 || id === (after[at - 1] ?? 0) + 1)).toBe(true);
   expect(fake.behind.at(-1)).toEqual({ epoch: "e1", seq: 22 });
 
   chat.release();
