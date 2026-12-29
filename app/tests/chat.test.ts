@@ -1086,6 +1086,7 @@ test("a held older page is dropped when the stream trims the line it belongs to"
     Array.from({ length: to - from + 1 }, (_, at) => user(from + at));
   const fake = fakeDaemon();
   fake.head.page = pageOf(range(401, 420), true);
+
   for (const [at, from, to] of [
     [401, 321, 400],
     [321, 241, 320],
@@ -1097,29 +1098,36 @@ test("a held older page is dropped when the stream trims the line it belongs to"
   fake.before[81] = pageOf(range(21, 80), true);
   fake.before[21] = pageOf(range(1, 20), false);
   fake.before[22] = pageOf(range(1, 20), false);
+
   const readTimeline = fake.link.timeline.bind(fake.link);
   const held = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
   let hold = false;
   fake.link.timeline = async (agent, limit, after, earlier, server) => {
     if (hold && earlier?.seq === 21) return await held.promise;
+
     return await readTimeline(agent, limit, after, earlier, server);
   };
+
   const { live, tab } = await start(fake);
   const chat = openChat(live);
   await tab.draw();
   await expect.poll(() => live.resolve(lines.where({ agent: "a1" })).get().length).toBe(400);
+
   const feed = await live.resolve(follow({ agent: "a1" })).get();
   hold = true;
   const page = feed.back();
   fake.emit(streamed(421, timeline({ type: "user_message", text: "New", messageId: "u421" })));
   await expect.poll(() => tab.pending()).toBeGreaterThan(0);
   await tab.draw();
+
   held.resolve(pageOf(range(1, 20), false));
   expect(await page).toBe(false);
+
   const again = feed.back();
   await tab.draw();
   expect(await again).toBe(true);
   expect(fake.behind.at(-1)).toEqual({ epoch: "e1", seq: 22 });
+
   chat.release();
   await live.close();
 });

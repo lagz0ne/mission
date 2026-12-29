@@ -893,8 +893,10 @@ const following = resource({
         const page = await timeline
           .run({ input: { agent, ...where, limit, before: { epoch, seq: first.at } } })
           .catch((error: unknown) => String(error));
-        if (closed || mine !== opened || typeof page === "string" || page.reset) return false;
-        if (shown[0]?.id !== first.id) return false;
+        const usable = () =>
+          !closed && mine === opened && typeof page !== "string" && !page.reset && shown[0]?.id === first.id;
+        if (!usable()) return false;
+        if (typeof page === "string") return false;
 
         // a "Compacting…" whose end the chat already shows, or that this page ends below it, is that end: Paseo keeps both
         const later = [
@@ -912,14 +914,18 @@ const following = resource({
               ),
           )
           .map(lineOf);
-        const kept = grow ? made : made.slice(Math.max(0, made.length - Math.max(0, cap - shown.length)));
+        const keepOnly = () =>
+          grow ? made : made.slice(Math.max(0, made.length - Math.max(0, cap - shown.length)));
+        const kept = keepOnly();
         shown.unshift(...kept);
         // one write with one copy of the cell for the whole page (setMany, Core ADR 0211)
         const wrote = feed.together(() => {
           if (kept.length) lines.setMany(kept);
         });
+        const nextOlder = () =>
+          (page.hasOlder || kept.length < made.length) && made.length > 0;
         if (grow) cap += kept.length;
-        older = (page.hasOlder || kept.length < made.length) && made.length > 0;
+        older = nextOlder();
         return wrote && kept.length > 0;
       },
 
