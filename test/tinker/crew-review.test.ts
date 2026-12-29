@@ -739,7 +739,7 @@ test("the change", async () => expect((await Bun.file("code.ts").text()).trim())
   expect(w.lines().at(-1)).toMatchObject({ kind: "result", proof: "behavior", res: "ok", landed: false });
   well(await run(id, ready));
   const done = ["leg", KEY, "build", "done", "checked " + sha];
-  no(await run(LEAD, done), "build needs a checked ready for check <sha> from its doer before review.");
+  no(await run(LEAD, done), `build is ready for review. Before marking it done, make sure ${sha} is on origin/main and rerun the behavior check.`);
   expect(well(await run(LEAD, ["road", KEY])).out).toContain("0 proven by a run");
   git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
   well(await w.app(id, ["open", KEY, "build.test", "recheck on main", "--leg", "build"]));

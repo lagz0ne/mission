@@ -200,8 +200,11 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
       if (change.state === "done" && prior?.review === "recheck" && change.text === prior.text)
         return fail(`${id}: record the result of rechecking this leg against the current mission.`);
       if (prior?.worker && change.state === "done" && old?.state !== "done" &&
-          !canFinish(prior.review === "ready" || prior.review === "recheck", prior.review === "recheck" || passed(evidence(lines, id)), !!blocked))
+          !canFinish(prior.review === "ready" || prior.review === "recheck", prior.review === "recheck" || passed(evidence(lines, id)), !!blocked)) {
+        if (prior.review === "ready")
+          return fail(`${id} is ready for review. Before marking it done, make sure ${mark(prior.text)?.[2]} is on origin/main and rerun the behavior check.`);
         return fail(`${id} needs a checked ready for check <sha> from its doer before review.`);
+      }
       if (prior?.review === "back" && change.state === "done")
         return fail(`${id} was returned. Have the doer take it and return checked work first.`);
       if (change.state === "next" && (watch || prior?.worker || prior?.review === "back")) change.review = prior?.worker || prior?.review === "back" ? "back" : "next";
