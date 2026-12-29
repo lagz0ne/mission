@@ -1,8 +1,8 @@
 import { ws } from "@tinkered/bun/client";
 import { capsule, isEventFor, tag, transport } from "@tinkered/core";
-import { linkNoteEvent, socketEvent } from "@/shell/connection";
 
 import { builds } from "@/shell/build";
+import { linkNoteEvent, socketEvent } from "@/shell/connection";
 
 // The served build is unknown until the first socket reply. Seed that state so the
 // scope can show the page's data immediately, still watching for updates and faults.

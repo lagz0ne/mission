@@ -307,7 +307,6 @@ test("a socket dialed while hidden is dropped at once when the tab shows, not af
   }
 });
 
-
 test("reconnect: messages keep a slow line alive while they come and the reply lands at 9 s", async () => {
   const { server, close, dropped, pass, wire, rounds } = await open();
   try {

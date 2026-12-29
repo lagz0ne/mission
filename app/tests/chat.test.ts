@@ -8,7 +8,6 @@ import { bridge } from "@/paseo/bridge";
 import type { Daemon, TimelineMessage } from "@/paseo/daemon";
 import { farDoers, farLeads } from "@/paseo/far";
 import { chatPlaces } from "@/paseo/far-homes";
-import { homes } from "@/paseo/homes";
 import {
   feeds,
   firstPage,
@@ -23,6 +22,7 @@ import {
   stepsOf,
 } from "@/paseo/feed";
 import { finds } from "@/paseo/find";
+import { homes } from "@/paseo/homes";
 import type { Host } from "@/paseo/host";
 import { screen, type Screen } from "@/paseo/screen";
 import { slashes, unslashed } from "@/paseo/slash";
@@ -1060,7 +1060,9 @@ test("a first look without the agent's words stops at 400 lines", async () => {
   await tab.draw();
   held.resolve(pageOf(range(21, 80), true));
   await expect.poll(() => live.resolve(lines.where({ agent: "a1" })).get().length).toBe(400);
-  const kept = [...live.resolve(lines.where({ agent: "a1" })).get()].map((one) => Number(one.id)).sort((a, b) => a - b);
+  const kept = [...live.resolve(lines.where({ agent: "a1" })).get()]
+    .map((one) => Number(one.id))
+    .sort((a, b) => a - b);
   expect(kept[0]).toBe(22);
   expect(kept.every((id, at) => at === 0 || id === (kept[at - 1] ?? 0) + 1)).toBe(true);
   const asks = fake.limits.length;
@@ -1126,7 +1128,9 @@ test("a held older page is dropped when the stream trims the line it belongs to"
   const again = feed.back();
   await tab.draw();
   expect(await again).toBe(true);
-  const after = [...live.resolve(lines.where({ agent: "a1" })).get()].map((one) => Number(one.id)).sort((a, b) => a - b);
+  const after = [...live.resolve(lines.where({ agent: "a1" })).get()]
+    .map((one) => Number(one.id))
+    .sort((a, b) => a - b);
   expect(after[0]).toBe(1);
   expect(after.at(-1)).toBe(421);
   expect(after.every((id, at) => at === 0 || id === (after[at - 1] ?? 0) + 1)).toBe(true);
@@ -2005,15 +2009,17 @@ test("a chat's old answer in flight is not drawn when its server really differs"
   let asks = 0;
   const other = JSON.parse(JSON.stringify(page));
   other.entries = [
-    { seqStart: 20, timestamp: "t20", item: { type: "user_message", text: "Other", messageId: "u20" } },
+    {
+      seqStart: 20,
+      timestamp: "t20",
+      item: { type: "user_message", text: "Other", messageId: "u20" },
+    },
     { seqStart: 21, timestamp: "t21", item: { type: "assistant_message", text: "Server." } },
   ];
   other.endCursor = { epoch: "e2", seq: 21 };
   fake.link.timeline = (...args) => {
     asks += 1;
-    return asks === 1
-      ? firstRead.promise
-      : Promise.resolve(other);
+    return asks === 1 ? firstRead.promise : Promise.resolve(other);
   };
   const { live, tab } = await start(fake);
   const first = switchTo(live, "a1");

@@ -51,6 +51,20 @@ async function socketDialer(events: EventTarget) {
   return { app, dial };
 }
 
+function firstDialProbe() {
+  return capsule({
+    label: "test.socket.probe",
+    hooks: {
+      async start({ run, next }) {
+        await run(ws.client.call, { input }, { role: "worker", explain: "first dial" }).catch(
+          () => undefined,
+        );
+        return next();
+      },
+    },
+  });
+}
+
 test("offline reload suspends watches, fails calls unsent and resumes only live watches", async () => {
   const sent: string[] = [];
   const app = await tab(sent);
@@ -373,21 +387,21 @@ test("a visible restored page resumes watches when a sleeping tab missed online"
   }
 });
 
-
 test("a new socket opening ends a failed handshake's pause at once and aborts the running health look", async () => {
   const events = new EventTarget();
   const clock = makeTestClock({ now: 0 });
   const sent: string[] = [];
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   const app = await tab(sent, events, clock);
-  const probe = vi.spyOn(window, "fetch").mockImplementation((_url, init) =>
-    new Promise<Response>((_done, reject) => {
-      init?.signal?.addEventListener(
-        "abort",
-        () => reject(new DOMException("aborted", "AbortError")),
-        { once: true },
-      );
-    }),
+  const probe = vi.spyOn(window, "fetch").mockImplementation(
+    (_url, init) =>
+      new Promise<Response>((_done, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("aborted", "AbortError")),
+          { once: true },
+        );
+      }),
   );
 
   try {
@@ -422,15 +436,25 @@ test("a new socket opening ends a failed handshake's pause at once and aborts th
 
 test("a hidden dial closed while the page stays hidden is a failed handshake", async () => {
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = { generation: 0 };
+  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = {
+    generation: 0,
+  };
   const handshakes = new EventTarget();
   const failed: string[] = [];
   handshakes.addEventListener("failed", () => void failed.push("failed"));
   const { app, dial } = await socketDialer(handshakes);
 
   try {
-    const socket = dial("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
-    await new Promise<void>((done) => socket.addEventListener("close", () => done(), { once: true }));
+    const socket = dial(
+      "ws://127.0.0.1:59999",
+      wire,
+      handshakes,
+      true,
+      (one) => new WebSocket(one),
+    );
+    await new Promise<void>((done) =>
+      socket.addEventListener("close", () => done(), { once: true }),
+    );
 
     expect(failed).toEqual(["failed"]);
   } finally {
@@ -441,23 +465,41 @@ test("a hidden dial closed while the page stays hidden is a failed handshake", a
 
 test("a hidden dial closed on the show is not a failed handshake; the next shown dial reports its own failure", async () => {
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
-  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = { generation: 0 };
+  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = {
+    generation: 0,
+  };
   const handshakes = new EventTarget();
   const failed: string[] = [];
   handshakes.addEventListener("failed", () => void failed.push("failed"));
   const { app, dial } = await socketDialer(handshakes);
 
   try {
-    const hidden = dial("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
+    const hidden = dial(
+      "ws://127.0.0.1:59999",
+      wire,
+      handshakes,
+      true,
+      (one) => new WebSocket(one),
+    );
     // shown before the dial's close arrives: our own drop on the show
     visibility.mockReturnValue("visible");
-    await new Promise<void>((done) => hidden.addEventListener("close", () => done(), { once: true }));
+    await new Promise<void>((done) =>
+      hidden.addEventListener("close", () => done(), { once: true }),
+    );
 
     expect(failed).toEqual([]);
 
     // a shown dial that closes before opening reports a failed handshake
-    const shown = dial("ws://127.0.0.1:59999", wire, handshakes, false, (one) => new WebSocket(one));
-    await new Promise<void>((done) => shown.addEventListener("close", () => done(), { once: true }));
+    const shown = dial(
+      "ws://127.0.0.1:59999",
+      wire,
+      handshakes,
+      false,
+      (one) => new WebSocket(one),
+    );
+    await new Promise<void>((done) =>
+      shown.addEventListener("close", () => done(), { once: true }),
+    );
 
     expect(failed).toEqual(["failed"]);
   } finally {
@@ -511,17 +553,9 @@ test("a hidden dial that never opens does not grow the health delay: an open end
 });
 
 test("the first dial goes out when ws.client starts after offlineSocket, as browser.tsx does", async () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
   const link: { events: EventTarget; dial?: Dial } = { events: new EventTarget() };
   let dials = 0;
-  const probe = capsule({
-    label: "test.socket.probe",
-    hooks: {
-      async start({ run, next }) {
-        await run(ws.client.call, { input }, { role: "worker", explain: "first dial" }).catch(() => undefined);
-        return next();
-      },
-    },
-  });
   const app = await createScope({
     capsules: [
       exits({ store: localStorage }),
@@ -535,12 +569,14 @@ test("the first dial goes out when ws.client starts after offlineSocket, as brow
           return dial(url, { generation: 0 }, link.events, false, (one) => new WebSocket(one));
         },
       }),
-      probe,
+      firstDialProbe(),
     ],
   }).ready;
+
   try {
     expect(dials).toBe(1);
   } finally {
+    online.mockRestore();
     await app.close();
   }
 });
@@ -566,7 +602,9 @@ test("accept and close five times backs off 0.5, 1, 2, 4, 5 s; one message prove
   });
   const dial = link.dial;
   if (!dial) throw new Error("no socket dial");
-  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = { generation: 0 };
+  const wire: { current?: EventTarget; generation: number; dialedHidden?: boolean } = {
+    generation: 0,
+  };
   const make = () => new EventTarget();
   const wait = async (ms: number, before: number, count: number) => {
     clock.advance(ms - 1);

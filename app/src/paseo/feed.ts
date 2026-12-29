@@ -257,9 +257,9 @@ const listedOf = operation({
     const mine = (rows: readonly Agent[]) => rows.find((one) => one.id === input.agent);
     if (!input.server) return mine(agents.get());
 
-    const far = rows.get().find(
-      (one) => one.server === input.server && one.agent.id === input.agent,
-    );
+    const far = rows
+      .get()
+      .find((one) => one.server === input.server && one.agent.id === input.agent);
     if (far) return far.stale ? undefined : far.agent;
     const view = views.get()[input.server];
     return view && !view.out ? mine(view.agents) : undefined;
@@ -894,7 +894,11 @@ const following = resource({
           .run({ input: { agent, ...where, limit, before: { epoch, seq: first.at } } })
           .catch((error: unknown) => String(error));
         const usable = () =>
-          !closed && mine === opened && typeof page !== "string" && !page.reset && shown[0]?.id === first.id;
+          !closed &&
+          mine === opened &&
+          typeof page !== "string" &&
+          !page.reset &&
+          shown[0]?.id === first.id;
         if (!usable()) return false;
         if (typeof page === "string") return false;
 
@@ -922,8 +926,7 @@ const following = resource({
         const wrote = feed.together(() => {
           if (kept.length) lines.setMany(kept);
         });
-        const nextOlder = () =>
-          (page.hasOlder || kept.length < made.length) && made.length > 0;
+        const nextOlder = () => (page.hasOlder || kept.length < made.length) && made.length > 0;
         if (grow) cap += kept.length;
         older = nextOlder();
         return wrote && kept.length > 0;

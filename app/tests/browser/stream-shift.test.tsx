@@ -508,7 +508,6 @@ test("scrolling up through a long chat, older pages coming in, moves nothing the
   // ~13 s alone on a free box (main, 12-15), past the 15 s default when a full check shares it: room for that.
 }, 60_000);
 
-
 test("opening a long chat asks once for 20 items and draws the last line", async () => {
   const side = history(400);
   const chat = await mount(side, "Line 400", 401 - openItems);

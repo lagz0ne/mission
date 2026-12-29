@@ -72,7 +72,13 @@ const app = createScope({
       socket: (url) => {
         const dial = socketLink.dial;
         if (!dial) throw new Error("socket dial not ready");
-        return dial(url, wire, handshakes, document.visibilityState === "hidden", (one) => new WebSocket(one));
+        return dial(
+          url,
+          wire,
+          handshakes,
+          document.visibilityState === "hidden",
+          (one) => new WebSocket(one),
+        );
       },
     }),
     // The board: the missions, live from the server, which follows the ledgers; one mission in full.

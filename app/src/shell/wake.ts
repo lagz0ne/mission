@@ -65,7 +65,12 @@ const unfreeze = operation({
 /** When the next wait ends: 2 s silent, 4 s after the last message, one extra interval after a network change, hard 12 s. */
 const limitOf = operation({
   label: "shell.wake.limit",
-  input: z.object({ started: z.number(), lastHeard: z.number(), heardAny: z.boolean(), grace: z.boolean() }),
+  input: z.object({
+    started: z.number(),
+    lastHeard: z.number(),
+    heardAny: z.boolean(),
+    grace: z.boolean(),
+  }),
   run: (_, { input: { started, lastHeard, heardAny, grace } }) => {
     const hard = started + most;
     const graceAt = started + deadline * 2;
@@ -79,7 +84,14 @@ const limitOf = operation({
 export const check = operation({
   label: "shell.wake.check",
   input: z.boolean(),
-  depends: { ping: linkApi["link.ping"], drop: dropper, socket, unfreeze, rounds: pongRounds.controller, limit: limitOf },
+  depends: {
+    ping: linkApi["link.ping"],
+    drop: dropper,
+    socket,
+    unfreeze,
+    rounds: pongRounds.controller,
+    limit: limitOf,
+  },
   run: async ({ ping, drop, socket, unfreeze, rounds, limit }, { clock, input, signal }) => {
     const over = new AbortController();
     const stop = AbortSignal.any([signal, over.signal]);
@@ -109,7 +121,9 @@ export const check = operation({
     }
     // Chrome can report a new estimate after the wake ping left. Give that same ping its one extra interval.
     const network: unknown = Reflect.get(globalThis.navigator, "connection");
-    if (network instanceof EventTarget) network.addEventListener("change", heard, { once: true, signal: stop });
+    if (network instanceof EventTarget) {
+      network.addEventListener("change", heard, { once: true, signal: stop });
+    }
 
     // A ping sent after a close opens a new socket. Ignore a late answer on a socket since replaced.
     const expected = () =>
@@ -132,12 +146,10 @@ export const check = operation({
 
         const sleeper = new AbortController();
         waiting.add(sleeper);
-        const timer = clock
-          .sleep(end - now, AbortSignal.any([stop, sleeper.signal]))
-          .then(
-            () => "timer" as const,
-            () => "woke" as const,
-          );
+        const timer = clock.sleep(end - now, AbortSignal.any([stop, sleeper.signal])).then(
+          () => "timer" as const,
+          () => "woke" as const,
+        );
         let outcome: "reply" | "timer" | "woke";
         try {
           outcome = await Promise.race([reply.then(() => "reply" as const), timer]);
