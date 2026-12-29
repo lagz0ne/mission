@@ -1,17 +1,17 @@
 import { makeTestClock, preset } from "@tinkered/core/testing";
 import { act } from "react";
-import { z } from "zod/mini";
 import { expect, onTestFinished, test } from "vite-plus/test";
 import type {} from "vite-plus/test/browser-playwright";
 import { cdp, page as browser, userEvent } from "vite-plus/test/browser/context";
+import { z } from "zod/mini";
 
 import { board } from "@/board";
+import { answerNoteCall } from "@/board/answer";
 import type { ChatPins, Mission } from "@/board/contract";
 import { tapWaits } from "@/components/tap";
 import { bridge } from "@/paseo/bridge";
 import { cardCall, openPanel } from "@/paseo/card-sends";
 import { say } from "@/paseo/feed";
-import { answerNoteCall } from "@/board/answer";
 import { filePanel } from "@/paseo/files";
 import { homes } from "@/paseo/homes";
 import { outbox } from "@/paseo/outbox";
@@ -555,8 +555,7 @@ async function projectPins(
     daemon: null,
     presets,
     calls: {
-      sendAgentMessage: (args, server) =>
-        send ? send(args, server) : void sent.push([...args]),
+      sendAgentMessage: (args, server) => (send ? send(args, server) : void sent.push([...args])),
     },
     reporters: [
       {
@@ -1055,28 +1054,35 @@ test.each(["since", "textAt"])(
   "a re-ask while the first note is in flight must still need an answer (%s)",
   async (stamp) => {
     const { send, release, write, chip, find, sends, field } = await answering("", true);
+    const chipText = () => chip("date")?.textContent;
+    const asksText = () => find("[data-strip-asks]")?.textContent;
+    const old = () => find("[data-outgoing]");
+    const oldText = () => old()?.textContent;
+    const fieldValue = () => field("date")?.value;
+
     await send("date", "Yes to date");
     await act(async () =>
       write.set(
         mission("app", [leg("date", "ask", "Publish now?", { [stamp]: "2026-12-11T10:30:00Z" })]),
       ),
     );
-    expect(chip("date")?.textContent).not.toContain("Answered");
-    expect(find("[data-strip-asks]")?.textContent).toBe("1");
-    release();
-    const old = () => find("[data-outgoing]");
-    await expect.poll(() => old()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
-    expect(old()?.textContent).toContain("Not sent.");
-    expect(old()?.textContent).toContain("The question changed.");
-    expect(old()?.textContent).toContain("Yes to date");
-    expect(sends).toHaveLength(0);
-    expect.soft(chip("date")?.textContent).not.toContain("Answered");
-    expect(find("[data-strip-asks]")?.textContent).toBe("1");
 
-    expect(field("date")?.value).toBe("");
+    expect(chipText()).not.toContain("Answered");
+    expect(asksText()).toBe("1");
+    release();
+
+    await expect.poll(() => old()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+    expect(oldText()).toContain("Not sent.");
+    expect(oldText()).toContain("The question changed.");
+    expect(oldText()).toContain("Yes to date");
+    expect(sends).toHaveLength(0);
+    expect.soft(chipText()).not.toContain("Answered");
+    expect(asksText()).toBe("1");
+
+    expect(fieldValue()).toBe("");
     await send("date", "Yes to date");
     await expect.poll(() => sends.length, { timeout: 3000 }).toBe(1);
-    expect(old()?.textContent).toContain("The question changed.");
+    expect(oldText()).toContain("The question changed.");
   },
 );
 
@@ -1791,19 +1797,13 @@ async function guardChat(
   return { ...chat, x, y };
 }
 
-async function expectGuarded(
-  chat: Awaited<ReturnType<typeof guardChat>>,
-  button: "Stop" | "Send",
-) {
+async function expectGuarded(chat: Awaited<ReturnType<typeof guardChat>>, button: "Stop" | "Send") {
   await expect.poll(() => chat.sent.length).toBe(1);
   if (button === "Stop") expect(chat.stopped).toEqual([]);
   else expect(chat.normal.value).toBe("Chat draft");
 }
 
-async function expectFresh(
-  chat: Awaited<ReturnType<typeof guardChat>>,
-  button: "Stop" | "Send",
-) {
+async function expectFresh(chat: Awaited<ReturnType<typeof guardChat>>, button: "Stop" | "Send") {
   if (button === "Stop") await expect.poll(() => chat.stopped).toEqual(["full-id"]);
   else {
     await expect.poll(() => chat.sent.length).toBe(2);
@@ -2107,7 +2107,9 @@ test("two open asks with the same words have separate card deliveries while the 
     const panel = (name: string) => chat.find(`[data-ask-panel='${name}']:not([hidden])`);
     const sendCard = async (name: string) => {
       await click(chat.find(`[data-ask='${name}'] button`));
-      await expect.poll(() => pressable(panel(name), "Take left"), { timeout: 15_000 }).toBeTruthy();
+      await expect
+        .poll(() => pressable(panel(name), "Take left"), { timeout: 15_000 })
+        .toBeTruthy();
       await click(pressable(panel(name), "Take left"));
     };
 
@@ -2174,7 +2176,10 @@ test("a card reply waiting behind a message is not sent when the lead changes se
     await expect.poll(() => chat.tab.controller(homes).get()["lead-app"]).toBe("srv-far");
     gate.resolve();
     const cardRow = () =>
-      chat.tab.controller(outbox).get().find((one) => one.body().text === "Menu: left");
+      chat.tab
+        .controller(outbox)
+        .get()
+        .find((one) => one.body().text === "Menu: left");
     await expect
       .poll(() => ({ stand: cardRow()?.stand, sends: sent.length }))
       .toEqual({ stand: "unsent", sends: 1 });
@@ -2274,7 +2279,9 @@ test("a reload while a card waits behind another message keeps its pin and card 
 });
 
 const waitsForLink = (row: () => HTMLElement | null) =>
-  expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+  expect
+    .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+    .toBe("Waiting for the connection");
 
 const linkCall = (genui: Genui | null, send: (args: readonly unknown[]) => unknown) =>
   preset(cardCall, async (_deps, { input }) => {
@@ -2340,9 +2347,7 @@ test("a Project pin reply that never left waits for the connection and sends onc
     down = false;
     await act(async () => chat.tab.controller(pongRounds).set(1));
     await expect.poll(() => sent.length, { timeout: 3000 }).toBe(1);
-    expect(sent).toMatchObject([
-      ["full-id", "Q78 (plan): Probe link", { messageId: id }],
-    ]);
+    expect(sent).toMatchObject([["full-id", "Q78 (plan): Probe link", { messageId: id }]]);
     await new Promise((done) => setTimeout(done, 500));
     expect(sent).toHaveLength(1);
   } finally {
@@ -2491,9 +2496,9 @@ test("after the link returns a waiting answer is sending, not waiting, so Remove
     await act(async () => box.form?.requestSubmit());
 
     const row = () => chat.find("[data-outgoing]");
-    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe(
-      "Waiting for the connection",
-    );
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
     await act(async () => chat.tab.controller(pongRounds).set(1));
     await expect.poll(() => calls).toBe(2);
     expect(row()?.querySelector("[data-waits=link]")).toBeNull();
@@ -2515,7 +2520,9 @@ test("a text answer given while the link is down goes once when it is back: one 
       preset(answerNoteCall, async () => {
         noteCalls += 1;
         if (noteCalls === 1) {
-          throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a1"), { sent: false });
+          throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a1"), {
+            sent: false,
+          });
         }
         noted += 1;
         return { kind: "noted" } as const;
@@ -2530,7 +2537,9 @@ test("a text answer given while the link is down goes once when it is back: one 
     await act(async () => box.form?.requestSubmit());
 
     const row = () => chat.find("[data-outgoing]");
-    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
     const first = row()?.getAttribute("data-outgoing");
     expect(first).toMatch(/^mission-human-/);
 
@@ -2561,7 +2570,9 @@ test("the link drops between the note and the telling: one note, one message", a
       preset(say, async (_, { input }) => {
         sayCalls += 1;
         ids.push(input.messageId);
-        if (sayCalls === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+        if (sayCalls === 1) {
+          return { kind: "failed", error: "agent.send: link", link: true } as const;
+        }
         return { kind: "sent" } as const;
       }),
     ],
@@ -2574,7 +2585,9 @@ test("the link drops between the note and the telling: one note, one message", a
     await act(async () => box.form?.requestSubmit());
 
     const row = () => chat.find("[data-outgoing]");
-    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
     const first = row()?.getAttribute("data-outgoing");
 
     await act(async () => chat.tab.controller(pongRounds).set(1));
@@ -2598,7 +2611,10 @@ for (const how of ["replaced", "closed"] as const) {
         preset(answerNoteCall, async () => {
           noteCalls += 1;
           if (noteCalls === 1) {
-            throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a2"), { sent: false });
+            throw Object.assign(
+              bridge.api.fault.make("ask.answer", "link", { sent: false }, "a2"),
+              { sent: false },
+            );
           }
           return { kind: "noted" } as const;
         }),
@@ -2606,16 +2622,22 @@ for (const how of ["replaced", "closed"] as const) {
     });
     try {
       await click(chat.find("[data-ask='date'] > button"));
-      const box = chat.element.querySelector<HTMLTextAreaElement>("[data-ask-panel='date'] textarea");
+      const box = chat.element.querySelector<HTMLTextAreaElement>(
+        "[data-ask-panel='date'] textarea",
+      );
       if (!box) throw Error("Missing answer field");
       await userEvent.fill(box, "Use today");
       await act(async () => box.form?.requestSubmit());
-      await expect.poll(() => chat.find("[data-outgoing] [data-waits=link]")?.textContent).toBe("Waiting for the connection");
+      await expect
+        .poll(() => chat.find("[data-outgoing] [data-waits=link]")?.textContent)
+        .toBe("Waiting for the connection");
 
       await act(async () => {
         chat.write.set(
           how === "replaced"
-            ? mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })])
+            ? mission("app", [
+                leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" }),
+              ])
             : mission("app", [leg("date", "done", "Done")]),
         );
       });
@@ -2625,12 +2647,16 @@ for (const how of ["replaced", "closed"] as const) {
       expect(chat.sends).toHaveLength(0);
       expect(chat.answers).toEqual([]);
       const row = chat.find("[data-outgoing]");
-      expect(row?.textContent ?? "").toContain("Use today");
-      expect(row?.textContent ?? "").toContain("Not sent.");
-      expect(row?.textContent ?? "").toContain("The question changed.");
+      const rowText = () => row?.textContent ?? "";
+      const composerText = () =>
+        chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.value ?? "";
+
+      expect(rowText()).toContain("Use today");
+      expect(rowText()).toContain("Not sent.");
+      expect(rowText()).toContain("The question changed.");
 
       await act(async () => row?.querySelector<HTMLButtonElement>("[data-edit]")?.click());
-      expect(chat.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.value ?? "").toContain("Use today");
+      expect(composerText()).toContain("Use today");
     } finally {
       await chat.close();
     }
@@ -2642,6 +2668,7 @@ test("real Unpin of a pin under an ask while its reply waits: nothing arrives, N
   let down = true;
   let attempts = 0;
   let sent = 0;
+
   const chat = await open({
     missions: [mission("app", [leg("menu", "ask", "Which side?")])],
     leads: { app: "idle" },
@@ -2654,7 +2681,12 @@ test("real Unpin of a pin under an ask while its reply waits: nothing arrives, N
       preset(cardCall, async (_, { input }) => {
         if (input.method === "sendAgentMessage") {
           attempts += 1;
-          if (down) throw Object.assign(bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w3"), { sent: false });
+          if (down) {
+            throw Object.assign(
+              bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w3"),
+              { sent: false },
+            );
+          }
           sent += 1;
           return { kind: "done", value: undefined } as const;
         }
@@ -2665,19 +2697,31 @@ test("real Unpin of a pin under an ask while its reply waits: nothing arrives, N
   });
   try {
     await click(chat.find("[data-ask='menu'] button"));
-    await expect.poll(() => pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"), { timeout: 15000 }).toBeTruthy();
+    await expect
+      .poll(() => pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"), {
+        timeout: 15000,
+      })
+      .toBeTruthy();
     await click(pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"));
     const row = () => outgoingRow(chat.element, "Menu: left");
-    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
     await click(chat.find("[data-ask='menu'] > button"));
 
-    const unpin = [...chat.element.querySelectorAll<HTMLElement>("[data-ask-panel] button")].find((b) => b.textContent?.trim() === "Unpin");
+    const unpin = [...chat.element.querySelectorAll<HTMLElement>("[data-ask-panel] button")].find(
+      (b) => b.textContent?.trim() === "Unpin",
+    );
     if (!unpin) throw Error("Missing Unpin");
     await click(unpin);
     await expect.poll(() => chat.unpins, { timeout: 8000 }).toEqual(["mission/app menu"]);
     await chat.pins();
     await expect
-      .poll(() => chat.tab.resolve(board.live.pins.of({ project: "mission", slug: "app" })).get()?.pins.length ?? -1)
+      .poll(
+        () =>
+          chat.tab.resolve(board.live.pins.of({ project: "mission", slug: "app" })).get()?.pins
+            .length ?? -1,
+      )
       .toBe(0);
 
     down = false;
@@ -2698,6 +2742,7 @@ test("Send again after the question changed is refused", async () => {
   const clock = makeTestClock({ now: 1_000 });
   let attempts = 0;
   let sent = 0;
+
   const chat = await open({
     clock,
     missions: [mission("app", [leg("menu", "ask", "Which side?")])],
@@ -2711,7 +2756,12 @@ test("Send again after the question changed is refused", async () => {
       preset(cardCall, async (_, { input }) => {
         if (input.method === "sendAgentMessage") {
           attempts += 1;
-          if (attempts === 1) throw Object.assign(bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w4"), { sent: false });
+          if (attempts === 1) {
+            throw Object.assign(
+              bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w4"),
+              { sent: false },
+            );
+          }
           sent += 1;
           return { kind: "done", value: undefined } as const;
         }
@@ -2722,15 +2772,25 @@ test("Send again after the question changed is refused", async () => {
   });
   try {
     await click(chat.find("[data-ask='menu'] button"));
-    await expect.poll(() => pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"), { timeout: 15000 }).toBeTruthy();
+    await expect
+      .poll(() => pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"), {
+        timeout: 15000,
+      })
+      .toBeTruthy();
     await click(pressable(chat.find("[data-ask-panel='menu']:not([hidden])"), "Take left"));
     const row = () => outgoingRow(chat.element, "Menu: left");
-    await expect.poll(() => row()?.querySelector("[data-waits=link]")?.textContent).toBe("Waiting for the connection");
+    await expect
+      .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
 
     await act(async () => clock.advance(121_000));
     await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
 
-    await act(async () => chat.write.set(mission("app", [leg("menu", "ask", "Which side?", { textAt: "2026-12-11T10:05:00Z" })])));
+    await act(async () =>
+      chat.write.set(
+        mission("app", [leg("menu", "ask", "Which side?", { textAt: "2026-12-11T10:05:00Z" })]),
+      ),
+    );
     await click(row()?.querySelector<HTMLButtonElement>("[data-again]") ?? null);
     await expect.poll(() => row()?.textContent ?? "").toContain("The question changed.");
     expect(attempts).toBe(1);
@@ -2743,7 +2803,11 @@ test("Send again after the question changed is refused", async () => {
 test("a plain chat message after a changed row goes at once", async () => {
   const { send, release, write, find, element, sends } = await answering("", true);
   await send("date", "Yes to date");
-  await act(async () => write.set(mission("app", [leg("date", "ask", "Publish now?", { textAt: "2026-12-11T10:30:00Z" })])));
+  await act(async () =>
+    write.set(
+      mission("app", [leg("date", "ask", "Publish now?", { textAt: "2026-12-11T10:30:00Z" })]),
+    ),
+  );
   release();
   await expect.poll(() => find("[data-outgoing] [data-trouble=unsent]")).not.toBeNull();
 
@@ -2762,7 +2826,9 @@ test("a changed-question Not sent answer survives reload; Edit gives words back;
     leads: { app: "idle" },
     presets: [
       preset(answerNoteCall, async () => {
-        throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a3"), { sent: false });
+        throw Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "a3"), {
+          sent: false,
+        });
       }),
     ],
   });
@@ -2771,9 +2837,13 @@ test("a changed-question Not sent answer survives reload; Edit gives words back;
   if (!box) throw Error("Missing answer field");
   await userEvent.fill(box, "Use today");
   await act(async () => box.form?.requestSubmit());
-  await expect.poll(() => first.find("[data-outgoing] [data-waits=link]")?.textContent).toBe("Waiting for the connection");
+  await expect
+    .poll(() => first.find("[data-outgoing] [data-waits=link]")?.textContent)
+    .toBe("Waiting for the connection");
   await act(async () => {
-    first.write.set(mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })]));
+    first.write.set(
+      mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })]),
+    );
   });
   await act(async () => first.tab.controller(pongRounds).set(1));
   await expect.poll(() => first.find("[data-outgoing] [data-trouble=unsent]")).not.toBeNull();
@@ -2781,18 +2851,24 @@ test("a changed-question Not sent answer survives reload; Edit gives words back;
   await first.close();
 
   const fresh = await open({
-    missions: [mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })])],
+    missions: [
+      mission("app", [leg("date", "ask", "Show the date?", { textAt: "2026-12-11T10:05:00Z" })]),
+    ],
     leads: { app: "idle" },
   });
   try {
     const row = () => fresh.find("[data-outgoing]");
+
     await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
     expect(row()?.textContent).toContain("Not sent.");
     expect(row()?.textContent).toContain("The question changed.");
     expect(row()?.textContent).toContain("Use today");
     expect(row()?.querySelector("[data-again]")).toBeNull();
+
     await act(async () => row()?.querySelector<HTMLButtonElement>("[data-edit]")?.click());
-    expect(fresh.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.value ?? "").toContain("Use today");
+    expect(
+      fresh.element.querySelector<HTMLTextAreaElement>("[data-composer] textarea")?.value ?? "",
+    ).toContain("Use today");
   } finally {
     await fresh.close();
     sessionStorage.removeItem("mission.pending-sends");
@@ -2825,7 +2901,12 @@ async function twoCardChat(state: { down: boolean; attempts: number; sent: unkno
       preset(cardCall, async (_, { input }) => {
         if (input.method === "sendAgentMessage") {
           state.attempts += 1;
-          if (state.down) throw Object.assign(bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w3"), { sent: false });
+          if (state.down) {
+            throw Object.assign(
+              bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w3"),
+              { sent: false },
+            );
+          }
           state.sent.push([...input.args]);
           return { kind: "done", value: undefined } as const;
         }
@@ -2841,10 +2922,12 @@ async function twoCardChat(state: { down: boolean; attempts: number; sent: unkno
     await expect.poll(() => cardButton(name), { timeout: 15000 }).toBeTruthy();
     return cardButton(name);
   };
+
   const rows = () =>
     [...chat.element.querySelectorAll<HTMLElement>("[data-outgoing]")].filter((one) =>
       one.textContent?.includes("Menu: left"),
     );
+
   return { chat, pins, cardButton, openAsk, rows };
 }
 
@@ -2853,8 +2936,11 @@ test("two cards under one ask: press card one while down, take pin one off, pong
   const { chat, pins, openAsk, rows } = await twoCardChat(state);
   try {
     await click(await openAsk("one"));
-    await expect.poll(() => rows().some((one) => one.querySelector("[data-waits=link]"))).toBe(true);
+    await expect
+      .poll(() => rows().some((one) => one.querySelector("[data-waits=link]")))
+      .toBe(true);
     await chat.pins(pins[1]);
+
     state.down = false;
     await act(async () => chat.tab.controller(pongRounds).set(1));
     await expect.poll(() => rows()[0]?.querySelector("[data-trouble=unsent]")).not.toBeNull();
@@ -2871,8 +2957,11 @@ test("two cards under one ask: press card one while down, take pin two off, pong
   const { chat, pins, openAsk, rows } = await twoCardChat(state);
   try {
     await click(await openAsk("one"));
-    await expect.poll(() => rows().some((one) => one.querySelector("[data-waits=link]"))).toBe(true);
+    await expect
+      .poll(() => rows().some((one) => one.querySelector("[data-waits=link]")))
+      .toBe(true);
     await chat.pins(pins[0]);
+
     state.down = false;
     await act(async () => chat.tab.controller(pongRounds).set(1));
     await expect.poll(() => state.sent.length, { timeout: 3000 }).toBe(1);
@@ -2886,14 +2975,18 @@ test("two cards under one ask: press one then two while down with equal words, b
   const { chat, openAsk, rows } = await twoCardChat(state);
   try {
     await click(await openAsk("one"));
-    await expect.poll(() => rows().some((one) => one.querySelector("[data-waits=link]"))).toBe(true);
+    await expect
+      .poll(() => rows().some((one) => one.querySelector("[data-waits=link]")))
+      .toBe(true);
     await click(await openAsk("two"));
     await expect.poll(() => rows().length).toBe(2);
+
     state.down = false;
     await act(async () => chat.tab.controller(pongRounds).set(1));
     await expect.poll(() => state.sent.length, { timeout: 3000 }).toBe(2);
-    const ids = state.sent.map((args) =>
-      z.object({ messageId: z.string() }).parse(args[2]).messageId,
+
+    const ids = state.sent.map(
+      (args) => z.object({ messageId: z.string() }).parse(args[2]).messageId,
     );
     expect(new Set(ids).size).toBe(2);
   } finally {
@@ -2908,8 +3001,11 @@ test("two cards under one ask: keyboard Enter on card one while down, take pin o
     const button = await openAsk("one");
     button?.focus();
     await userEvent.keyboard("{Enter}");
-    await expect.poll(() => rows().some((one) => one.querySelector("[data-waits=link]"))).toBe(true);
+    await expect
+      .poll(() => rows().some((one) => one.querySelector("[data-waits=link]")))
+      .toBe(true);
     await chat.pins(pins[1]);
+
     state.down = false;
     await act(async () => chat.tab.controller(pongRounds).set(1));
     await expect.poll(() => rows()[0]?.querySelector("[data-trouble=unsent]")).not.toBeNull();
@@ -2936,7 +3032,12 @@ test("one card pin answered by a script click records its pin in the panel", asy
       preset(cardCall, async (_, { input }) => {
         if (input.method === "sendAgentMessage") {
           state.attempts += 1;
-          if (state.down) throw Object.assign(bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w3"), { sent: false });
+          if (state.down) {
+            throw Object.assign(
+              bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "w3"),
+              { sent: false },
+            );
+          }
           return { kind: "done", value: undefined } as const;
         }
         return { kind: "failed", error: "no " + input.method } as const;
@@ -2949,9 +3050,7 @@ test("one card pin answered by a script click records its pin in the panel", asy
     const button = () => pressable(chat.find("[data-ask-panel='menu'] [data-pin='one']"), "Choose");
     await expect.poll(() => button(), { timeout: 15000 }).toBeTruthy();
     await act(async () => button()?.click());
-    await expect
-      .poll(() => chat.tab.resolve(openPanel).pin ?? "")
-      .toContain('"one"');
+    await expect.poll(() => chat.tab.resolve(openPanel).pin ?? "").toContain('"one"');
   } finally {
     await chat.close();
   }
