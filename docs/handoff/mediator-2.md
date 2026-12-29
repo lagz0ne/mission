@@ -1,6 +1,6 @@
 # Mission: mediator-2
 
-### Resume 2026-12-29 07:03 UTC
+### Resume 2026-12-29 07:19 UTC
 
 This update supersedes earlier staffing and batch instructions. The human approved this exact replacement at 07:01 UTC through the reporter on claim-text. Running-lead refresh is separate.
 
@@ -8,7 +8,9 @@ This update supersedes earlier staffing and batch instructions. The human approv
 
 The primary checkout is on m-mediator-2. Its previous tip is preserved as m-mediator-2-preserved-1229. Batch-51 at 6228184b passed Tinker but failed two binary tests and the agreed lead text test. See dist/mediator-2/batch/final-6228184b. Require green checks and Fable review, then notify the reporter before a push. Release 51 is out.
 
-The human requested the Codex sign-in at 06:59 UTC through the reporter. Wait for confirmation that device authentication is enabled before starting the private session. Never forward the code. Tell the reporter when sign-in finishes so they can arrange the package trial. Read dist/mediator-2/handoff-next.md and the latest notes before acting.
+Sign-in is complete. One trial builder began 12-29 07:19:28 UTC. End the trial by 12-30 07:19:28 UTC. Keep it out of rotation. See login-layer-live and dist/mediator-2/layer/install-smith.md. Both initial usage records match this mission and role.
+
+Honor newer human instructions carried by the project manager, including rule changes. A reporter's own suggestions are separate. See relay-rule for the 07:07 human request. The 07:05 approvals cover only an idle reload of the named throughput lead and the staged vibea move, with no removal. See dist/mediator-2/handoff-next.md and the current leg notes.
 
 ### For a new lead, 2026-12-29, about 05:45 UTC
 
@@ -160,7 +162,9 @@ Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a 
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
-Doer: 2b846a0a-8281-45ea-976f-b7eec619cb17 (2026-12-29)
+Doer: ea01d753-5273-4a3f-abee-019e86d43624 (2026-12-29)
+
+2b846a0a completed the idle handoff at ebaa71fe on 12-29. No tests were running when the slot was released. The lead wording passed 13 assertions. Both stream opens timed out. The binary builds and full suite still need proof.
 
 Previous staff closed at retirement. Before: 346dfe6d and 33f00740 (2026-12-28), order 132, the repairs of move-account, is independent of the first doer's small legs and needs a worktree of its own. Both Codex Astra high. Before them the DeepSeek doers 58aa4a50 and e4418a01, stopped 12-28 16:29, and 1a0340b5. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Roles (the human, 12-22 04:2x): "approved. do that now" — the final design docs/research/mediator-2/roles.md, with the new command mission doer start|stop|set.
