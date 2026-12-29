@@ -39,16 +39,16 @@ Main is `168a4f2c` (mission/mediator-2). The human said yes to its install (Q82,
 Main is ours until release 51 is out: no other push. Tell the reporter before the full release check starts and at once with the result.
 
 **In work, in this order.** Each leg has `brief.md` in its evidence folder. Read the newest notes of the leg first.
-1. `switch-speed`, worktree `m-app-d2`, branch `mission-app/switch-speed`, doer 2, head `49dc0ce3` on `168a4f2c`. This is release 51. The human:
+1. `switch-speed`, worktree `m-app-d2`, branch `mission-app/switch-speed`, doer 2, head `a250984e` (pushed; `49dc0ce3` plus the test mend and format) on `168a4f2c`. This is release 51. The human:
    "The speed of switching mission is quite horrible"; every switch, phone, over 5 s, the new mission opens but stays empty.
    | Point | State |
    |---|---|
    | One ask per first visit, no wait after a return, newest 20 items first, a busy line is not cut | done |
    | Review of Astra | PASS on `24b42b0f`; later commits are tests and `tinker.graph` only, read by the lead |
-   | `tinker check --no-tests` | clean on `49dc0ce3` |
+   | `tinker check --no-tests` | clean on `a250984e`, 05:19 UTC |
    | Server tests, part 1 of 9 | green on `49dc0ce3`, 1288 of 1288, 04:24 UTC |
    | Browser parts 1 to 7 of 8, one at a time | green on `49dc0ce3` at the first try, 05:00 UTC; files and logs in `$cache/m-live-checks/tinker-parts.uk19Hb` |
-   | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); the mend is two lines in `offline-socket.test.tsx` |
+   | Browser part 8 | red by one test that forgot to set `navigator.onLine` (the checks run on loopback only); mended in `a250984e`, to be run again |
    | Next command | `switch-speed/tinker-parts.sh <full sha> $cache/m-live-checks/tinker-parts.uk19Hb`, with that sha written in the folder's file `sha`: part 8 and the join |
    | Full release check, push to main, ship, live look, times for the human | open |
 
