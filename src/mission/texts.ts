@@ -46,7 +46,7 @@ export const rulesLead = operation({
       QUESTION_RULES + "\n" +
       "Pass the repo's build, test and ship instructions and these checkout limits to your doer.\n" +
       (v.wt
-        ? "Work and test only in " + v.wt + " on " + (v.br ?? "") + ". Before each ship run git fetch then git rebase origin/main.\n"
+        ? "Work and test only in the worktrees of this mission: " + v.wt + " on " + (v.br ?? "") + ", and each further doer in its own. Files there need no claim. Before each ship run git fetch then git rebase origin/main.\n"
         // a mission in the main checkout (--main, or a project with no worktrees): its folder, no branch
         : "Work and test only in " + v.dir + ".\n") +
       "\n" +

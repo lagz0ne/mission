@@ -562,9 +562,9 @@ describe("worktrees: the lead rules name the worktree (MT8)", () => {
       expect(before.stdout).toContain(`\nWork and test only in ${G}.\n`);
       expect((await run(env, ["start", K])).code).toBe(0);
       const first = JSON.parse(readFileSync(STATE, "utf8")).calls.filter((x: any) => x.op === "run").at(-1);
-      expect(first.prompt).toContain(`\nWork and test only in ${WT} on m-wtm. Before each ship run git fetch then git rebase origin/main.\n`);
+      expect(first.prompt).toContain(`\nWork and test only in the worktrees of this mission: ${WT} on m-wtm, and each further doer in its own. Files there need no claim. Before each ship run git fetch then git rebase origin/main.\n`);
       const r = await run(env, ["rules", K]);
-      expect(r.stdout).toContain(`\nWork and test only in ${WT} on m-wtm. Before each ship run git fetch then git rebase origin/main.\n`);
+      expect(r.stdout).toContain(`\nWork and test only in the worktrees of this mission: ${WT} on m-wtm, and each further doer in its own. Files there need no claim. Before each ship run git fetch then git rebase origin/main.\n`);
       expect(r.stdout).not.toContain(`Work and test only in ${G}.\n`);
     });
   }
@@ -748,7 +748,7 @@ describe("new: a worktree by default, or the main checkout (new-new)", () => {
       expect(r.stderr).not.toContain("Setup (");
       expect(readFileSync(LEDGER, "utf8")).toContain(`"worktree: ${WT} on m-wtm"`);
       const first = JSON.parse(readFileSync(STATE, "utf8")).calls.find((x: any) => x.op === "run");
-      expect(first.prompt).toContain(`\nWork and test only in ${WT} on m-wtm. Before each ship`);
+      expect(first.prompt).toContain(`\nWork and test only in the worktrees of this mission: ${WT} on m-wtm, and each further doer in its own. Files there need no claim. Before each ship`);
       expect(lead().cwd).toBe(WT);
     });
 

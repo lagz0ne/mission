@@ -217,7 +217,7 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect(remote?.prompt).not.toContain("Home Cloudflare choice");
     expect(remote?.prompt).toContain("fresh: Build a clock");
     expect(remote?.prompt).toContain("Write the mission page");
-    expect(remote?.session?.systemPrompt).toContain(`\nWork and test only in ${termCalls.at(-1)?.cwd} on m-fresh. Before each ship`);
+    expect(remote?.session?.systemPrompt).toContain(`\nWork and test only in the worktrees of this mission: ${termCalls.at(-1)?.cwd} on m-fresh, and each further doer in its own. Files there need no claim. Before each ship`);
     const registration = (key: string, agentId?: string) => remoteCaller(led,
       { MISSION_FAR_MISSION: key, MISSION_FAR_HOST: "srv-b", PASEO_AGENT_ID: agentId });
     expect(registration("gamma/fresh", remote?.session?.agentId)?.checkout)
