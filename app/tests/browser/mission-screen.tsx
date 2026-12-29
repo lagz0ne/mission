@@ -521,27 +521,45 @@ export async function openMission(
         run: ({ readAskKey, readPinKey }, { input }) => {
           const ask = input.ask === undefined ? undefined : readAskKey.run({ input: input.ask });
           const pin = input.pin === undefined ? undefined : readPinKey.run({ input: input.pin });
-          if ((input.ask !== undefined && !ask) || (input.pin !== undefined && !pin)) {
-            return { kind: "changed", newer: false } as const;
-          }
-          if (!ask && !pin) return { kind: "stands" } as const;
-          if (ask) {
+
+          const keysRead = () =>
+            (input.ask === undefined || ask !== undefined) &&
+            (input.pin === undefined || pin !== undefined);
+          const askGone = () => {
+            if (!ask) return undefined;
+
             const mission = missionsNow().find(
               (one) => one.project === ask.project && one.slug === ask.slug,
             );
             const leg = mission?.legs.find((one) => one.leg === ask.leg);
             if (leg?.state !== "ask") return { kind: "changed", newer: false } as const;
-            if ((leg.textAt ?? leg.since) !== ask.since)
+            if ((leg.textAt ?? leg.since) !== ask.since) {
               return { kind: "changed", newer: true } as const;
-          }
-          if (pin) {
+            }
+
+            return undefined;
+          };
+          const pinGone = () => {
+            if (!pin) return undefined;
+
             const chat = pinsNow().find(
               (one) => one.project === pin.project && one.slug === pin.slug,
             );
             if (!chat?.pins.some((one) => one.pin === pin.name && one.at === pin.at)) {
               return { kind: "changed", newer: false } as const;
             }
-          }
+
+            return undefined;
+          };
+
+          if (!keysRead()) return { kind: "changed", newer: false } as const;
+
+          const asked = askGone();
+          if (asked) return asked;
+
+          const pinned = pinGone();
+          if (pinned) return pinned;
+
           return { kind: "stands" } as const;
         },
       }),
