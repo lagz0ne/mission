@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { writeWatchedConfig } from "@repo/server/config-write.ts";
 import { loadConfig } from "@repo/server/core/config.ts";
 import { disk } from "@repo/server/disk.ts";
 import { pickAccount } from "@repo/src/mission/accounts.ts";
@@ -80,6 +81,30 @@ async function world(env: Record<string, string> = {}, agentProfiles: unknown[] 
     text: () => readFileSync(file, "utf8"),
   };
 }
+
+test("an edit alongside the watch preserves roleStarts and the winner's change", async () => {
+  const w = await world();
+  const roleStarts = { machine: { reviewer: { model: "mia/opus" } } };
+  const was = JSON.stringify({ ...JSON.parse(w.text()), roleStarts });
+  writeFileSync(w.file, was);
+  const lead = await w.row("lead");
+  const [saved, watched] = await Promise.all([
+    w.save(lead, { model: "sonnet" }),
+    writeWatchedConfig(w.file, was, JSON.stringify({ ...JSON.parse(was), watch: true })).then(
+      () => true,
+      (error: unknown) => {
+        expect(String(error)).toContain("changed during the look");
+        return false;
+      },
+    ),
+  ]);
+  expect(saved).toEqual({ kind: "saved" });
+  expect(JSON.parse(w.text())).toMatchObject({
+    roleStarts,
+    lead: "mia/sonnet",
+    ...(watched ? { watch: true } : {}),
+  });
+});
 
 test("one role saves atomically, keeps exact numbers and refuses a stale edit", async () => {
   const w = await world();

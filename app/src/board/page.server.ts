@@ -1,3 +1,4 @@
+import { configLock } from "@repo/shared/config-lock.ts";
 import { doerOnlyFault, doerOnlyOf } from "@repo/shared/provider-mode.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { capsule, operation, type Operation, tag } from "@tinkered/core";
@@ -137,19 +138,25 @@ export const configPut = operation({
     if (wrong) return { kind: "refused", why: wrong.why } as const;
 
     const temp = `${real}.${random.uuid()}.tmp`;
+    let free: (() => Promise<void>) | undefined;
     try {
       fs.mkdirSync(real.slice(0, real.lastIndexOf("/")), { recursive: true });
+      const lock = await disk.flock(configLock(real), 20);
+      if (lock === "busy") return "failed";
+      free = lock;
+      if ((await linkEnd.run({ input: file })) !== real) return "moved";
       const mode = fs.existsSync(real) ? fs.statSync(real).mode & 0o777 : 0o600;
       fs.writeFileSync(temp, text, { mode: 0o600 });
       fs.chmodSync(temp, mode);
 
-      // the last look, right before the one step: the controller and a person write this file too, and no lock is shared
-      if (disk.read(file) !== was) return "moved";
+      // the last look, right before the one step: also catches a manual edit
+      if (disk.read(file, true) !== was) return "moved";
       fs.renameSync(temp, real);
       return "put";
     } catch {
       return "failed";
     } finally {
+      await free?.();
       fs.rmSync(temp, { force: true });
     }
   },

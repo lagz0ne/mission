@@ -1,3 +1,4 @@
+import { writeWatchedConfig } from "./config-write.ts";
 import { REFUSED_WEEK_MS } from "../shared/beat-pace.ts";
 import { ROLE_DEFAULTS } from "../shared/role-defaults.ts";
 import { STRATEGY } from "../shared/rotation-strategy.ts";
@@ -485,7 +486,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     memory,
     probes: probes.shown,
     probeFile: roomFile(process.env),
-    config: { read: () => readFileSync(configFile, "utf8"), write: (text) => put(configFile, text), keep: (name, text) => put(resolve(ledgerDir, ".codex-watch-" + name + ".json"), text) },
+    config: { read: () => readFileSync(configFile, "utf8"), write: (text, was) => writeWatchedConfig(configFile, was, text), keep: (name, text) => put(resolve(ledgerDir, ".codex-watch-" + name + ".json"), text) },
     state: {
       read: () => {
         try {
