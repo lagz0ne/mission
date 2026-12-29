@@ -13,6 +13,13 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 
+// React Native contributes a different signal type to Request and fetch in the
+// full project. This file runs in Bun, where both factories produce request signals.
+declare const AbortSignal: {
+  timeout(ms: number): Request["signal"];
+  any(signals: (Request["signal"] | AbortController["signal"])[]): Request["signal"];
+};
+
 export const LAYER = 18316,
   PROXY = 18317;
 type Login = { name: string; provider: string };
