@@ -1,3 +1,4 @@
+import { operation } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import { word } from "./contract";
@@ -5,17 +6,53 @@ import { word } from "./contract";
 /** The parts of an ask panel key: "<project>/<slug> <leg> <since>". */
 export type AskKey = { project: string; slug: string; leg: string; since: string };
 
+/** The three words of an ask key, all present. */
+const askTokensOf = operation({
+  label: "board.questionKey.askTokens",
+  input: z.string(),
+  run: (_, { input }) => {
+    const tokens = input.split(" ");
+    if (tokens.length !== 3) return undefined;
+
+    const [where, leg, since] = tokens;
+    if (!where || !leg || !since) return undefined;
+
+    return { where, leg, since };
+  },
+});
+
+/** The project and slug of an ask key, both plain names; none when they do not read. */
+const askPartsOf = operation({
+  label: "board.questionKey.askParts",
+  input: z.string(),
+  run: (_, { input }) => {
+    const parts = input.split("/");
+    if (parts.length !== 2) return undefined;
+
+    const [project, slug] = parts;
+    if (!project || !slug) return undefined;
+    if (!word.safeParse(project).success) return undefined;
+    if (!word.safeParse(slug).success) return undefined;
+
+    return { project, slug };
+  },
+});
+
 /** Reads an ask key; a key that does not read gives none. */
-export function readAskKey(raw: string): AskKey | undefined {
-  const tokens = raw.split(" ");
-  if (tokens.length !== 3) return undefined;
-  const [where, leg, since] = tokens;
-  if (!where || !leg || !since) return undefined;
-  const parts = where.split("/");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return undefined;
-  if (!word.safeParse(parts[0]).success || !word.safeParse(parts[1]).success) return undefined;
-  return { project: parts[0], slug: parts[1], leg, since };
-}
+export const readAskKey = operation({
+  label: "board.questionKey.ask",
+  input: z.string(),
+  depends: { tokensOf: askTokensOf, partsOf: askPartsOf },
+  run: ({ tokensOf, partsOf }, { input }) => {
+    const tokens = tokensOf.run({ input });
+    if (!tokens) return undefined;
+
+    const parts = partsOf.run({ input: tokens.where });
+    if (!parts) return undefined;
+
+    return { project: parts.project, slug: parts.slug, leg: tokens.leg, since: tokens.since };
+  },
+});
 
 const pinKey = z.tuple([z.string(), z.string(), z.string(), z.string(), z.string()]);
 
@@ -23,14 +60,20 @@ const pinKey = z.tuple([z.string(), z.string(), z.string(), z.string(), z.string
 export type PinKey = { project: string; slug: string; lead: string; name: string; at: string };
 
 /** Reads a pin key; a key that does not read gives none. */
-export function readPinKey(raw: string): PinKey | undefined {
-  try {
-    const got = pinKey.safeParse(JSON.parse(raw));
-    if (!got.success) return undefined;
-    const [project, slug, lead, name, at] = got.data;
-    if (!word.safeParse(project).success || !word.safeParse(slug).success) return undefined;
-    return { project, slug, lead, name, at };
-  } catch {
-    return undefined;
-  }
-}
+export const readPinKey = operation({
+  label: "board.questionKey.pin",
+  input: z.string(),
+  run: (_, { input }) => {
+    try {
+      const got = pinKey.safeParse(JSON.parse(input));
+      if (!got.success) return undefined;
+
+      const [project, slug, lead, name, at] = got.data;
+      if (!word.safeParse(project).success || !word.safeParse(slug).success) return undefined;
+
+      return { project, slug, lead, name, at };
+    } catch {
+      return undefined;
+    }
+  },
+});

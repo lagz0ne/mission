@@ -102,9 +102,9 @@ const linkNeverSent = operation({
 const askStillOpen = operation({
   label: "paseo.cardSends.askOpen",
   input: z.object({ ask: z.string() }),
-  depends: { missions: board.live.missions.where({}), questionOf },
-  run: ({ missions, questionOf }, { input }) => {
-    const key = readAskKey(input.ask);
+  depends: { missions: board.live.missions.where({}), questionOf, readAskKey },
+  run: ({ missions, questionOf, readAskKey }, { input }) => {
+    const key = readAskKey.run({ input: input.ask });
     if (!key) return false;
 
     return missions.get().some(
@@ -123,9 +123,9 @@ const askStillOpen = operation({
 const pinStillOpen = operation({
   label: "paseo.cardSends.pinOpen",
   input: z.object({ pin: z.string() }),
-  depends: { chats: board.live.pins.where({}) },
-  run: ({ chats }, { input }) => {
-    const key = readPinKey(input.pin);
+  depends: { chats: board.live.pins.where({}), readPinKey },
+  run: ({ chats, readPinKey }, { input }) => {
+    const key = readPinKey.run({ input: input.pin });
     if (!key) return false;
     const chat = chats.get().find((one) => one.project === key.project && one.slug === key.slug);
 

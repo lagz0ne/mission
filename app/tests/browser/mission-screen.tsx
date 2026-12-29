@@ -517,9 +517,10 @@ export async function openMission(
       "question.stands": operation({
         label: "test.screen.stands",
         input: boardApi["question.stands"].input,
-        run: (_, { input }) => {
-          const ask = input.ask === undefined ? undefined : readAskKey(input.ask);
-          const pin = input.pin === undefined ? undefined : readPinKey(input.pin);
+        depends: { readAskKey, readPinKey },
+        run: ({ readAskKey, readPinKey }, { input }) => {
+          const ask = input.ask === undefined ? undefined : readAskKey.run({ input: input.ask });
+          const pin = input.pin === undefined ? undefined : readPinKey.run({ input: input.pin });
           if ((input.ask !== undefined && !ask) || (input.pin !== undefined && !pin)) {
             return { kind: "changed", newer: false } as const;
           }
@@ -530,7 +531,8 @@ export async function openMission(
             );
             const leg = mission?.legs.find((one) => one.leg === ask.leg);
             if (leg?.state !== "ask") return { kind: "changed", newer: false } as const;
-            if ((leg.textAt ?? leg.since) !== ask.since) return { kind: "changed", newer: true } as const;
+            if ((leg.textAt ?? leg.since) !== ask.since)
+              return { kind: "changed", newer: true } as const;
           }
           if (pin) {
             const chat = pinsNow().find(

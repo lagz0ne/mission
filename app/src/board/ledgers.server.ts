@@ -571,9 +571,10 @@ export const pinsIn = operation({
 const standsKeysOf = operation({
   label: "ledgers.stands.keys",
   input: boardApi["question.stands"].input,
-  run: (_, { input }) => {
-    const ask = input.ask === undefined ? undefined : readAskKey(input.ask);
-    const pin = input.pin === undefined ? undefined : readPinKey(input.pin);
+  depends: { readAskKey, readPinKey },
+  run: ({ readAskKey, readPinKey }, { input }) => {
+    const ask = input.ask === undefined ? undefined : readAskKey.run({ input: input.ask });
+    const pin = input.pin === undefined ? undefined : readPinKey.run({ input: input.pin });
 
     return { ask, pin };
   },
