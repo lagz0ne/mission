@@ -94,6 +94,7 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
   const file = join(dir, ".manager-updates.json");
   let saved: Snapshot | undefined, disabled = false;
   const retry = new Map<string, number>();
+  const lockFailures = new Set<string>();
   function save(state: Snapshot) {
     const tmp = file + "." + process.pid + ".tmp";
     try {
@@ -110,7 +111,7 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
     if (!enabled) {
       if (!disabled) {
         try { unlinkSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-        saved = undefined; disabled = true; retry.clear();
+        saved = undefined; disabled = true; retry.clear(); lockFailures.clear();
       }
       return 0;
     }
@@ -186,7 +187,14 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
     for (const [p,s] of Object.entries(state.projects)) {
       const again = retry.get(p) ?? 0;
       if (!s.pending || !PROJECT.test(p) || (again > now() && again <= now() + 60000)) continue;
-      const release = await tryFlock(join(dir,p,".reporter.lock"),0,true);
+      const release = await tryFlock(join(dir,p,".reporter.lock"),0,true).catch((e: unknown) => {
+        retry.set(p, now() + 60000);
+        if (!lockFailures.has(p)) say?.(`manager update for ${p} waits: ${e instanceof Error ? e.message : String(e)}`);
+        lockFailures.add(p);
+        return null;
+      });
+      if (!release) continue;
+      lockFailures.delete(p);
       if (release === "busy") continue;
       let attempted = false;
       try {

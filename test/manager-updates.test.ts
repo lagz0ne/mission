@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
@@ -25,7 +25,8 @@ function world() {
     return { messageId: how.messageId, deliveryStatus: "queued" };
   };
   const daemon = { agents: async () => w.own ?? w.agents, send } as unknown as PaseoPort;
-  const start = () => keepMail({ ledgerDir:root, everyMs:0, now:()=>w.now, cfg:()=>({ mediator:w.mode }),
+  const said: string[] = [];
+  const start = () => keepMail({ ledgerDir:root, everyMs:0, now:()=>w.now, say: line => said.push(line), cfg:()=>({ mediator:w.mode }),
     port:async()=>{ w.opens++; return { port: { agents:async()=>w.agents } as unknown as PaseoPort, at:()=>daemon, owner:()=>"home", tokened:()=>false, close:async()=>{} }; } });
   const add = (key: string, line: object) => {
     mkdirSync(join(root,key.split("/")[0]!),{recursive:true});
@@ -40,8 +41,23 @@ function world() {
   /** looks as the controller does, each 10 s, until so long from now */
   const wait = async (ms: number) => { let sent = 0; for (const end = w.now + ms; w.now < end;) sent += await tick(); return sent; };
   const restart = () => { k.close(); k=start(); };
-  return { w, root, calls, add, leg, read, tick, wait, restart };
+  return { w, root, calls, said, add, leg, read, tick, wait, restart };
 }
+
+test("a broken reporter lock leaves that update pending and other projects go ahead", async () => {
+  const x = world(), lock = join(x.root, "p", ".reporter.lock");
+  x.leg("p/a", "done"); x.leg("q/a", "done"); await x.tick();
+  // The ledger stays readable but the lock cannot be created, even for root.
+  symlinkSync("missing/lock", lock);
+  x.leg("p/a"); x.leg("q/a"); await x.tick();
+  expect(x.calls.map(c => c.id)).toEqual(["q-manager"]);
+  await x.wait(60_000);
+  expect(x.said.filter(s => s.includes("manager update for p waits:"))).toHaveLength(1);
+  rmSync(lock);
+  expect(await x.wait(50_000)).toBe(0);
+  expect(await x.tick()).toBe(1);
+  expect(x.calls.map(c => c.id)).toEqual(["q-manager", "p-manager"]);
+});
 
 test("no startup history, mail, manager echoes, baseline failure, chatter or quiet daemon polls", async()=>{
   const x=world();

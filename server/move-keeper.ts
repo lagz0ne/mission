@@ -175,9 +175,17 @@ export function keepMoves(o: KeepMoves): MoveKeeper {
     if (!same) o.say?.("move: " + s.mission + " " + s.part + " from " + s.from + " to " + s.to + ": " + next.state + ", " + next.code);
     return next;
   };
+  const lockFailures = new Set<string>();
   /** Under the mission's lock, and only while the request is still the very one that was looked at. A lock that is held: at the next look. */
   const locked = async (s: Saved, act: () => Saved | Promise<Saved>): Promise<Saved> => {
-    const [project = "", slug = ""] = s.mission.split("/"), free = await tryFlock(join(o.ledgerDir, project, "." + slug + ".lock"), 0);
+    const [project = "", slug = ""] = s.mission.split("/");
+    const free = await tryFlock(join(o.ledgerDir, project, "." + slug + ".lock"), 0).catch((e: unknown) => {
+      if (!lockFailures.has(s.mission)) o.say?.("move: " + s.mission + ": " + err(e));
+      lockFailures.add(s.mission);
+      return null;
+    });
+    if (!free) return s;
+    lockFailures.delete(s.mission);
     if (free === "busy") return s;
     try { const is = read(s.requestId); return is && requestText(is) === requestText(s) ? await act() : is ?? s; } finally { await free(); }
   };

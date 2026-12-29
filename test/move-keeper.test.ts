@@ -73,6 +73,22 @@ function world() {
 }
 
 describe("before the switch", () => {
+  test("a missing project lock during cleanup leaves the request alone and other moves go ahead", async () => {
+    const w = world(), k = w.keeper();
+    const missing = { mission: "gone/index", agentId: "old" };
+    const old = w.save({ ...missing, at: w.iso(-61 * MIN) });
+    w.save({ ...missing, last: old.requestId, state: "refused", code: "waited" }, "b");
+    const live = w.save({}, "c");
+    await k.look();
+    expect(w.says(live)).toBe("moving switch");
+    await k.look();
+    expect(w.got(old)).toEqual(old);
+    expect(w.said.filter(s => s.includes("move: gone/index:"))).toHaveLength(1);
+    mkdirSync(join(w.dir, "gone"));
+    await k.look();
+    expect(w.says(old)).toBe("refused waited");
+    expect(w.sent).toEqual([live.requestId]);
+  });
   test("canMove without review proof waits for the host", async () => {
     const w = world(), s = w.save();
     w.proof = false;
