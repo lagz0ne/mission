@@ -22,6 +22,7 @@ import { leadStateFile, startLeadMcp } from "../../server/lead-mcp.ts";
 import { selectRole } from "../../server/start-role.ts";
 import { manyPort } from "../../server/many-port.ts";
 import { ROLE_DEFAULTS, roleWordsOf } from "../../shared/role-defaults.ts";
+import { roleStart } from "../../shared/role-starts.ts";
 import { hostOf } from "../../src/mission/deps.ts";
 import { mission } from "../../src/mission/index.ts";
 import type { Host } from "../../src/mission/types.ts";
@@ -348,6 +349,15 @@ for (const at of CORES) {
     expect(w.last()).toEqual(["claude-b/model", "auto", "low"]);
     expect(w.runs().map(r => r.labels.startLogin)).toEqual(["claude-b", "codex-b", "claude-b"]);
   }, 30000);
+  test(at + ": a scoped model with no advertised efforts uses the requested effort", async () => {
+    const w = world(scoped);
+    const models = [{ id: "model", names: [], efforts: [] }];
+    w.home.moveModels = async () => models;
+    ok(await w[at](["start", "gamma/one"]));
+    expect(w.last()).toEqual(["claude-b/model", "auto", "low"]);
+    expect(roleStart(scoped, "gamma/one", "lead", [{ id: "claude-b", models }])?.problems).toEqual([]);
+    expect(roleStart(scoped, "gamma/one", "lead", [{ id: "claude-b", models: [{ id: "model", efforts: ["high"] }] }])?.problems).toEqual(["unsupported effort low"]);
+  });
   test(at + ": scoped lead skips a full login, then uses the old start if the model is gone", async () => {
     const w = world({ ...scoped, ...accounts("claude-b", "claude") }, { usage: [used("claude-b", 98), used("claude", 50)] });
     expect(ok(await w[at](["start", "gamma/one"])).err).toContain("claude-b has no room. Starting on claude/model.");

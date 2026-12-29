@@ -79,7 +79,7 @@ export const rolePick = operation({
       const mode = role === "lead" ? await startMode(target, "", provider, firstMode)
         : await doerMode(target, "", { provider, firstMode, explicit: given?.mode ?? undefined, cap, key }, (line) => { throw new Error(line); }).catch(() => undefined);
       const modes = await target.providerModes?.([id]).catch(() => null);
-      if (!mode || !modes?.[id]?.includes(mode) || !m.efforts.includes(thinking)) {
+      if (!mode || !modes?.[id]?.includes(mode) || (m.efforts.length > 0 && !m.efforts.includes(thinking))) {
         if (id === login) why = id + " cannot use this effort or mode";
         continue;
       }

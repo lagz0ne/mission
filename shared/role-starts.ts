@@ -48,7 +48,7 @@ export function roleStart(config: unknown, key: string, role: StartRole, profile
         else if (!m) problems.push(login + " does not offer " + model);
         else {
           const efforts = m.efforts ?? m.thinkingOptions?.map((v) => v.id);
-          if (row.effort && efforts && !efforts.includes(row.effort)) problems.push("unsupported effort " + row.effort);
+          if (row.effort && efforts?.length && !efforts.includes(row.effort)) problems.push("unsupported effort " + row.effort);
           const mode = row.mode === "auto" && (p.base ?? p.id) === "codex" ? "auto-review" : row.mode;
           if (mode && p.modes && !p.modes.some((v) => v.id === mode)) problems.push("unsupported mode " + mode);
         }
