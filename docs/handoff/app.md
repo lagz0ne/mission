@@ -9,7 +9,8 @@ Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 **Staff after the swap, by the human (29 December, about 02:46 UTC):** "when the claude is about to be 50% of its usage, swap the role with codex.
 So codex to be doer and orhcestrator, fable to be the reviewer", then "doer then be deepseek when deepseek is up on".
 So: lead Codex Astra high; doers DeepSeek high while it works, else Codex Astra high; reviewer Fable 5.2 high, in a chat that did not build the work.
-The swap waits for the reporter's start word. It first asks the human which limit the 50 % means. Switch, start or retire nothing before that word.
+The 50 % is the weekly limit of the login the leads run on (the human, 02:51 UTC: "If it is already past 50%, swap as soon as mediator-2 has
+confirmed the usage and a safe way"). It waits for the reporter's start word. Switch, start or retire nothing before that word.
 Start each worker fresh as a registered doer, never by a switch of an old chat. Check that each can use its tools before it gets work.
 The reviewer prompt is in `docs/missions/app.md`, "Mission app reviewer prompt". Give it with the leg, base, candidate, brief and evidence path.
 
