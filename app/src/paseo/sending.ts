@@ -470,9 +470,9 @@ export const sendAgain = operation({
   run: ({ outbox, carry, question }, { input }) => {
     const now = outbox.of(input).get();
     if (now?.stand !== "unsent" && now?.stand !== "unclear") return { kind: "gone" } as const;
-    if (question.run({ input: { ask: now.ask, pin: now.pin } })) {
+    if (now.over || question.run({ input: { ask: now.ask, pin: now.pin } })) {
       const why = "The question changed.";
-      outbox.set({ ...now, error: why, reason: "" });
+      outbox.set({ ...now, error: why, reason: "", answer: false, over: true });
       return { kind: "failed", error: why, unsent: true, plain: why } as const;
     }
 

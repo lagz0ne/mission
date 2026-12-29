@@ -36,6 +36,8 @@ export type Outgoing = {
   stand: Stand;
   /** the link never carried this try (fault sent: false): it waits for the link, not for a person */
   waitingLink?: boolean;
+  /** its question changed: it never goes again and holds no later message */
+  over?: boolean;
   /** when the wait for the link began, by the tab's clock (ms) */
   waitingAt?: number;
   /** sent after the running turn (Ctrl+Enter), as Paseo queues it */
@@ -115,6 +117,7 @@ const saved = z.object({
     ),
   ),
   uncertain: z.boolean(),
+  over: z.optional(z.boolean()),
   /** its pictures did not fit in the store: only its words were kept */
   dropped: z.optional(z.boolean()),
 });
@@ -187,6 +190,7 @@ export const protectSends = resource({
             images: withPictures ? images : [],
             files: filesOf(one),
             uncertain: !!one.priorUnclear || one.stand === "sending" || one.stand === "unclear",
+            ...(one.over ? { over: true } : {}),
             ...(!withPictures && images.length ? { dropped: true } : {}),
           };
         });
@@ -238,11 +242,11 @@ export const protectSends = resource({
           : "Page reloaded.";
         outbox.set({
           ...item,
-          stand: uncertain ? "unclear" : "unsent",
+          stand: item.over ? "unsent" : uncertain ? "unclear" : "unsent",
           landed: false,
           restored: true,
           took: 0,
-          error: said,
+          error: item.over ? "The question changed." : said,
           reason: "",
           body: () => ({ text, images, cardArgs }),
         });

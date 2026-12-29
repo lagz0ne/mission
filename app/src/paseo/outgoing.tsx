@@ -286,7 +286,7 @@ function Trouble({ one }: { one: Outgoing }) {
           : "Could not confirm it was sent. Look in the chat before you send it again."}
         {one.error ? <span className="text-muted-foreground"> {one.error}</span> : null}
       </p>
-      <Mend one={one} again />
+      <Mend one={one} again={!one.over} />
     </div>
   );
 }
@@ -372,7 +372,8 @@ export function OutgoingRows({ agent }: { agent: string }) {
   });
   const all = mine.toSorted((a, b) => a.at - b.at);
   const firstStuck =
-    all.find((one) => stuck.has(one.stand) || one.waitingLink)?.at ?? Number.POSITIVE_INFINITY;
+    all.find((one) => !one.over && (stuck.has(one.stand) || one.waitingLink))?.at ??
+    Number.POSITIVE_INFINITY;
 
   const going = useData(messageFiles.where({ agent })).filter((file) => file.stand === "going");
   const waits = new Set(going.map((file) => file.message));

@@ -26,7 +26,7 @@ export const turnFor = operation({
       // another server's agent of the same id has an order of its own
       const went = mine
         .get()
-        .filter((one) => place(one) === place(me) && one.at < me.at && !one.command)
+        .filter((one) => !one.over && place(one) === place(me) && one.at < me.at && !one.command)
         .every(
           (one) =>
             one.stand === "sent" ||
