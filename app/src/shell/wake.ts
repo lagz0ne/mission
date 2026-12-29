@@ -62,12 +62,25 @@ const unfreeze = operation({
   },
 });
 
+/** When the next wait ends: 2 s silent, 4 s after the last message, one extra interval after a network change, hard 12 s. */
+const limitOf = operation({
+  label: "shell.wake.limit",
+  input: z.object({ started: z.number(), lastHeard: z.number(), heardAny: z.boolean(), grace: z.boolean() }),
+  run: (_, { input: { started, lastHeard, heardAny, grace } }) => {
+    const hard = started + most;
+    const graceAt = started + deadline * 2;
+    const soft = heardAny ? lastHeard + quiet : started + deadline;
+    const base = heardAny && grace ? Math.max(soft, graceAt) : grace ? graceAt : soft;
+    return Math.min(hard, base);
+  },
+});
+
 /** Even a refusal proves the round trip worked. */
 export const check = operation({
   label: "shell.wake.check",
   input: z.boolean(),
-  depends: { ping: linkApi["link.ping"], drop: dropper, socket, unfreeze, rounds: pongRounds.controller },
-  run: async ({ ping, drop, socket, unfreeze, rounds }, { clock, input, signal }) => {
+  depends: { ping: linkApi["link.ping"], drop: dropper, socket, unfreeze, rounds: pongRounds.controller, limit: limitOf },
+  run: async ({ ping, drop, socket, unfreeze, rounds, limit }, { clock, input, signal }) => {
     const over = new AbortController();
     const stop = AbortSignal.any([signal, over.signal]);
     const wire = socket.current;
@@ -110,26 +123,17 @@ export const check = operation({
       return true;
     };
     const reply = ping.run({ input: {}, signal: stop }).then(confirm, () => true);
-    try {
+    const silent = async () => {
       for (;;) {
-        if (stop.aborted) return { kind: "alive" } as const;
+        if (stop.aborted) return false;
         const now = clock.currentTimeMillis();
-        const hard = started + most;
-        const graceAt = started + deadline * 2;
-        const limit = Math.min(
-          hard,
-          heardAny
-            ? Math.max(lastHeard + quiet, grace ? graceAt : 0)
-            : grace
-              ? graceAt
-              : started + deadline,
-        );
-        if (now >= limit) break;
+        const end = limit.run({ input: { started, lastHeard, heardAny, grace } });
+        if (now >= end) return true;
 
         const sleeper = new AbortController();
         waiting.add(sleeper);
         const timer = clock
-          .sleep(limit - now, AbortSignal.any([stop, sleeper.signal]))
+          .sleep(end - now, AbortSignal.any([stop, sleeper.signal]))
           .then(
             () => "timer" as const,
             () => "woke" as const,
@@ -140,9 +144,12 @@ export const check = operation({
         } finally {
           waiting.delete(sleeper);
         }
-        if (outcome === "reply") return { kind: "alive" } as const;
+        if (outcome === "reply") return false;
       }
-      if (stop.aborted || signal.aborted || wire !== socket.current) return { kind: "alive" } as const;
+    };
+    const replaced = () => stop.aborted || signal.aborted || wire !== socket.current;
+    try {
+      if (!(await silent()) || replaced()) return { kind: "alive" } as const;
 
       await drop.run();
       return { kind: "dead" } as const;

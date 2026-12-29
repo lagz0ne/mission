@@ -38,44 +38,45 @@ export const offlineSocket = capsule({
       link.dial = (url, wire, handshakes, hidden, make) => {
         const socket = make(url);
         let opened = false;
+        let proved = false;
         const began = Date.now();
 
-        const note = (detail: string) =>
-          window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail }));
-        const wireEvent = (open: boolean) =>
-          window.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
-
-        note(`dial ${hidden ? "hidden" : "shown"}`);
-        wireEvent(false);
+        window.dispatchEvent(
+          new CustomEvent(linkNoteEvent, { detail: `dial ${hidden ? "hidden" : "shown"}` }),
+        );
+        window.dispatchEvent(new CustomEvent(socketEvent, { detail: false }));
 
         socket.addEventListener("open", () => {
           opened = true;
-          note(`socket open +${Date.now() - began} ms`);
+          window.dispatchEvent(
+            new CustomEvent(linkNoteEvent, { detail: `socket open +${Date.now() - began} ms` }),
+          );
           if (wire.current !== socket) return;
 
           handshakes.dispatchEvent(new Event("open"));
-          wireEvent(true);
+          window.dispatchEvent(new CustomEvent(socketEvent, { detail: true }));
         });
 
-        const closeNote = (event: Event, neverOpened: boolean) => {
-          const close = event instanceof CloseEvent ? event : null;
-          const how = `${close?.code ?? 0}${close?.reason ? ` ${close.reason}` : ""}`;
-          const never = neverOpened ? ", never open" : "";
-
-          return `socket closed ${how} +${Date.now() - began} ms${never}`;
-        };
-
-        let proved = false;
         socket.addEventListener("message", () => {
           if (wire.current !== socket || proved) return;
+
           proved = true;
           delay = 500;
         });
         socket.addEventListener("close", (event) => {
-          note(closeNote(event, !opened));
+          const close = event instanceof CloseEvent ? event : null;
+          const how = `${close?.code ?? 0}${close?.reason ? ` ${close.reason}` : ""}`;
+          const never = opened ? "" : ", never open";
+          window.dispatchEvent(
+            new CustomEvent(linkNoteEvent, {
+              detail: `socket closed ${how} +${Date.now() - began} ms${never}`,
+            }),
+          );
+        });
+        socket.addEventListener("close", () => {
           if (wire.current !== socket) return;
 
-          wireEvent(false);
+          window.dispatchEvent(new CustomEvent(socketEvent, { detail: false }));
           const droppedOnShow = hidden && document.visibilityState === "visible";
           if (!proved && !droppedOnShow) handshakes.dispatchEvent(new Event("failed"));
         });
@@ -139,8 +140,10 @@ export const offlineSocket = capsule({
       const failed = (now = false) => {
         link.proven = false;
         if (link.pause) return;
+
         const wait = now ? 0 : delay;
         if (!now) delay = Math.min(5_000, delay * 2);
+
         link.pause = new AbortController();
         void probe(AbortSignal.any([link.pause.signal, closing]), now, false, wait);
       };

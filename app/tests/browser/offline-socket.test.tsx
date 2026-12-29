@@ -545,12 +545,12 @@ test("the first dial goes out when ws.client starts after offlineSocket, as brow
   }
 });
 
-
 test("accept and close five times backs off 0.5, 1, 2, 4, 5 s; one message proves the socket and resets to 0.5 s", async () => {
   const events = new EventTarget();
   const clock = makeTestClock({ now: 0 });
   const link: { events: EventTarget; dial?: Dial } = { events };
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+
   const app = await createScope({
     clock,
     capsules: [
@@ -602,6 +602,7 @@ test("a dead server is looked at after 0.5, 1, 2, 4 and 5 s", async () => {
   const clock = makeTestClock({ now: 0 });
   const link: { events: EventTarget } = { events };
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+
   const app = await createScope({
     clock,
     capsules: [
@@ -615,8 +616,10 @@ test("a dead server is looked at after 0.5, 1, 2, 4 and 5 s", async () => {
     times.push(clock.currentTimeMillis());
     throw new TypeError("no network");
   });
+
   try {
     events.dispatchEvent(new Event("failed"));
+
     for (const [at, ms] of [500, 1_000, 2_000, 4_000, 5_000].entries()) {
       clock.advance(ms);
       await new Promise((done) => setTimeout(done, 30));
