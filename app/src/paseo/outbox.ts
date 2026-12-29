@@ -208,48 +208,50 @@ export const protectSends = resource({
       if (!write(true)) write(false);
     };
     // each entry on its own: one that does not read is skipped, the others come back; the store goes once they are in
+    const restoreOne = (one: unknown) => {
+      const read = saved.safeParse(one);
+      if (!read.success) return;
+
+      const {
+        text,
+        images,
+        cardArgs,
+        uncertain,
+        dropped,
+        files: carried = [],
+        ...item
+      } = read.data;
+      carried.forEach((file, at) => {
+        const why = file.file ? "" : "It was not up before the reload. Add it again.";
+        files.set({
+          ...file,
+          agent: item.agent,
+          at: at + 1,
+          message: item.id,
+          stand: file.file ? "ready" : "failed",
+          why,
+          reason: "",
+          again: false,
+        });
+      });
+      const said = dropped ? "Page reloaded. Its pictures were too big to keep." : "Page reloaded.";
+
+      outbox.set({
+        ...item,
+        stand: item.over ? "unsent" : uncertain ? "unclear" : "unsent",
+        landed: false,
+        restored: true,
+        took: 0,
+        error: item.over ? "The question changed." : said,
+        reason: "",
+        body: () => ({ text, images, cardArgs }),
+      });
+    };
     const restore = () => {
       const raw = sessionStorage.getItem(key);
       const list: unknown = raw ? JSON.parse(raw) : [];
       for (const one of Array.isArray(list) ? list : []) {
-        const read = saved.safeParse(one);
-        if (!read.success) continue;
-
-        const {
-          text,
-          images,
-          cardArgs,
-          uncertain,
-          dropped,
-          files: carried = [],
-          ...item
-        } = read.data;
-        carried.forEach((file, at) => {
-          const why = file.file ? "" : "It was not up before the reload. Add it again.";
-          files.set({
-            ...file,
-            agent: item.agent,
-            at: at + 1,
-            message: item.id,
-            stand: file.file ? "ready" : "failed",
-            why,
-            reason: "",
-            again: false,
-          });
-        });
-        const said = dropped
-          ? "Page reloaded. Its pictures were too big to keep."
-          : "Page reloaded.";
-        outbox.set({
-          ...item,
-          stand: item.over ? "unsent" : uncertain ? "unclear" : "unsent",
-          landed: false,
-          restored: true,
-          took: 0,
-          error: item.over ? "The question changed." : said,
-          reason: "",
-          body: () => ({ text, images, cardArgs }),
-        });
+        restoreOne(one);
       }
       sessionStorage.removeItem(key);
     };
