@@ -360,6 +360,23 @@ for (const at of CORES) {
   }, 30000);
 }
 
+test("a linked lead without a usable default needs a scoped choice before making a worktree", async () => {
+  for (const model of ["claude/missing", "claude/there"]) {
+    const w = world({ lead: "copilot/x", worktrees: { gamma: { setup: "" } }, ...accounts("claude"),
+      roleStarts: { machine: { lead: { model } } } }, { usage: [used("claude", 99)] });
+    const r = await w.app(["start", "gamma/one", "--host", "hostb"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("the config's lead is copilot/x");
+    expect(r.err).not.toContain("Using the usual settings");
+    expect(loadState(join(w.dir, "b.json")).calls.map(c => c.op)).not.toContain("wt-create");
+    expect(r.err).not.toContain("Made worktree");
+    expect(w.runs("b")).toEqual([]);
+  }
+  const usable = world({ lead: "copilot/x", roleStarts: { machine: { lead: { model: "claude/there" } } } });
+  ok(await usable.app(["start", "gamma/one", "--host", "hostb"]));
+  expect(usable.last("b")?.[0]).toBe("claude/there");
+});
+
 test("scoped roles ask the linked daemon about its model for lead and doer", async () => {
   const w = world({ worktrees: { gamma: { setup: "" } }, roleStarts: { machine: {
     lead: { model: "codex-b/there" }, doer: { model: "claude-b/there" }, reviewer: { model: "codex/there" },

@@ -628,8 +628,9 @@ export const hostStart = operation({
     const { m, name } = input, h = d.host.get(), c = d.cfg, key = `${m.p}/${m.s}`, own = leadStart(c, m.s);
     if (!h.hostLead) throw new Die("this command line cannot start a lead on another host");
     const legacy = await d.canHost.run({ input: { name, lead: own.provider } });
-    const preferred = m.s === "reporter" || c.roleLocks?.model ? undefined : roleStart(c, key, "lead")?.row;
-    if (!legacy && !(preferred && await d.canHost.run({ input: { name, lead: preferred.model } }))) throw new Die(`a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${own.provider}`);
+    const preferred = m.s === "reporter" || c.roleLocks?.model ? undefined : roleStart(c, key, "lead");
+    const unsupported = `a lead on another host needs a harness that takes a system prompt and an HTTP MCP server (${TAKES_SYSTEM.join(", ")}); the config's lead is ${own.provider}`;
+    if (!legacy && (!preferred?.row || preferred.problems.length || !await d.canHost.run({ input: { name, lead: preferred.row.model } }))) throw new Die(unsupported);
     // the handoff the new lead reads is on origin/main, where its worktree there starts; a home with no clone of the
     // project (or one with no origin/main) looks on the host's clone instead, once the worktree is there (the human's
     // yes 12-16: the source of truth at home, the agents and their repos on their machines)
@@ -650,6 +651,10 @@ export const hostStart = operation({
       const branch = `m-${m.s}`;
       const had = (await P.workspaces("all")).find((w) => w.metadata[ON_HOST] === key && w.metadata[HOST_KEY] === plan.serverId);
       let w = had?.id ?? "", dir = had?.dir ?? "", inMain = had !== undefined && had.dir === plan.repo;
+      // Without a usable default, decide on the host's existing checkout before creating anything there.
+      const pick = () => c.roleStarts ? d.rolePick.run({ input: { role: "lead", key, port: P, workspace: w, dir: dir || plan.repo, server: plan.serverId, now: clock.currentTimeMillis() } }) : null;
+      const required = legacy ? null : await pick();
+      if (!legacy && !required?.start) throw new Die(unsupported);
       const look = async (): Promise<Awaited<ReturnType<NonNullable<HostLeadPlan["handoff"]>>>> => {
         if (!plan.handoff) throw new Die(`${m.dir} here is not a clone of ${m.p} with origin/main, and this command line cannot look for the handoff on host ${name}`);
         try { return await plan.handoff(dir, w, m.s); }
@@ -715,10 +720,9 @@ export const hostStart = operation({
       // the account with the most room there, when the config has a rotation: that host's accounts, its usage, and the
       // usage limits its agents' last turns stopped on (the home's usage says nothing of a host: bugee review M9)
       let start: { provider: string; mode: string; thinking?: string; fallback?: true } = own;
-      const choice = c.roleStarts ? await d.rolePick.run({ input: { role: "lead", key, port: P, workspace: w, dir, server: plan.serverId, now: clock.currentTimeMillis() } }) : null;
+      const choice = required ?? await pick();
       const T = c.rotation || own.mode === "auto" ? await P.host?.(plan.serverId).catch(() => null) : null;
       if (choice?.start) start = choice.start;
-      else if (!legacy) throw new Die(choice?.why || "the lead cannot run on this host");
       else if (c.rotation) {
         // a read that fails is said; with no list of the host's accounts the pick could name one it does not have: the
         // config's lead then, as before
