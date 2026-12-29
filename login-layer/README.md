@@ -18,6 +18,8 @@ Preparation checks both archive and extracted binary hashes and writes files onl
 
 Both ports require HTTPS. Preparation makes two independent private CAs, each signing one server certificate for 127.0.0.1, then discards the signing keys. The two server keys stay in the private kit at mode 0600. The builder process gets only the layer CA through `CODEX_CA_CERTIFICATE`. This leaves system trust, other profiles and tool environments alone. The layer verifies the proxy CA and pins the exact server certificate for both Responses and management queue requests. Neither connection falls back to plaintext.
 
+If a leaf or CA is not yet valid, startup stops with status 78 and `layer-certificate-not-yet-valid` or `proxy-certificate-not-yet-valid`. Check the machine clock and the certificate’s start date with `openssl x509 -noout -startdate -in "$kit/layer.pem"`. Repeat for `layer-ca.pem`, `proxy.pem` and `proxy-ca.pem`. A proxy handshake failure after a clock rollback returns 503 with the proxy mark and leaves the login unblocked.
+
 **Renew before 365 days.** On startup the proxy wrapper logs its certificate and CA expiry dates in UTC. The layer logs both pairs. An expired leaf or CA stops startup with status 78 and the fixed mark `layer-certificate-expired` or `proxy-certificate-expired`. Check each expiry with `openssl x509 -noout -enddate -in "$kit/layer.pem"` and the same command for `proxy.pem`. Expiry stops new TLS handshakes. Between turns, shut down the builder's app-servers, run `"$ctl" stop`, then `"$kit/certificates.sh"`, then `"$ctl" start` and relaunch the builder to load the new trust. The login stays in place. If renewal fails, leave the services stopped and repeat after fixing the cause.
 
 ## Sign in once

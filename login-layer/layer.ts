@@ -203,6 +203,13 @@ function queueReader(d: string, base: string, tls: BunFetchRequestInitTLS) {
 
 export class CertificateError extends Error {}
 
+function validity(service: "layer" | "proxy", { from, end }: { from: number; end: number }) {
+  const now = Date.now();
+  if (now < from) return service + "-certificate-not-yet-valid";
+  if (now >= end) return service + "-certificate-expired";
+  return "";
+}
+
 // Only fixed names and parsed dates reach the service journal.
 export function certificates(d: string, service: "layer" | "proxy") {
   const load = (suffix: string) => {
@@ -210,18 +217,21 @@ export function certificates(d: string, service: "layer" | "proxy") {
     try {
       const pem = read(join(d, name));
       const cert = new X509Certificate(pem);
+      const from = Date.parse(cert.validFrom);
       const end = Date.parse(cert.validTo);
+      if (!Number.isFinite(from) || from >= end) throw new Error();
       console.error(name + " expires " + new Date(end).toISOString());
-      return { pem, cert, end };
+      return { pem, cert, from, end };
     } catch {
       throw new CertificateError("Missing or invalid certificate: " + name);
     }
   };
   const leaf = load(""),
     ca = load("-ca");
-  const end = Math.min(leaf.end, ca.end);
-  if (end <= Date.now()) throw new CertificateError(service + "-certificate-expired");
-  return { leaf: leaf.pem, ca: ca.pem, pinned: leaf.cert.raw, end };
+  const dates = { from: Math.max(leaf.from, ca.from), end: Math.min(leaf.end, ca.end) };
+  const error = validity(service, dates);
+  if (error) throw new CertificateError(error);
+  return { leaf: leaf.pem, ca: ca.pem, pinned: leaf.cert.raw, ...dates };
 }
 
 // Allow the proxy to return an HTTP refusal until it starts streaming. After
@@ -288,9 +298,10 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       const timeout = new AbortController();
       const abort = () => timeout.abort();
       const failedStart = () => {
-        if (Date.now() >= proxy.end) {
-          console.error("proxy-certificate-expired");
-          return local(503, "proxy-certificate-expired");
+        const error = validity("proxy", proxy);
+        if (error) {
+          console.error(error);
+          return local(503, error);
         }
         if (!timeout.signal.aborted) return local(503, "proxy-down");
         console.error("proxy-first-byte-timeout");

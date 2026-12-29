@@ -574,6 +574,31 @@ test("first byte and idle deadlines are distinct, with no whole-turn deadline", 
   }
 }, 10000);
 
+test("certificate validity starts at the later of the leaf and CA dates", async () => {
+  const { d, post } = trial();
+  const { spyOn } = await import("bun:test");
+  const { X509Certificate } = await import("node:crypto");
+  const { certificates: load } = await import("../login-layer/layer.ts");
+  const layer = start(d, 0, 0);
+  const clock = spyOn(Date, "now");
+  try {
+    for (const service of ["layer", "proxy"] as const) {
+      const from = (suffix: string) => Date.parse(new X509Certificate(readFileSync(join(d, service + suffix))).validFrom);
+      const first = Math.max(from(".pem"), from("-ca.pem"));
+      clock.mockReturnValue(first);
+      expect(() => load(d, service)).not.toThrow();
+      clock.mockReturnValue(first - 1);
+      expect(() => load(d, service)).toThrow(service + "-certificate-not-yet-valid");
+    }
+    const res = await post(layer.url);
+    expect([res.status, res.headers.get("x-mission")]).toEqual([503, "proxy-certificate-not-yet-valid"]);
+    expect(readdirSync(join(d, "blocked"))).toEqual([]);
+  } finally {
+    clock.mockRestore();
+    layer.stop(true);
+  }
+});
+
 test("expired certificates prevent startup and a proxy expiring after launch gets its own mark", async () => {
   const { d, post } = trial();
   const { spyOn } = await import("bun:test");
