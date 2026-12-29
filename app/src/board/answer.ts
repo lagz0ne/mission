@@ -40,6 +40,9 @@ type Reply = z.infer<typeof reply>;
 
 type Delivery = { held: Unsent; line?: { agent: string; id: string } };
 
+type Refused = { kind: "refused"; why: string };
+type Failed = { kind: "failed"; error: string };
+
 /** The ledger note call behind its own operation, so a test can answer it. */
 export const answerNoteCall = operation({
   label: "board.answer.noteCall",
@@ -202,9 +205,6 @@ const answerSending = operation({
     return true;
   },
 });
-
-type Refused = { kind: "refused"; why: string };
-type Failed = { kind: "failed"; error: string };
 
 const answerFailed = operation({
   label: "board.answer.failedWords",
@@ -442,7 +442,7 @@ const saveNote = operation({
     if (line && !(await beginReply.run({ input: line }))) {
       return { kind: "refused", why: "Not sent." } as const;
     }
-    return tryLink.run({
+    const result = await tryLink.run({
       input: {
         mode: "note",
         reply,
@@ -452,6 +452,10 @@ const saveNote = operation({
         key: held.key,
       },
     });
+    if (result.kind !== "noted" && result.kind !== "refused") {
+      throw new Error(`Unexpected tell result for note: ${result.kind}`);
+    }
+    return result;
   },
 });
 
@@ -462,8 +466,8 @@ const tellLead = operation({
   run: async (
     { tryLink },
     { input }: { input: { reply: Reply; line: { agent: string; id: string } } },
-  ) =>
-    tryLink.run({
+  ) => {
+    const result = await tryLink.run({
       input: {
         mode: "tell",
         reply: input.reply,
@@ -472,7 +476,12 @@ const tellLead = operation({
         answered: "",
         key: "",
       },
-    }),
+    });
+    if (result.kind !== "sent" && result.kind !== "failed") {
+      throw new Error(`Unexpected note result for tell: ${result.kind}`);
+    }
+    return result;
+  },
 });
 
 /** Keep a refused answer in the chat as Not sent when its question changed; true when the row was kept. */
