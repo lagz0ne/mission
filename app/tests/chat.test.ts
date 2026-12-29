@@ -91,6 +91,7 @@ function fakeDaemon(down = false) {
   const reach = { down };
   const listeners = new Set<(message: TimelineMessage) => void>();
   const reads = { timeline: 0 };
+  const limits: number[] = [];
   // what came while the tab hid, the cursors the chat read after, and whether the daemon lost that cursor
   const later: object[] = [];
   const asked: unknown[] = [];
@@ -101,8 +102,9 @@ function fakeDaemon(down = false) {
   const behind: unknown[] = [];
   // the server's link to it: the agents list and the messages
   const side = fakeLink([entry], down, {
-    timeline: async (_agent, _limit, after, earlier) => {
+    timeline: async (_agent, limit, after, earlier) => {
       reads.timeline += 1;
+      limits.push(limit ?? 0);
       if (reach.down) return fail();
       if (earlier) {
         behind.push(earlier);
@@ -145,6 +147,7 @@ function fakeDaemon(down = false) {
     daemon,
     sent: side.sent,
     reads,
+    limits,
     reach,
     later,
     asked,
@@ -648,6 +651,32 @@ test("a chat the page brought draws at once, then reads only what came after it"
   await live.close();
 });
 
+test("a seed is not drawn for the same agent id on another server", async () => {
+  const fake = fakeDaemon();
+  const firstRead = Promise.withResolvers<Awaited<ReturnType<typeof fake.link.timeline>>>();
+  fake.link.timeline = () => firstRead.promise;
+  const farPage = pageOf(
+    [
+      [20, { type: "user_message", text: "Far question", messageId: "u20" }],
+      [21, { type: "assistant_message", text: "Far answer." }],
+    ],
+    false,
+  );
+  const { live, tab } = await start(fake, fakeScreen(), { agent: "a1", page });
+  live.resolve(chatPlaces).of([{ agent: "a1", server: "far-1" }])(null);
+  await new Promise((done) => setTimeout(done, 20));
+  const chat = openChat(live);
+  await tab.draw();
+
+  expect(chat.order()).toBe("");
+  firstRead.resolve(farPage);
+  await tab.draw();
+  expect(chat.order()).toBe("20 21");
+
+  chat.release();
+  await live.close();
+});
+
 test("a frame that reads the chat again, then streams, keeps the lines that came after the read", async () => {
   const fake = fakeDaemon();
   // a page with no cursor: the chat reads its seed again when it opens again
@@ -982,6 +1011,60 @@ test("a chat whose newest page has none of the agent's words reads back until it
     { epoch: "e1", seq: 20 },
     { epoch: "e1", seq: 18 },
   ]);
+
+  chat.release();
+  await live.close();
+});
+
+test("a first look without the agent's words stops at 400 lines", async () => {
+  const user = (seq: number): [number, object] => [
+    seq,
+    { type: "user_message", text: `Line ${seq}`, messageId: `u${seq}` },
+  ];
+  const range = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, at) => user(from + at));
+  const fake = fakeDaemon();
+  fake.head.page = pageOf(range(401, 420), true);
+  for (const [at, from, to] of [
+    [401, 321, 400],
+    [321, 241, 320],
+    [241, 161, 240],
+    [161, 81, 160],
+  ] as const) {
+    fake.before[at] = pageOf(range(from, to), true);
+  }
+  fake.before[21] = pageOf(range(1, 20), false);
+  const timeline = fake.link.timeline.bind(fake.link);
+  const held = Promise.withResolvers<Awaited<ReturnType<typeof timeline>>>();
+  fake.link.timeline = async (agent, limit, after, earlier, server) => {
+    const got = await timeline(agent, limit, after, earlier, server);
+    return earlier?.seq === 81 ? await held.promise : got;
+  };
+  const { live, tab } = await start(fake);
+  const chat = openChat(live);
+  const state = () => live.resolve(feeds.of({ agent: "a1" })).get();
+  await tab.draw();
+
+  await expect.poll(() => state()?.older).toBe("reading");
+  expect(fake.limits).toEqual([20, 80, 80, 80, 80, 60]);
+  expect(fake.behind).toEqual([
+    { epoch: "e1", seq: 401 },
+    { epoch: "e1", seq: 321 },
+    { epoch: "e1", seq: 241 },
+    { epoch: "e1", seq: 161 },
+    { epoch: "e1", seq: 81 },
+  ]);
+  held.resolve(pageOf(range(21, 80), true));
+  await expect.poll(() => live.resolve(lines.where({ agent: "a1" })).get().length).toBe(400);
+  const asks = fake.limits.length;
+  await new Promise((done) => setTimeout(done, 50));
+  expect(fake.limits.length).toBe(asks);
+  expect(state()).toMatchObject({ older: "more" });
+
+  const feed = await live.resolve(follow({ agent: "a1" })).get();
+  expect(await feed.back()).toBe(true);
+  expect(live.resolve(lines.where({ agent: "a1" })).get().length).toBe(420);
+  expect(fake.limits).toEqual([20, 80, 80, 80, 80, 60, 80]);
 
   chat.release();
   await live.close();

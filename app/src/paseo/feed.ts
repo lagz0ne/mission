@@ -709,7 +709,7 @@ const following = resource({
 
       // The page's items first, if it brought this chat's: they draw before any read.
       seeded: () => {
-        if (!epoch && seed?.agent === agent) feed.replace(seed.page);
+        if (!epoch && server === "" && seed?.agent === agent) feed.replace(seed.page);
       },
 
       // What came after the chat's cursor, if it has one and the daemon gives all of it: no more than the chat keeps,
@@ -877,11 +877,11 @@ const following = resource({
       },
 
       // Show older: the page before the chat's first line goes above it; one read at a time.
-      back: () => {
+      back: (limit = firstItems, grow = true) => {
         const first = shown[0];
         if (closed || !older || !first || !epoch) return Promise.resolve(false);
 
-        reading ??= feed.before(first, opened).finally(() => {
+        reading ??= feed.before(first, opened, limit, grow).finally(() => {
           reading = undefined;
           if (!closed) feed.tell();
         });
@@ -889,9 +889,9 @@ const following = resource({
         return reading;
       },
 
-      before: async (first: Line, mine: number) => {
+      before: async (first: Line, mine: number, limit: number, grow: boolean) => {
         const page = await timeline
-          .run({ input: { agent, ...where, limit: firstItems, before: { epoch, seq: first.at } } })
+          .run({ input: { agent, ...where, limit, before: { epoch, seq: first.at } } })
           .catch((error: unknown) => String(error));
         if (closed || mine !== opened || typeof page === "string" || page.reset) return false;
 
@@ -916,7 +916,7 @@ const following = resource({
         const wrote = feed.together(() => {
           if (made.length) lines.setMany(made);
         });
-        cap += made.length;
+        if (grow) cap += made.length;
         older = page.hasOlder && made.length > 0;
         return wrote && made.length > 0;
       },
@@ -924,7 +924,9 @@ const following = resource({
       // A first look with none of the agent's words reads back until it has some, as far as the chat keeps.
       reach: async (): Promise<void> => {
         const said = shown.some((line) => line.item.type === "assistant_message");
-        if (said || shown.length >= keep || !(await feed.back())) return;
+        if (said || shown.length >= keep) return;
+        const room = Math.min(firstItems, keep - shown.length);
+        if (!(await feed.back(room, false))) return;
         return feed.reach();
       },
 
