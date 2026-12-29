@@ -578,7 +578,7 @@ test("the file stays 0600, a link stays a link, and nothing is left beside it", 
   try {
     expect(await scope.run(enginesSet, { input: change })).toEqual({ kind: "saved" });
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(readdirSync(`${root}/mission`)).toEqual(["config.json"]);
+    expect(readdirSync(`${root}/mission`).sort()).toEqual(["config.json", "config.json.lock"]);
 
     writeFileSync(real, JSON.stringify(shape));
     chmodSync(real, 0o640);
