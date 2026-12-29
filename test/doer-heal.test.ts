@@ -1768,3 +1768,41 @@ for (const reason of ["mode", "place", "workspace", "asks", "busy", "room"]) tes
   await k.look(); await k.look();
   expect(w.events.map(e => e.to)).toEqual(["mode", "place", "workspace"].includes(reason) ? [boss] : []);
 });
+
+for (const kind of ["direct", "adopted", "new lead"]) test("a stopped doer warns the live lead: " + kind, async () => {
+  const w = world(), other = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  w.f.full = false;
+  w.lead.provider = "other";
+  w.page("");
+  if (kind === "adopted") {
+    w.home.push({ ...structuredClone(w.a), id: other, workspaceId: "first", status: "idle", busy: false });
+    w.a.labels["paseo.parent-agent-id"] = other;
+    w.ledger({ kind: "step", stream: "-", text: "decided: doer " + id + " adopt: take this task" });
+  } else if (kind === "new lead") {
+    w.home.push({ ...structuredClone(w.lead), id: other });
+    w.lead.labels.role = "retired";
+    w.lead.status = "closed";
+    // The doer's birth still names the parked lead, with no parent label.
+  } else w.a.labels["paseo.parent-agent-id"] = boss;
+  Object.assign(w.a, { status: "error", busy: false, lastError: "usage limit reached" });
+  delete w.a.mode;
+  const k = w.keeper();
+  await k.look(); await k.look();
+  expect(w.events.map(e => e.to)).toEqual([kind === "new lead" ? other : boss]);
+  expect(w.events[0].text).toContain("Account recovery cannot resume");
+});
+
+test("a stopped doer warns the live lead only while the failure is current", async () => {
+  const w = world();
+  w.f.full = false;
+  Object.assign(w.a, { status: "error", busy: false, labels: {}, lastError: "usage limit reached" });
+  const k = w.keeper();
+  w.local.switching = async () => true;
+  await k.look();
+  expect(w.logs.filter(l => l.includes("Account recovery cannot resume"))).toHaveLength(1);
+  expect(w.events).toHaveLength(0);
+  Object.assign(w.a, { status: "idle", lastError: undefined });
+  w.local.switching = async () => false;
+  await k.look(); await k.look();
+  expect(w.events).toHaveLength(0);
+});

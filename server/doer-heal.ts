@@ -48,15 +48,17 @@ export class Unplaced extends Stays {}
 const refused = (why: string): never => { throw new Unplaced(why); };
 
 /** Only leads on the same daemon and pages readable at home are covered.
+ *  The current lead hears it, even after adoption or a change of lead.
+ *  Each look checks the latest failure only. A deferred warning expires
+ *  when the doer recovers or a newer failure replaces it.
  *  A warning has its own delivery id. Neither a switch nor its replay can deliver it. */
 export function missedDoers(c: Config, name: string, host: string, port: PaseoPort, memory: AccountMemory,
   leads: PortAgent[], plans: Plan[], once: (a: PortAgent, line: string, reason?: string) => void) {
   return async (a: PortAgent, why: string): Promise<boolean> => {
     if (!stoppedOnAccount(a)) return false;
-    const parent = a.labels[PARENT] || tagOf(a)?.by;
     const lead = leads.find(l => {
       const { project: p, mission: s } = l.labels;
-      return (!parent || parent === l.id) && l.status !== "closed" && !!p && !!s && s !== "reporter" && pageHand(a, p, s, pageHands(c, p, s), true);
+      return l.status !== "closed" && !!p && !!s && s !== "reporter" && pageHand(a, p, s, pageHands(c, p, s), true);
     });
     if (!lead) return false;
     const failure = hash([a.lastUserMessageAt ?? "", a.lastError]), state = memory.warning(host, a.id, failure);
