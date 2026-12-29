@@ -681,20 +681,16 @@ const retryGo = operation({
   },
 });
 
-/** End a held retry: wait for the link on a known-unsent row, or release with its own result. */
+/** End a held retry with the row validated after its check: wait for the link on a known-unsent row, or release with its own result. */
 const retryStop = operation({
   label: "paseo.chat.retryStop",
   input: z.object({
-    agent: z.string(),
-    id: z.string(),
-    token: z.string(),
+    now: z.custom<Outgoing>(),
     kind: z.enum(["link", "changed", "failed"]),
   }),
-  depends: { outbox: outbox.controller, still: retryStill },
-  run: ({ outbox, still }, { input, clock }) => {
-    const now = still.run({ input });
-    if (!now) return { kind: "gone" } as const;
-
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input, clock }) => {
+    const now = input.now;
     const unclear = !!now.priorUnclear;
     if (input.kind === "link" && !unclear) {
       outbox.set({
@@ -747,15 +743,14 @@ const retryChecked = operation({
   },
   run: async ({ check, still, stop, landed }, { input }) => {
     const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
-    if (!still.run({ input })) {
+    const now = still.run({ input });
+    if (!now) {
       landed.run({ input });
       return { kind: "gone" } as const;
     }
     if (checked.kind === "stands") return { kind: "go" } as const;
 
-    return stop.run({
-      input: { agent: input.agent, id: input.id, token: input.token, kind: checked.kind },
-    });
+    return stop.run({ input: { now, kind: checked.kind } });
   },
 });
 
