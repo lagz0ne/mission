@@ -4,6 +4,7 @@ import { z } from "zod/mini";
 import { board } from "@/board";
 import { questionOf, unsent } from "@/board/answered";
 import { readAskKey, readPinKey } from "@/board/question-key";
+import { questionCheck } from "@/board/question-stands";
 
 import { bridge } from "./bridge";
 import { chatPlace } from "./chat-place";
@@ -159,8 +160,8 @@ const cardWait = operation({
     pin: z.optional(z.string()),
     mark: z.number(),
   }),
-  depends: { outbox: outbox.controller, turn: linkTurn, question: cardQuestion },
-  run: async ({ outbox, turn, question }, { input }) => {
+  depends: { outbox: outbox.controller, turn: linkTurn, check: questionCheck },
+  run: async ({ outbox, turn, check }, { input, clock }) => {
     const row = outbox.of({ agent: input.agent, id: input.id }).get();
 
     if (!row) return { kind: "gone" } as const;
@@ -172,11 +173,25 @@ const cardWait = operation({
 
     if (step.kind !== "go") return step;
 
-    const changed = question.run({ input: { ask: input.ask, pin: input.pin } });
-    if (!changed) return { kind: "go" } as const;
+    if (input.ask === undefined && input.pin === undefined) return { kind: "go" } as const;
+    const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
+    if (checked.kind === "link") return { kind: "link" } as const;
+    if (checked.kind === "stands") return { kind: "go" } as const;
 
     const now = outbox.of({ agent: input.agent, id: input.id }).get();
-
+    if (checked.kind === "failed") {
+      if (now) {
+        outbox.set({
+          ...now,
+          stand: "unsent",
+          waitingLink: false,
+          waitingAt: undefined,
+          error: "Could not check the question.",
+          reason: "",
+        });
+      }
+      return { kind: "failed" } as const;
+    }
     if (now) {
       outbox.set({
         ...now,
@@ -355,6 +370,18 @@ export const cardSends = resource({
             unsent: true,
             plain: "The question changed.",
           } as const;
+        }
+        if (waited.kind === "failed") {
+          return {
+            kind: "failed",
+            error: "Could not check the question.",
+            unsent: true,
+            plain: "Could not check the question.",
+          } as const;
+        }
+        if (waited.kind === "link") {
+          mark = wake.seen();
+          continue;
         }
 
         mark = wake.seen();
