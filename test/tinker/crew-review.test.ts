@@ -1217,14 +1217,14 @@ for (const via of ["human", "command", "plugin"]) test(via + ": a mission change
   const base = [...w.lines(), ...["one", "two"].map(leg => ({ kind: "leg", t: T, leg, by: "human", state: "done", text: "complete" }))];
   const reset = () => writeFileSync(w.ledger, base.map(l => JSON.stringify(l) + "\n").join(""));
   reset();
-  for (const suffix of ["? no: a new leg", " ? no", " for Doop only. New goal", " today", "ness", "!", " / later"]) {
+  for (const suffix of ["? no: a new leg", " ? no", " for Doop only. New goal", " today", "ness", "!", " / later", "", ". Film and timeline together", ".", ", today", "; new goal", " (new goal)", " - yes", " – yes", "—yes", ":", ": ", ":   ", " : yes"]) {
     const n = w.lines().length;
     const out = await note(suffix);
     expect(out).not.toContain("Mission changed:");
     expect(out).toContain("Saved as a note. No legs reopened. To change the goal, use decided: mission changed: <new goal>");
     expect(w.lines().slice(n).map(l => l.kind)).toEqual(["note"]);
   }
-  for (const suffix of ["", ": yes", ". New goal", ", today", "; new goal", " (new goal)", " - yes", " – yes", "—yes"]) {
+  for (const suffix of [": yes", ": Film and timeline together", ":   a goal"]) {
     reset();
     const out = await note(suffix);
     expect(out.split("\n").filter(l => l.startsWith("Mission changed:"))).toEqual(["Mission changed: 2 done legs go back for a recheck."]);

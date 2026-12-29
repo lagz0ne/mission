@@ -31,7 +31,7 @@ export const cutNotPushed = (): boolean => canShip(state, owned, blocked) === (s
 /** Rule: late assignments may take only next work. */
 export const fresh = (): boolean => canTake(state, blocked) === (state === "next" && !blocked);
 /** Rule: a changed mission reopens every completion for review. */
-export const doneFits = (): boolean => changes("decided: mission changed").filter(l => l.review === "recheck").length === (state === "done" ? 2 : 1);
+export const doneFits = (): boolean => changes("decided: mission changed: new goal").filter(l => l.review === "recheck").length === (state === "done" ? 2 : 1);
 /** Rule: the saved correction returns ready or done work to building and answers its question. */
 export const wordSeen = (): boolean => state === "cut" || changes("human: correction").some(l => l.leg === "a" && l.review === "building" && l.state === "now");
 /** Rule: reopening the base sends its completed dependent to recheck. */

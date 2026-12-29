@@ -138,7 +138,7 @@ export function evidence(lines: readonly Line[], id: string, target = "") {
 }
 
 /** A question or a longer phrase about a change is just a note. */
-export const missionChanged = (text: string): boolean => /^decided: mission changed\s*(?:$|[:.,;(\p{Pd}])/iu.test(text);
+export const missionChanged = (text: string): boolean => /^decided: mission changed:\s*\S/iu.test(text);
 
 export function transition(lines: readonly Line[], road: Road, change: Line, role: Role, worker: string,
   passed: (work: Line[]) => boolean, fail: (why: string) => never, watch = false, target = ""): Line[] {

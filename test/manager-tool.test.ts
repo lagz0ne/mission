@@ -43,12 +43,31 @@ test("manager review: the lead records a changed mission, old work requires a ne
   const r = road();
   r.lead("b","done");
   r.doer("ready for check deadbeef");
-  r.note("decided: mission changed", "doer");
+  r.note("decided: mission changed: updated acceptance criteria", "doer");
   expect(r.at("b").state).toBe("done");
-  r.note("decided: mission changed (updated acceptance criteria)", "lead");
+  for (const text of ["decided: mission changed", "decided: mission changed. Film and timeline together", "decided: mission changed (updated acceptance criteria)", "decided: mission changed:   "]) r.note(text, "lead");
+  expect(r.at("b").state).toBe("done");
+  r.note("decided: mission changed: updated acceptance criteria", "lead");
   expect(r.at("b").review).toBe("recheck");
   expect(r.at().review).toBe("building");
   expect(() => r.lead("a","done")).toThrow("checked ready");
+});
+
+test("manager review: historical reset lines replay unchanged and later human corrections still invalidate", () => {
+  const r = road();
+  r.lead("b","done");
+  r.lead("c","done","b");
+  const old = { t: "2026-12-29T09:00:00Z", by: "lead", kind: "note", leg: "a", text: "decided: mission changed. Film and timeline together" };
+  r.lines.push(old,
+    { t: old.t, by: "lead", kind: "leg", leg: "b", text: "recheck: verified deadbeef", state: "next", review: "recheck" },
+    { t: old.t, by: "lead", kind: "leg", leg: "c", text: "recheck: verified deadbeef", state: "next", review: "recheck" });
+  expect(r.at("b").review).toBe("recheck");
+  r.note("decided: mission changed. Film and timeline together", "lead");
+  expect(r.at("b").review).toBe("recheck");
+  expect(r.at("c").review).toBe("recheck");
+  r.note("human: another correction", "doer");
+  expect(r.at("a").review).toBe("building");
+  expect(r.at("b").review).toBe("recheck");
 });
 
 test("manager review: no late take, wrong worker, stale SHA, ship after cut or question on a cut leg", () => {
