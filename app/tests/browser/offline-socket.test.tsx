@@ -1,5 +1,4 @@
-import { offlineSocket, pageBuild } from "@repo/app/cmds/offline-socket";
-import { openSocket } from "@repo/app/cmds/socket";
+import { type Dial, offlineSocket, pageBuild } from "@repo/app/cmds/offline-socket";
 import { ws } from "@tinkered/bun/client";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, isEventFor } from "@tinkered/core";
@@ -37,6 +36,20 @@ async function tab(sent: string[], events = new EventTarget(), clock = makeTestC
 
 const input = { address: "send", value: null, meta: {} };
 const watch = (address: string) => ({ ...input, address, push: () => {} });
+
+async function socketDialer(events: EventTarget) {
+  const link: { events: EventTarget; dial?: Dial } = { events };
+  const app = await createScope({
+    capsules: [
+      exits({ store: localStorage }),
+      offlineSocket({ link }),
+      ws.client({ url: "ws://localhost/rpc" }),
+    ],
+  }).ready;
+  const dial = link.dial;
+  if (!dial) throw new Error("no socket dial");
+  return { app, dial };
+}
 
 test("offline reload suspends watches, fails calls unsent and resumes only live watches", async () => {
   const sent: string[] = [];
@@ -413,14 +426,16 @@ test("a hidden dial closed while the page stays hidden is a failed handshake", a
   const handshakes = new EventTarget();
   const failed: string[] = [];
   handshakes.addEventListener("failed", () => void failed.push("failed"));
+  const { app, dial } = await socketDialer(handshakes);
 
   try {
-    const socket = openSocket("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
+    const socket = dial("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
     await new Promise<void>((done) => socket.addEventListener("close", () => done(), { once: true }));
 
     expect(failed).toEqual(["failed"]);
   } finally {
     visibility.mockRestore();
+    await app.close();
   }
 });
 
@@ -430,9 +445,10 @@ test("a hidden dial closed on the show is not a failed handshake; the next shown
   const handshakes = new EventTarget();
   const failed: string[] = [];
   handshakes.addEventListener("failed", () => void failed.push("failed"));
+  const { app, dial } = await socketDialer(handshakes);
 
   try {
-    const hidden = openSocket("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
+    const hidden = dial("ws://127.0.0.1:59999", wire, handshakes, true, (one) => new WebSocket(one));
     // shown before the dial's close arrives: our own drop on the show
     visibility.mockReturnValue("visible");
     await new Promise<void>((done) => hidden.addEventListener("close", () => done(), { once: true }));
@@ -440,12 +456,13 @@ test("a hidden dial closed on the show is not a failed handshake; the next shown
     expect(failed).toEqual([]);
 
     // a shown dial that closes before opening reports a failed handshake
-    const shown = openSocket("ws://127.0.0.1:59999", wire, handshakes, false, (one) => new WebSocket(one));
+    const shown = dial("ws://127.0.0.1:59999", wire, handshakes, false, (one) => new WebSocket(one));
     await new Promise<void>((done) => shown.addEventListener("close", () => done(), { once: true }));
 
     expect(failed).toEqual(["failed"]);
   } finally {
     visibility.mockRestore();
+    await app.close();
   }
 });
 

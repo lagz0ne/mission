@@ -28,8 +28,7 @@ import { lastChatKey } from "@/shell/state";
 import { link, wake } from "@/shell/wake";
 import { terms } from "@/terms/contract";
 
-import { offlineSocket, pageBuild } from "./offline-socket";
-import { openSocket } from "./socket";
+import { offlineSocket, pageBuild, type Dial } from "./offline-socket";
 import { pageZoom } from "./page-zoom";
 import { serverHealth } from "./server-health";
 
@@ -57,6 +56,7 @@ if (location.pathname === "/" && location.search === "" && lastChat) {
 const wire: { current?: WebSocket; generation: number; dialedHidden?: boolean } = { generation: 0 };
 
 const handshakes = new EventTarget();
+const socketLink: { events: EventTarget; dial?: Dial } = { events: handshakes };
 
 const app = createScope({
   signal: stop.signal,
@@ -66,11 +66,14 @@ const app = createScope({
     // The tab's errors from the start, for the server's `errors` ask (src/inspect/errors.ts).
     inspectErrors,
     telemetry.browser({ service: "mission-browser", console }),
-    offlineSocket({ link: { events: handshakes } }),
+    offlineSocket({ link: socketLink }),
     ws.client({
       url: `${location.origin.replace(/^http/, "ws")}/rpc`,
-      socket: (url) =>
-        openSocket(url, wire, handshakes, document.visibilityState === "hidden", (one) => new WebSocket(one)),
+      socket: (url) => {
+        const dial = socketLink.dial;
+        if (!dial) throw new Error("socket dial not ready");
+        return dial(url, wire, handshakes, document.visibilityState === "hidden", (one) => new WebSocket(one));
+      },
     }),
     // The board: the missions, live from the server, which follows the ledgers; one mission in full.
     board.live({

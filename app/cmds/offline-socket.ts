@@ -1,5 +1,6 @@
 import { ws } from "@tinkered/bun/client";
 import { capsule, isEventFor, tag, transport } from "@tinkered/core";
+import { linkNoteEvent, socketEvent } from "@/shell/connection";
 
 import { builds } from "@/shell/build";
 
@@ -7,11 +8,20 @@ import { builds } from "@/shell/build";
 // scope can show the page's data immediately, still watching for updates and faults.
 export const pageBuild = builds.live({ read: ws.client, initial: { build: "" } });
 
+export type Dial = <S extends EventTarget>(
+  url: string,
+  wire: { current?: EventTarget; generation: number; dialedHidden?: boolean },
+  handshakes: EventTarget,
+  hidden: boolean,
+  make: (url: string) => S,
+) => S;
+
 const link = tag<{
   events: EventTarget;
   pause?: AbortController;
   ready?: boolean;
   proven?: boolean;
+  dial?: Dial;
 }>({
   label: "browser.socket.link",
 });
@@ -25,6 +35,51 @@ export const offlineSocket = capsule({
   govern: { call: ws.client.call, watch: ws.client.watch },
   hooks: {
     async start({ config: { link }, closing, clock, next }) {
+      link.dial = (url, wire, handshakes, hidden, make) => {
+        const socket = make(url);
+        let opened = false;
+        const began = Date.now();
+
+        const note = (detail: string) =>
+          window.dispatchEvent(new CustomEvent(linkNoteEvent, { detail }));
+        const wireEvent = (open: boolean) =>
+          window.dispatchEvent(new CustomEvent(socketEvent, { detail: open }));
+
+        note(`dial ${hidden ? "hidden" : "shown"}`);
+        wireEvent(false);
+
+        socket.addEventListener("open", () => {
+          opened = true;
+          note(`socket open +${Date.now() - began} ms`);
+          if (wire.current !== socket) return;
+
+          handshakes.dispatchEvent(new Event("open"));
+          wireEvent(true);
+        });
+
+        const closeNote = (event: Event, neverOpened: boolean) => {
+          const close = event instanceof CloseEvent ? event : null;
+          const how = `${close?.code ?? 0}${close?.reason ? ` ${close.reason}` : ""}`;
+          const never = neverOpened ? ", never open" : "";
+
+          return `socket closed ${how} +${Date.now() - began} ms${never}`;
+        };
+
+        socket.addEventListener("close", (event) => {
+          note(closeNote(event, !opened));
+          if (wire.current !== socket) return;
+
+          wireEvent(false);
+          const droppedOnShow = hidden && document.visibilityState === "visible";
+          if (!opened && !droppedOnShow) handshakes.dispatchEvent(new Event("failed"));
+        });
+
+        wire.current = socket;
+        wire.generation += 1;
+        wire.dialedHidden = hidden;
+        return socket;
+      };
+
       let delay = 500;
       // proven: the probe got a health answer, so a browser that says offline does not hold the link
       const resume = (proven = false) => {
