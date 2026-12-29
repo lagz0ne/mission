@@ -256,7 +256,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
         const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
         if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
         const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
-        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: (!model || model === defaults?.model ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: s?.mcpServers.mission
+        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: (!r.selectedRole && (!model || model === defaults?.model) ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: s?.mcpServers.mission
             ? r.prompt + "\nIf the mission MCP server is missing or fails to start, report the missing tools and any error before continuing." : r.prompt,
           // The open hook sees no saved servers. Give it a durable marker in the same creation.
           labels: s?.mcpServers.mission ? { ...r.labels, missionTools: "mcp" } : Object.keys(r.labels).length > 0 ? r.labels : undefined,

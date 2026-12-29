@@ -376,7 +376,8 @@ test("the config: a lead not on Codex is left; one with a rotation already is re
 
   // the file written by someone else between the watch's read and its write: not written over, said, done on a later look
   const raced = watch();
-  raced.box.race = JSON.stringify({ lead: "codex/gpt-6.3-astra", mode: "plan" });
+  const roleStarts = { missions: { "toy/test": { lead: { model: "work/gpt" } } } };
+  raced.box.race = JSON.stringify({ lead: "codex/gpt-6.3-astra", mode: "plan", roleStarts });
   raced.box.pct = 99;
   await raced.w.look();
   expect(raced.box.writes).toBe(0);
@@ -384,7 +385,7 @@ test("the config: a lead not on Codex is left; one with a rotation already is re
   expect(raced.box.said.some((l) => /changed during the look/.test(l))).toBe(true);
   await raced.w.look();
   expect(raced.box.writes).toBe(1);
-  expect(JSON.parse(raced.box.config)).toMatchObject({ lead: "claude/claude-opus-5-5", mode: "auto" });
+  expect(JSON.parse(raced.box.config)).toMatchObject({ lead: "claude/claude-opus-5-5", mode: "auto", roleStarts });
 
   const none = watch({ word: undefined });
   none.box.pct = 99;

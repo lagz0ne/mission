@@ -65,6 +65,9 @@ function world(o: { ownTree?: boolean } = {}) {
   };
   const lost = (what: string): never => { throw new Error("the connection to the daemon went away before its answer (" + what + ")"); };
   const port: PaseoPort = {
+    providers: async () => ["claude", "codex"],
+    moveModels: async () => [{ id: "far-review", names: [], efforts: ["high"] }],
+    providerModes: async () => ({ codex: ["auto-review"], claude: ["auto"] }),
     providerBases: async () => ({}), schedules: async () => [], pauseSchedule: async () => ({ id: "", name: null, cadence: "", target: "", status: "", nextRunAt: null }),
     agents: async () => { if (w.cut.read || w.cut.list) lost("agents"); const all = agents.filter((a) => a.status !== "archived"), then = w.then; w.then = undefined; then?.(); return all; },
     workspaces: async () => { if (w.cut.read) lost("workspaces"); return spaces.filter((x) => x.gone !== true); },
@@ -734,4 +737,14 @@ test("a linked doer's passing check hands a commit unknown at home to the lead w
   ]);
   expect(rows().slice(n)).toMatchObject([{ kind: "leg", review: "ready", text: "ready for check " + sha }]);
   expect(rows().some(l => l.checkedSha !== undefined)).toBe(false);
+});
+
+test("scoped reviewer on a linked host starts on the requested login in its own worktree", async () => {
+  const w = world(), file = join(w.dir, "config.json");
+  const roleStarts = { missions: { [KEY]: { reviewer: { model: "codex/far-review" } } } };
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), roleStarts }));
+  const got = await w.app(["doer", "start", KEY, "review", "--reviewer"]);
+  expect(got).toMatchObject({ code: 0, err: "mission: reviewer: Starting on codex/far-review.\n" });
+  expect(w.agents.at(-1)?.labels).toMatchObject({ role: "reviewer", startLogin: "codex" });
+  expect(w.reader()[0]?.dir).not.toBe(w.wt);
 });

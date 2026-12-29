@@ -1,45 +1,27 @@
 # Mission: mediator-2
 
-### Staffing, 2026-12-28 16:26 UTC
+### For a new lead, 2026-12-29, about 05:45 UTC
 
-The human: "For the mission doer that work on others, must use astra as doer.
-Only the app when work on feature and detailed work to use ds". So this mission's
-builders are Codex Astra high; DeepSeek builds only for mission/app. The lead is
-Opus 5.6 high, the reviewer Astra high in another chat than the builder. This
-replaces the builders named below. mission/app moved to Mission's own Paseo at
-16:26 UTC (lead 7446f76f).
+This replaces the staffing notes of 12-28. Start with `mission road mission/mediator-2`, then the notes of the legs that are now. Both earlier doers and the reviewer ended with the retire: start your own (one first).
 
-### Staffing update, 2026-12-28 14:47 UTC
+**First, in this order**
+1. **Login layer, legs ask-sign-in and login-layer-live.** Yes of 12-29 03:16 (leg ask-login-proxy): Mission's layer with CLIProxyAPI v8.1.40 on smith, then one builder of this mission for a day on one Codex login that the human signs in. Not covered: a Claude login, more agents, another host. **Installed since 05:10 UTC** (3028999f, Fable passed it), no login in it. The pin "sign-in" asks the human; when they answer, run `control sign-in solo` in your own session and never cut it, and show link and code in your own chat only: never in a note, a pin, the ledger or a message to an agent. Then dist/mediator-2/layer/install-smith.md from "activate" on. Keep layer-trial out of the rotation.
+2. **Role settings per mission, leg role-words**, yes of 12-29 03:33. Branch role-words, 1df37eae, passed by Fable; four low findings to mend (dist/mediator-2/astra/fable-role-words.md), above all: a lock file that cannot be made reads as "somebody else is saving" for ever, and with no rotation the login layer's entry counts as a fallback. The page is mission/app's. The new lines of a start (dist/mediator-2/designs/role-start-words.md) need the human's yes; bring them with the install question of the batch.
+3. **create's package, leg send-package.** The lead sends. Commands, conditions and the 5 MB trial are in the notes of the leg; the reporter's word comes first.
+4. **vibea and vibea2, pin "vibea-move", leg ask-vibea-move.** The human decides whether create's four missions move to a Paseo of Mission's own there. The way, the way back and what is not settled: dist/order-156/REPORT.md in the worktree ending in -d2. Nothing is moved or removed before the yes; vibea2's old Paseo needs a look from the host itself.
+5. **Freezes, leg freeze-watch.** Two user units of order 148 sample to 07:50 UTC into dist/order-148/monitor.md in -d2. Then: did freezes over 15 s stay away since /tmp was cleaned (12-29 04:10)? The human's plan of 04:08 (leg smith-disk) has the goal: 24 hours with none. The limit for heavy runs (leg heavy-limit, dist/mediator-2/astra/next-heavy-limit.md) waits for that answer. Avoid reloads and account changes of long chats, whole reads of paseo.db and large files in /tmp or /dev/shm: they are memory.
 
-The human set project Mission's manager and leads to Claude Opus 5.6,
-builders to DeepSeek V4.1 Flash through OpenCode Go, and reviewers to
-Codex Astra, all at high effort. This replaces the temporary Astra plan.
-Keep existing permissions and product acceptance evidence. Start builders
-through Mission on Pi. Switching an existing chat to Pi lacks its start record.
-The lead coordinates both teams and the manager. Check the live roster and
-the back-to-claude leg before acting. Q77 and Q78 remain separate.
-
-### For a new lead, 2026-12-28 15:40 UTC
-
-- The new lead is 070be60, Opus 5.6 high, with the Mission doer and verdict
-  tools (seen 16:07 UTC). It started the first DeepSeek doer at 16:07 UTC.
-- Yes of the human, 15:32 UTC: Q77, the first DeepSeek doer; Q78, the five
-  Create agents stay on Astra until their Claude accounts work again.
-- First work, leg pi-first: start the DeepSeek doer with your doer tool, brief
-  `dist/mediator-2/pi-first/brief.md`, model
-  `pi/opencode-go/deepseek-v4.1-flash`, effort high, no mode. Check its commit.
-- Then leg move-account: candidate `f4c866f4` on branch move-account (worktree
-  `~/.cache/m-mediator-2/move-account`), not merged. Astra's review 2 says
-  return: `dist/mediator-2/astra/move-account-2.out.md`. The repair order is
-  ready: `dist/mediator-2/astra/next-1228-132.txt`. The whole suite runs once,
-  on the final sha; two tests timed out at f4c866f4, load suspected, not proven.
-  Send mission/app the changed answers with the new sha.
-- The Claude doer 1a0340b gets no building work. A retire archives it with the
-  lead; its commits stay in the branch.
-- Leg stated-limit: the watch of the app lead ends 17:30 UTC on 12-28. On
-  smith's old Paseo read the agent's model or runtimeModel, not inspect's line.
-- `dist/mediator-2` is not in git. Look at a retire's words before this
-  worktree goes: git keeps no copy of it.
+**What stands**
+- **Live: 168a4f2c** on smith, vibea and vibea2 since 12-29 04:34 UTC. Way back and digests: notes on leg live-168a, kit in dist/order-149/install of -d2. Keep src-94d3c4e8 and cli-b10cae2a.
+- **Next batch: branch join-168, 69da3155** on 168a4f2c. Fable passed all of it (last verdict 12-29 05:24 on leg after-batch). Next: role-words on top (only server/stamp.ts conflicts: bun scripts/stamp.ts), the four lows, the full check and the suite, then main, then one install question with the new output words (dist/mediator-2/batch/final-69548442/output.md and designs/role-start-words.md).
+- **No push to main until the reporter says release 51 is out, and no heavy run until the reporter says its full check (since 05:25 UTC) is over.** One heavy run at a time on smith (~/.local/share/mission/heavy.lock); app's check goes first.
+- **Roles (the human, 12-29 02:46 to 03:28).** Leads and builders Codex Astra (gpt-6.3-astra) high, reviewers Fable 5.2 high on claude-dao-anh-duc-dh, DeepSeek builds for mission/app only. Way back of the config: config.json.bak-swap-20261229T0304. The dao profile has an empty shared token in the settings of Mission's Paseo (copy config.json.bak-dao-20261229T0331). Its 5 hours are shared with create's leads on vibea.
+- **All other Claude names on Mission's Paseo are one login** (96 % of its week at 05:07, reset 12-30 14:00 UTC); the controller has no reading of it. Leg role-swap.
+- **Swap order:** this mission first, then app after release 51, the Project chat last.
+- The last commit of role-words after 1df37eae is this page only.
+- State of the first builder: dist/mediator-2/state-346.md. Orders and reviews: dist/mediator-2/astra/ (next-1229-*.md, fable-*.out.md). dist is not in git, so both worktrees must stay: each has a file KEEP.md that is not committed.
+- **"done" before main:** the live command takes a leg as done only when its commit is on origin/main (shared/review.ts:203, found by Fable). So login-layer, role-words and login-proxy-try stay now until they land. The refusal says "needs a checked ready for check", which misleads: say in the batch that the commit must land first.
+- **Never begin a note with "decided: mission changed"** unless the goal did change: the live command sends all done legs back.
 
 For each review, give the registered reviewer
 [the mediator brief](../../docs/research/mediator-2/reviewer.md) and append the
@@ -47,7 +29,7 @@ leg, base and candidate SHAs, criteria, proof paths and previous findings.
 For move-account use the app contract and reconcile all 24 first-round
 findings, including the unresolved login proof when rotation is disabled.
 
-Lead: paseo-070be60 (since 12-28 16:05 UTC; before it 64d5b05). Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
+Lead: a new one on Codex Astra since 12-29 (write your id here; before it paseo-070be60, 12-28 16:05 to 12-29). Accepted: 2026-12-21 08:55, the human: "Yes to all three: prompt-next.md and worker.md as agreed, --leg on claim/free/who, and the Stop hook loop now."
 
 ### Resume on 2026-12-24
 
@@ -168,7 +150,7 @@ Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a 
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
-Doer: 346dfe6d (2026-12-28); second: 33f00740 (2026-12-28) order 132, the repairs of move-account, is independent of the first doer's small legs and needs a worktree of its own. Both Codex Astra high. Before them the DeepSeek doers 58aa4a50 and e4418a01, stopped 12-28 16:29, and 1a0340b5. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
+Doer: none since the change of lead on 12-29; start one and write its id here. Before: 346dfe6d and 33f00740 (2026-12-28), order 132, the repairs of move-account, is independent of the first doer's small legs and needs a worktree of its own. Both Codex Astra high. Before them the DeepSeek doers 58aa4a50 and e4418a01, stopped 12-28 16:29, and 1a0340b5. The human, 12-21 13:01: one main doer for focus work; the lead talks and takes every interruption.
 Roles (the human, 12-22 04:2x): "approved. do that now" — the final design docs/research/mediator-2/roles.md, with the new command mission doer start|stop|set.
 CLI output changed by roles-build.2 under that yes: a write below the caller's level is refused with one line and its next step ("a doer cannot cut a leg of <key>. Put it in your report to the lead."); a doer's now, done, open, close, claim and free follow roles.md; a lead that mission start did not tag, and a caller with no agent id and no terminal, read only (MISSION_HUMAN=1 says a script with no id is the human's). Golden "board of a day": its untagged lead's line is the human's now.
 CLI output changed by roles-build.3 under that yes: an agent's shell refuses steer and gate ("an agent's shell cannot cut a leg of <key>: use the mission tool mission_leg."); retire is the human's ("only the human may retire <key>. Ask the human."); new tool mission_inbox, and mission_leg takes under.

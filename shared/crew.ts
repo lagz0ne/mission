@@ -12,7 +12,7 @@ export type PlaceState = "taken" | "making" | "placed" | "starting" | "live";
 /** request: the key of its creation. agentId: the id it will have, then the one it has. serverId: its host, "" for this
  *  machine. branch, dir, workspaceId: its own worktree, "" for the mission's. how: "old" was there before the file; "adopt" worked without a place until then.
  *  runs: the provider for doers only (config doerOnly) that it was started on; no other place has it. */
-export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old" | "adopt"; by: string; at: string; runs?: string }
+export interface Place { request: string; agentId: string; state: PlaceState; serverId: string; workspaceId: string; dir: string; branch: string; reason: string; how: "start" | "old" | "adopt"; by: string; at: string; runs?: string; selected?: { provider: string; mode: string; thinking: string } }
 export type Places = readonly Place[];
 /** Whose places a file holds. The reviewer has a file of its own, .<slug>.reviewer, in the same form with one place at most: it
  *  counts as no doer, and an unfinished start of one never stands in the way of the other. */
@@ -225,6 +225,7 @@ export const reviewersBy = <A extends Listed>(all: readonly A[], lines: readonly
 const text = (x: unknown): x is string => typeof x === "string";
 const STATES: readonly string[] = ["taken", "making", "placed", "starting", "live"];
 const isPlace = (x: Place | null): boolean => x !== null && typeof x === "object" && [x.request, x.agentId].every((v) => text(v) && v !== "")
+  && (x.selected === undefined || (!!x.selected && [x.selected.provider, x.selected.mode, x.selected.thinking].every(text)))
   && STATES.includes(x.state) && [x.serverId, x.workspaceId, x.dir, x.branch, x.reason, x.how, x.by, x.at].every(text);
 
 /** A doer may start its first turn before the lead learns its id. Only a start in

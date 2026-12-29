@@ -1,3 +1,5 @@
+import { selectRole } from "./start-role.ts";
+import { roleStart, startSays as roleSays } from "../shared/role-starts.ts";
 import { hostChildSession, ownHome, toolSession } from "../shared/tool-session.ts";
 // The controller starts the first doer the human asked for with its mission (shared/first-doer.ts), with no app and no
 // browser. It is the one owner of that launch. Under the mission lock it finds the mission's one lead, writes down the ids
@@ -159,6 +161,12 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (team.size > 0) return no("slot_full", `${w.key} already has ${team.size} of at most ${MAX_DOERS} doers (${[...team].map((x) => x.slice(0, 7)).join(", ")}): the first place is taken`);
     // on a host: the account its lead runs on there (the config's doer may be an account of this machine only)
     const { lead, port } = at, own = at.far && lead.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
+    const requestedAt = now();
+    const choice = c.roleStarts ? await selectRole(c, { key: w.key, role: "doer", given: r, port, workspace: lead.workspaceId ?? "", server: lead.host,
+      dir: lead.cwd ?? c.projects[w.p] ?? "", now: requestedAt, home: at.far ? at.open.find((x) => x.id === "home")?.port : undefined,
+      extra: (usage) => [...(o.models?.(lead.host) ?? []), ...(o.full?.(lead.host, usage, requestedAt) ?? [])] }) : null;
+    if (choice?.start) return { ...choice.start, said: [roleSays("doer", choice.why, choice.start.provider)] };
+    if (choice?.why) say(w.key + ": " + roleSays("doer", choice.why));
     const provider = r.model ?? (own || (c.doer ?? c.lead)), account = provider.split("/")[0]!, cap = c.doerModes ?? DOER_MODES;
     // a provider for doers only: named by the human, at its own effort, with no mode, on this machine and with its guard
     const only = c.doerOnly?.[account];
@@ -185,6 +193,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {
       const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });
+      if (choice) said.push(roleSays("doer", "", provider));
       return { provider, mode, thinking: r.effort ?? thinking, said };
     } catch (e) {
       const why = words(e);
@@ -266,7 +275,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         const a = F.begin({ serverId: at.serverId, workspaceId: at.lead.workspaceId! }, iso());
         // that its checks run in a box is in the ledger before there is a doer: nothing that is cut can lose it
         if (go.runs) lineOf(c, w, a.agentId, "start", startSays(go));
-        const labels = { project: w.p, mission: w.s, role: "doer", ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
+        const labels = { project: w.p, mission: w.s, role: "doer", ...(roleStart(c, w.key, "doer") ? { startLogin: go.provider.split("/")[0]! } : {}), ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
         const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}) } } };
         const session = go.runs ? undefined : at.far ? hostChildSession(a.agentId, "doer") : toolSession(c, home, a.agentId, "doer");
         let late: ReturnType<typeof setTimeout> | undefined;

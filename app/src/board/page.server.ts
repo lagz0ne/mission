@@ -1,3 +1,4 @@
+import { configLock } from "@repo/shared/config-lock.ts";
 import { doerOnlyFault, doerOnlyOf } from "@repo/shared/provider-mode.ts";
 import { host } from "@repo/src/mission/deps.ts";
 import { capsule, operation, type Operation, tag } from "@tinkered/core";
@@ -114,9 +115,12 @@ export const doerOnlyWrong = operation({
   },
 });
 
+export const configBusy = { kind: "refused", why: "Somebody else is saving, try again" } as const;
+
 /**
  * Puts a new text in the config file's place, in one step: it keeps its mode (0600 for a new one), and a link still
  * names it. "moved": the file is no longer what the change was made from (another program wrote it), so nothing is put.
+ * "busy": another writer held the lock through the wait. "failed": the file could not be written.
  * Refused, with why: `mission` could not read the new text, as it names a provider for doers only (doerOnlyWrong).
  */
 export const configPut = operation({
@@ -137,20 +141,26 @@ export const configPut = operation({
     if (wrong) return { kind: "refused", why: wrong.why } as const;
 
     const temp = `${real}.${random.uuid()}.tmp`;
+    let free: (() => Promise<void>) | undefined;
     try {
       fs.mkdirSync(real.slice(0, real.lastIndexOf("/")), { recursive: true });
+      const lock = await disk.flock(configLock(real), 20);
+      if (lock === "busy") return "busy";
+      free = lock;
+      if ((await linkEnd.run({ input: file })) !== real) return "moved";
       const mode = fs.existsSync(real) ? fs.statSync(real).mode & 0o777 : 0o600;
       fs.writeFileSync(temp, text, { mode: 0o600 });
       fs.chmodSync(temp, mode);
 
-      // the last look, right before the one step: the controller and a person write this file too, and no lock is shared
-      if (disk.read(file) !== was) return "moved";
+      // the last look, right before the one step: also catches a manual edit
+      if (disk.read(file, true) !== was) return "moved";
       fs.renameSync(temp, real);
       return "put";
     } catch {
       return "failed";
     } finally {
-      fs.rmSync(temp, { force: true });
+      await free?.();
+      if (free) fs.rmSync(temp, { force: true });
     }
   },
 });
@@ -186,6 +196,7 @@ export const configChange = operation({
       const text = `${JSON.stringify(made.next, null, 2)}\n`;
       const put = await configPut.run({ input: { file, was: now.text, text } });
       if (put === "put") return { kind: "written" } as const;
+      if (put === "busy") return { ...configBusy, plain: true } as const;
       // its words are for the person, with no path in them
       if (typeof put === "object") return { ...put, plain: true } as const;
       if (put === "failed") break;

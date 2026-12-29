@@ -952,3 +952,17 @@ test("the controller gives its first doer one agent-bound server without a lead 
     else expect(JSON.stringify(m)).not.toContain(w.dir);
   }
 });
+
+for (const place of BOTH) test(place + ": scoped first doer uses the requested login on the lead's daemon once", async () => {
+  const w = await world(place);
+  w.cfg.roleStarts = { missions: { [KEY]: { doer: { model: "claude/next" } } } };
+  w.over[place] = {
+    moveModels: async () => [{ id: "next", names: [], efforts: ["high"] }],
+    providerModes: async () => ({ claude: ["auto"] }),
+  };
+  await w.look();
+  w.cfg.roleStarts = {};
+  await w.look();
+  expect(w.runs()).toHaveLength(1);
+  expect(w.runs()[0]).toMatchObject({ provider: "claude/next", labels: { startLogin: "claude" } });
+});

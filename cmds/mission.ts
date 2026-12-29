@@ -25,7 +25,7 @@ import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { namesFileAt, portArgvOf } from "../server/names-file.ts";
 import { doerOnlyFault, doerOnlyOf, reviewerOf } from "../shared/provider-mode.ts";
-import { roleWordsOf } from "../shared/role-defaults.ts";
+import { roleLocksOf, roleWordsOf } from "../shared/role-defaults.ts";
 import { rotationStrategyOf } from "../shared/rotation-strategy.ts";
 import { hostOf } from "../src/mission/deps.ts";
 import { installedCommand } from "../shared/tool-session.ts";
@@ -112,7 +112,7 @@ const base: Config = {
   ...reviewerOf(raw.reviewer),
   ...doerOnlyOf(raw.doerOnly),
   // "reporter", "reporterMode", "doerThinking", "doerMode": what a new project chat and a new doer run on
-  ...roleWordsOf(raw),
+  ...roleWordsOf(raw), ...(raw.roleStarts ? { roleFile: file, ...roleLocksOf(env) } : {}),
   reporterThinking: env.MISSION_REPORTER_THINKING || (words.reporterThinking ?? "high"),
   ctxMax: Number.isFinite(ctxMax) ? ctxMax : 400000,
   checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),

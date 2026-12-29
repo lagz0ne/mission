@@ -1,3 +1,5 @@
+import { selectRole } from "../start-role.ts";
+import { startSays } from "../../shared/role-starts.ts";
 import { ownHome, toolSession } from "../../shared/tool-session.ts";
 import { listedContexts } from "../../shared/agent-context.ts";
 import { BRANCH_SYNC, branchNow, branchSays, notOurs, ownerOf } from "../../shared/branch.ts";
@@ -145,12 +147,17 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   if (prev !== "") labels.prev = prev.slice(0, 7);
   c.e(`Using workspace ${w}`);
   let id = "";
-  const start = leadStart(c.cfg, m.s), mode = await startMode(P, w, start.provider, start.mode);
+  const choice = c.cfg.roleStarts ? await selectRole(c.cfg, { key: m.p + "/" + m.s, role: "lead", port: P, workspace: w, dir: m.dir, now: c.now() }) : null;
+  const start = choice?.start ?? leadStart(c.cfg, m.s), mode = choice?.start?.mode ?? await startMode(P, w, start.provider, start.mode);
+  if (choice) {
+    labels.startLogin = start.provider.split("/")[0] ?? "";
+    c.e("mission: " + startSays("lead", choice.why, start.provider));
+  }
   const home = ownHome(c.cfg, existsSync), session = toolSession(c.cfg, home, crypto.randomUUID());
   if (home && !session) c.e("mission: this program cannot be named for the lead's MCP server (set the config word self): no session");
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
   if (!chat) { labels.launch = launch.begin(w, gen); first(c, m).launched(labels.launch); }
-  try { id = await P.run({ workspace: w, provider: start.provider, mode, thinking: start.thinking, title: title(m), labels, prompt, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
+  try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider: start.provider, mode, thinking: start.thinking, title: title(m), labels, prompt, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
   catch (err) {
     c.e(`Error: ${(err as Error).message}`);
     const uncertain = labels.launch && !(await launch.refused(err, labels.launch, P));

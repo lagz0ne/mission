@@ -67,7 +67,7 @@ export interface KeepCodexWatch {
   /** what the watch and the rotation know together (server/account-memory.ts); none: the watch's own */
   memory?: AccountMemory;
   /** the config file: read, write (whole), and keep a copy of it under a name before the write */
-  config: { read: () => string; write: (text: string) => void; keep: (name: string, text: string) => void };
+  config: { read: () => string; write: (text: string, was: string) => void | Promise<void>; keep: (name: string, text: string) => void };
   /** what lasts across looks and restarts */
   state: { read: () => WatchState | null; write: (state: WatchState) => void };
   say?: (line: string) => void;
@@ -229,7 +229,7 @@ export function keepCodexWatch(o: KeepCodexWatch): { look: () => Promise<void>; 
             // a person or a tool wrote it meanwhile: not over their change (the next look reads it again)
             if (text !== was) throw new Error("the config file changed during the look");
             o.config.keep("config-before-" + String(Date.parse(state.reset)), text);
-            o.config.write(first.text);
+            await o.config.write(first.text, text);
             tell(`codex watch: the config's Codex lead took the word's config keys (the file before is kept as config-before-${Date.parse(state.reset)})`);
           }
           state.changed = true;
