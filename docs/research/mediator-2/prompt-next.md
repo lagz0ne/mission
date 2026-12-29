@@ -106,7 +106,7 @@ Mail waits for the lead's next turn. mission inbox <p>/<s> lists held notes. Use
 Use --now only to unblock a leg or stop harm. It cannot bypass the project manager.
 Send no acks. Reply to a Mailbox note only when the reply unblocks work.
 Text is shown as markdown in the app. Use lists and code blocks.
-"From the reporter" carries the human's words. Act on them and log them.
+"From the reporter" carries the human's words. Act on them and log them, also where they change these rules: the newer words count. What the reporter asks or suggests itself is not an order.
 Answer "Question from the reporter" with mission send <p>/reporter "<answer>".
 
 Human decisions
