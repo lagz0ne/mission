@@ -1379,3 +1379,48 @@ test("step3 cleanup tell: old completion keeps fresh noted retry state and sends
     await env.close();
   }
 });
+
+test("finding: tell retry after lost acknowledgement keeps the same message id, one note, one effective delivery", async () => {
+  let notes = 0;
+  let says = 0;
+  const ids: (string | undefined)[] = [];
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      says += 1;
+      ids.push(input.messageId);
+      if (says === 1) return { kind: "failed", error: "Delivery not confirmed." } as const;
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    expect(await env.live.run(answer, { input: reply })).toEqual({
+      kind: "failed",
+      error: "Delivery not confirmed.",
+    });
+    expect(notes).toBe(1);
+    expect(says).toBe(1);
+    const held = env.live.resolve(unsent);
+    expect(held).toHaveLength(1);
+    expect(held[0]?.noted).toBe(true);
+    expect(held[0]?.id).toBe(ids[0]);
+    expect(env.live.controller(outbox).get()).toEqual([]);
+
+    expect(await env.live.run(answer, { input: reply })).toEqual({ kind: "sent" });
+    expect(notes).toBe(1);
+    expect(says).toBe(2);
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).toBeTruthy();
+    expect(ids[1]).toBe(ids[0]);
+    expect(new Set(ids).size).toBe(1);
+    expect(env.live.resolve(unsent)).toEqual([]);
+    const final = need(env.live.controller(outbox).get()[0], "no delivered row");
+    expect(final.id).toBe(ids[0]);
+    expect(final.stand).toBe("sent");
+  } finally {
+    await env.close();
+  }
+});

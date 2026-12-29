@@ -20,6 +20,8 @@ const delivery = z.object({
   text: z.string(),
   id: z.optional(humanMessageId),
   noted: z.boolean(),
+  /** The row is gone but the tell may have landed: retry keeps its message id. */
+  retry: z.optional(z.boolean()),
   draft: z.optional(z.string()),
 });
 

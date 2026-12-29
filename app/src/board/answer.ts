@@ -387,6 +387,7 @@ const retryOf = operation({
   input: z.object({ prior: z.optional(z.custom<Unsent>()), agent: z.string() }),
   depends: { outbox: outbox.controller },
   run: ({ outbox }, { input }) => {
+    if (input.prior?.retry && input.prior.id) return input.prior;
     if (!input.prior?.id || !input.agent) return undefined;
 
     return outbox.of({ agent: input.agent, id: input.prior.id }).get() ? input.prior : undefined;
@@ -579,7 +580,13 @@ const tellFailed = operation({
       return sent;
     }
     if (!sent.error.includes("The question changed.")) outbox.delete(line);
-    put.run({ input: { key: held.key, only: held, one: { ...held, noted: true, failed: sent } } });
+    put.run({
+      input: {
+        key: held.key,
+        only: held,
+        one: { ...held, noted: true, retry: true, failed: sent },
+      },
+    });
     return sent;
   },
 });
