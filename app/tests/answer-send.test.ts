@@ -672,7 +672,9 @@ test("step3(a) sendAgain: server changed during wait -> Not sent, The question c
     {
       question: () => {
         checks += 1;
-        return { kind: "changed", newer: true };
+        return checks === 1
+          ? ({ kind: "stands" } as const)
+          : ({ kind: "changed", newer: true } as const);
       },
       mission: true,
     },
@@ -704,7 +706,7 @@ test("step3(a) sendAgain: server changed during wait -> Not sent, The question c
       plain: "The question changed.",
     });
     expect(says).toBe(1);
-    expect(checks).toBe(1);
+    expect(checks).toBe(2);
     const after = need(env.live.controller(outbox).get()[0], "no send-again row");
     expect(after.id).toBe(first.id);
     expect(after.stand).toBe("unsent");
@@ -1012,7 +1014,7 @@ test("step3(c) card: check error -> Not sent, Could not check the question., ret
       }),
       preset(questionCheck, async () => {
         checks += 1;
-        return { kind: "failed" } as const;
+        return checks === 1 ? ({ kind: "failed" } as const) : ({ kind: "stands" } as const);
       }),
     ],
     {
@@ -1051,7 +1053,7 @@ test("step3(c) card: check error -> Not sent, Could not check the question., ret
 
     await env.live.run(sendAgain, { input: { agent: waiting.agent, id: waiting.id } });
     expect(calls).toEqual(["sendAgentMessage"]);
-    expect(checks).toBe(1);
+    expect(checks).toBe(2);
     expect(attempts).toBe(1);
     const final = need(env.live.controller(outbox).get()[0], "no retried card row");
     expect(final.id).toBe(waiting.id);
@@ -1076,7 +1078,7 @@ test("step3(c) carry: check error -> Not sent, Could not check the question., re
       }),
       preset(questionCheck, async () => {
         checks += 1;
-        return { kind: "failed" } as const;
+        return checks === 1 ? ({ kind: "failed" } as const) : ({ kind: "stands" } as const);
       }),
     ],
     { mission: true },
@@ -1119,7 +1121,7 @@ test("step3(c) carry: check error -> Not sent, Could not check the question., re
 
     await env.live.run(sendAgain, { input: { agent: first.agent, id: first.id } });
     expect(attempts).toBe(2);
-    expect(checks).toBe(1);
+    expect(checks).toBe(2);
     const final = need(env.live.controller(outbox).get()[0], "no retried carry row");
     expect(final.id).toBe(first.id);
     expect(final.stand).toBe("sent");
@@ -1421,6 +1423,386 @@ test("finding: tell retry after lost acknowledgement keeps the same message id, 
     expect(final.id).toBe(ids[0]);
     expect(final.stand).toBe("sent");
   } finally {
+    await env.close();
+  }
+});
+
+test("return1 guard note: failed check retry refuses bare chat retry and Try again notes and tells once with same id", async () => {
+  let notes = 0;
+  let noted = 0;
+  let says = 0;
+  let checks = 0;
+  const ids: (string | undefined)[] = [];
+
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      if (notes === 1) throw linkFault("ask.answer", "g1");
+      noted += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      return { kind: "failed" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      says += 1;
+      ids.push(input.messageId);
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    const first = env.live.run(answer, { input: reply });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const row = need(env.live.controller(outbox).get()[0], "no answer row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await first).toEqual({ kind: "refused", why: "Could not check the question." });
+    expect(notes).toBe(1);
+    expect(noted).toBe(0);
+    expect(says).toBe(0);
+    expect(checks).toBe(1);
+    expect(await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } })).toEqual({
+      kind: "gone",
+    });
+    expect(notes).toBe(1);
+    expect(says).toBe(0);
+    const bare = need(env.live.controller(outbox).get()[0], "no answer row after bare retry");
+    expect(bare.stand).toBe("unsent");
+    expect(bare.error).toBe("Could not check the question.");
+
+    expect(await env.live.run(answer, { input: reply })).toEqual({ kind: "sent" });
+    expect(notes).toBe(2);
+    expect(noted).toBe(1);
+    expect(says).toBe(1);
+    expect(checks).toBe(1);
+    expect(ids).toEqual([row.id]);
+    const final = need(env.live.controller(outbox).get()[0], "no sent answer row");
+    expect(final.id).toBe(row.id);
+    expect(final.stand).toBe("sent");
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("return1 guard tell: failed check retry refuses bare chat retry and Try again tells once with same id", async () => {
+  let notes = 0;
+  let says = 0;
+  let checks = 0;
+  const ids: (string | undefined)[] = [];
+
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      return { kind: "failed" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      says += 1;
+      ids.push(input.messageId);
+      if (says === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    const first = env.live.run(answer, { input: reply });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const row = need(env.live.controller(outbox).get()[0], "no tell row");
+    env.live.controller(pongRounds).set(1);
+
+    expect(await first).toEqual({ kind: "failed", error: "Could not check the question." });
+    expect(notes).toBe(1);
+    expect(says).toBe(1);
+    expect(checks).toBe(1);
+    expect(await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } })).toEqual({
+      kind: "gone",
+    });
+    expect(says).toBe(1);
+    const bare = need(env.live.controller(outbox).get()[0], "no tell row after bare retry");
+    expect(bare.stand).toBe("unsent");
+    expect(bare.error).toBe("Could not check the question.");
+
+    expect(await env.live.run(answer, { input: reply })).toEqual({ kind: "sent" });
+    expect(notes).toBe(1);
+    expect(says).toBe(2);
+    expect(checks).toBe(1);
+    expect(ids).toEqual([row.id, row.id]);
+    const final = need(env.live.controller(outbox).get()[0], "no sent tell row");
+    expect(final.id).toBe(row.id);
+    expect(final.stand).toBe("sent");
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+const cardRetryCases = [
+  {
+    name: "stale",
+    check: { kind: "changed", newer: true } as const,
+    result: {
+      kind: "failed",
+      error: "The question changed.",
+      unsent: true,
+      plain: "The question changed.",
+    },
+    sends: 0,
+    stand: "unsent",
+    error: "The question changed.",
+    over: true,
+  },
+  {
+    name: "failed",
+    check: { kind: "failed" } as const,
+    result: {
+      kind: "failed",
+      error: "Could not check the question.",
+      unsent: true,
+      plain: "Could not check the question.",
+    },
+    sends: 0,
+    stand: "unsent",
+    error: "Could not check the question.",
+    over: false,
+  },
+  {
+    name: "valid",
+    check: { kind: "stands" } as const,
+    result: null,
+    sends: 1,
+    stand: "sent",
+    error: "",
+    over: false,
+  },
+] as const;
+
+for (const one of cardRetryCases) {
+  test(`return1 card retry ${one.name}: revalidates the server before dispatch`, async () => {
+    let says = 0;
+    let checks = 0;
+    const ids: (string | undefined)[] = [];
+    const env = await open(
+      [
+        preset(say, async (_, { input }) => {
+          says += 1;
+          ids.push(input.messageId);
+          return { kind: "sent" } as const;
+        }),
+        preset(questionCheck, async () => {
+          checks += 1;
+          return one.check;
+        }),
+      ],
+      { mission: true },
+    );
+    try {
+      await expect.poll(() => env.missionRows.get().length).toBe(1);
+      const row = {
+        agent: "lead-app",
+        id: `mission-human-card-retry-${one.name}`,
+        at: 1,
+        stand: "unsent" as const,
+        queue: false,
+        command: false,
+        landed: false,
+        took: 0,
+        error: "Could not check the question.",
+        ask: askKey,
+        body: () => ({ text: "Menu: left", images: [] }),
+      };
+      env.live.controller(outbox).set(row);
+      const result = await env.live.run(sendAgain, { input: { agent: row.agent, id: row.id } });
+
+      expect(checks).toBe(1);
+      if (one.result) expect(result).toEqual(one.result);
+      else expect(result).toBeUndefined();
+      expect(says).toBe(one.sends);
+      expect(ids).toEqual(one.sends ? [row.id] : []);
+      const after = need(env.live.controller(outbox).get()[0], "no card retry row");
+      expect(after.id).toBe(row.id);
+      expect(after.stand).toBe(one.stand);
+      expect(after.error).toBe(one.error);
+      expect(after.over ?? false).toBe(one.over);
+    } finally {
+      await env.close();
+    }
+  });
+}
+
+for (const outcome of ["stands", "changed", "failed"] as const) {
+  test(`return1 card retry removed ${outcome}: no resurrection or send`, async () => {
+    let says = 0;
+    let checks = 0;
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+
+    const env = await open(
+      [
+        preset(say, async () => {
+          says += 1;
+          return { kind: "sent" } as const;
+        }),
+        preset(questionCheck, async () => {
+          checks += 1;
+          started.resolve();
+          await release.promise;
+          return checkOf(outcome);
+        }),
+      ],
+      { mission: true },
+    );
+    try {
+      await expect.poll(() => env.missionRows.get().length).toBe(1);
+      const row = {
+        agent: "lead-app",
+        id: `mission-human-card-removed-${outcome}`,
+        at: 1,
+        stand: "unsent" as const,
+        queue: false,
+        command: false,
+        landed: false,
+        took: 0,
+        error: "Could not check the question.",
+        ask: askKey,
+        body: () => ({ text: "Menu: left", images: [] }),
+      };
+      env.live.controller(outbox).set(row);
+      const run = env.live
+        .run(sendAgain, { input: { agent: row.agent, id: row.id } })
+        .catch((error: unknown) => ({ kind: "error", error }));
+      const prompt = await Promise.race([
+        started.promise.then(() => "started"),
+        new Promise<string>((done) => setTimeout(() => done("timeout"), 250)),
+      ]);
+      expect(prompt).toBe("started");
+      const removed = env.live.run(takeBack, { input: { agent: row.agent, id: row.id } });
+      expect(removed.kind).toBe("taken");
+      release.resolve();
+
+      expect(await run).toEqual({ kind: "gone" });
+      expect(checks).toBe(1);
+      expect(says).toBe(0);
+      expect(env.live.controller(outbox).get()).toEqual([]);
+    } finally {
+      release.resolve();
+      await env.close();
+    }
+  });
+}
+
+test("return1 wake initial note: wake inside first failed note retries promptly with same id", async () => {
+  let notes = 0;
+  let checks = 0;
+  const said: (string | undefined)[] = [];
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const checked = Promise.withResolvers<void>();
+
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      if (notes === 1) {
+        started.resolve();
+        await release.promise;
+        throw linkFault("ask.answer", "w1");
+      }
+      return { kind: "noted" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      checked.resolve();
+      return { kind: "stands" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      said.push(input.messageId);
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    const run = env.live
+      .run(answer, { input: reply })
+      .catch((error: unknown) => ({ kind: "error", error }));
+    await started.promise;
+    const row = need(env.live.controller(outbox).get()[0], "no initial note row");
+    env.live.controller(pongRounds).set(1);
+    release.resolve();
+
+    const prompt = await Promise.race([
+      checked.promise.then(() => "checked"),
+      new Promise<string>((done) => setTimeout(() => done("timeout"), 250)),
+    ]);
+    expect(prompt).toBe("checked");
+    expect(await run).toEqual({ kind: "sent" });
+    expect(notes).toBe(2);
+    expect(checks).toBe(1);
+    expect(said).toEqual([row.id]);
+    const final = need(env.live.controller(outbox).get()[0], "no sent note row");
+    expect(final.id).toBe(row.id);
+    expect(final.stand).toBe("sent");
+  } finally {
+    release.resolve();
+    await env.close();
+  }
+});
+
+test("return1 wake initial tell: wake inside first failed tell retries promptly with same id", async () => {
+  let notes = 0;
+  let says = 0;
+  let checks = 0;
+  const ids: (string | undefined)[] = [];
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const checked = Promise.withResolvers<void>();
+
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(say, async (_, { input }) => {
+      says += 1;
+      ids.push(input.messageId);
+      if (says === 1) {
+        started.resolve();
+        await release.promise;
+        return { kind: "failed", error: "agent.send: link", link: true } as const;
+      }
+      return { kind: "sent" } as const;
+    }),
+    preset(questionCheck, async () => {
+      checks += 1;
+      checked.resolve();
+      return { kind: "stands" } as const;
+    }),
+  ]);
+  try {
+    const run = env.live
+      .run(answer, { input: reply })
+      .catch((error: unknown) => ({ kind: "error", error }));
+    await started.promise;
+    const row = need(env.live.controller(outbox).get()[0], "no initial tell row");
+    env.live.controller(pongRounds).set(1);
+    release.resolve();
+
+    const prompt = await Promise.race([
+      checked.promise.then(() => "checked"),
+      new Promise<string>((done) => setTimeout(() => done("timeout"), 250)),
+    ]);
+    expect(prompt).toBe("checked");
+    expect(await run).toEqual({ kind: "sent" });
+    expect(notes).toBe(1);
+    expect(says).toBe(2);
+    expect(checks).toBe(1);
+    expect(ids).toEqual([row.id, row.id]);
+    const final = need(env.live.controller(outbox).get()[0], "no sent tell row");
+    expect(final.id).toBe(row.id);
+    expect(final.stand).toBe("sent");
+  } finally {
+    release.resolve();
     await env.close();
   }
 });

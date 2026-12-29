@@ -8,6 +8,7 @@ import { z } from "zod/mini";
 import { board } from "@/board";
 import { answerNoteCall } from "@/board/answer";
 import type { ChatPins, Mission } from "@/board/contract";
+import { questionCheck } from "@/board/question-stands";
 import { tapWaits } from "@/components/tap";
 import { bridge } from "@/paseo/bridge";
 import { cardCall, openPanel } from "@/paseo/card-sends";
@@ -787,11 +788,18 @@ test("a pinned form in the sheet keeps its words on fold and has room for its bu
 });
 
 /** Hold the note, not the tab. Every test ends the hold even on a failed assertion. */
-async function answering(failure = "", wide = false, answerNotes?: string[], owner = true) {
+async function answering(
+  failure = "",
+  wide = false,
+  answerNotes?: string[],
+  owner = true,
+  presets: NonNullable<Given["presets"]> = [],
+) {
   const gate = Promise.withResolvers<void>();
 
   const chat = await open(
     {
+      presets,
       missions: [
         mission("app", [leg("date", "ask", "Show the date?"), leg("title", "ask", "Which title?")]),
       ],
@@ -3055,3 +3063,173 @@ test("one card pin answered by a script click records its pin in the panel", asy
     await chat.close();
   }
 });
+
+test("return1 guard browser note: failed check hides chat Send again and Try again notes and tells once with same id", async () => {
+  let notes = 0;
+  let noted = 0;
+  const ids: (string | undefined)[] = [];
+  const fault = Object.assign(bridge.api.fault.make("ask.answer", "link", { sent: false }, "f1"), {
+    sent: false,
+  });
+
+  const chat = await answering("", false, undefined, true, [
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      if (notes === 1) throw fault;
+      noted += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(questionCheck, async () => ({ kind: "failed" }) as const),
+    preset(say, async (_, { input }) => {
+      ids.push(input.messageId);
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    await chat.send("date", "Use today");
+    await expect
+      .poll(() => chat.find("[data-outgoing]")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    const first = chat.find("[data-outgoing]")?.dataset.outgoing;
+    expect(first).toBeTruthy();
+
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect
+      .poll(() => chat.find("[data-outgoing]")?.textContent ?? "")
+      .toContain("Could not check the question.");
+    expect(chat.find("[data-outgoing]")?.querySelector("[data-again]")).toBeNull();
+
+    await click(chat.chip("date"));
+    expect(chat.find("[data-ask-panel=date]")?.textContent).toContain(
+      "Could not check the question.",
+    );
+    await click(chat.button("Try again"));
+    await expect.poll(() => ids.length).toBe(1);
+    expect(ids).toEqual([first]);
+    expect(notes).toBe(2);
+    expect(noted).toBe(1);
+    expect(chat.find("[data-outgoing]")?.querySelector("[data-again]")).toBeNull();
+  } finally {
+    await chat.close();
+  }
+});
+
+test("return1 guard browser tell: failed check hides chat Send again and Try again tells once with same id", async () => {
+  let notes = 0;
+  let says = 0;
+  const ids: (string | undefined)[] = [];
+  const chat = await answering("", false, undefined, true, [
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      return { kind: "noted" } as const;
+    }),
+    preset(questionCheck, async () => ({ kind: "failed" }) as const),
+    preset(say, async (_, { input }) => {
+      says += 1;
+      ids.push(input.messageId);
+      if (says === 1) return { kind: "failed", error: "agent.send: link", link: true } as const;
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    await chat.send("date", "Use today");
+    await expect
+      .poll(() => chat.find("[data-outgoing]")?.querySelector("[data-waits=link]")?.textContent)
+      .toBe("Waiting for the connection");
+    const first = chat.find("[data-outgoing]")?.dataset.outgoing;
+    expect(first).toBeTruthy();
+
+    await act(async () => chat.tab.controller(pongRounds).set(1));
+    await expect
+      .poll(() => chat.find("[data-outgoing]")?.textContent ?? "")
+      .toContain("Could not check the question.");
+    expect(chat.find("[data-outgoing]")?.querySelector("[data-again]")).toBeNull();
+
+    await click(chat.chip("date"));
+    expect(chat.find("[data-ask-panel=date]")?.textContent).toContain(
+      "Could not check the question.",
+    );
+    await click(chat.button("Try again"));
+    await expect.poll(() => says).toBe(2);
+    expect(ids).toEqual([first, first]);
+    expect(notes).toBe(1);
+    expect(chat.find("[data-outgoing]")?.querySelector("[data-again]")).toBeNull();
+  } finally {
+    await chat.close();
+  }
+});
+
+for (const one of [
+  {
+    name: "stale",
+    second: { kind: "changed", newer: true } as const,
+    sent: 0,
+    text: "The question changed.",
+  },
+  { name: "valid", second: { kind: "stands" } as const, sent: 1, text: "" },
+] as const) {
+  test(`return1 card retry browser ${one.name}: Send again revalidates the server before dispatch`, async () => {
+    const genui = lastGenui();
+    let calls = 0;
+    let checks = 0;
+    const sent: unknown[][] = [];
+
+    const chat = await open({
+      missions: [mission("app", [leg("menu", "ask", "Which side?")])],
+      leads: { app: "idle" },
+      daemon: null,
+      calls: {
+        getPluginCatalog: () => offered(genui).catalog(),
+        listPlugins: () => offered(genui).plugins(),
+      },
+      presets: [
+        preset(cardCall, async (_, { input }) => {
+          if (input.method !== "sendAgentMessage") {
+            return { kind: "failed", error: `no ${input.method}` } as const;
+          }
+
+          calls += 1;
+          if (calls === 1) {
+            throw Object.assign(
+              bridge.api.fault.make("sendAgentMessage", "link", { sent: false }, "cr1"),
+              { sent: false },
+            );
+          }
+          sent.push([...input.args]);
+          return { kind: "done", value: undefined } as const;
+        }),
+        preset(questionCheck, async () => {
+          checks += 1;
+          return checks === 1 ? ({ kind: "failed" } as const) : one.second;
+        }),
+      ],
+      pins: [pinned(pin("menu", "Which side?", 1, { card: question, leg: "menu" }))],
+    });
+    try {
+      await click(chat.find("[data-ask='menu'] button"));
+      const panel = () => chat.find("[data-ask-panel='menu']:not([hidden])");
+      await expect.poll(() => pressable(panel(), "Take left"), { timeout: 15000 }).toBeTruthy();
+      await click(pressable(panel(), "Take left"));
+      const row = () => outgoingRow(chat.element, "Menu: left");
+      await expect
+        .poll(() => row()?.querySelector("[data-waits=link]")?.textContent)
+        .toBe("Waiting for the connection");
+
+      await act(async () => chat.tab.controller(pongRounds).set(1));
+      await expect.poll(() => row()?.querySelector("[data-trouble=unsent]")).not.toBeNull();
+      expect(row()?.textContent).toContain("Could not check the question.");
+      expect(row()?.querySelector("[data-again]")).toBeTruthy();
+
+      await click(row()?.querySelector<HTMLButtonElement>("[data-again]") ?? null);
+      await expect.poll(() => sent.length).toBe(one.sent);
+      expect(checks).toBe(2);
+      expect(calls).toBe(1 + one.sent);
+      if (one.sent === 0) {
+        await expect.poll(() => row()?.textContent ?? "").toContain(one.text);
+        expect(row()?.querySelector("[data-again]")).toBeNull();
+      }
+    } finally {
+      await chat.close();
+    }
+  });
+}

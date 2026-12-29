@@ -286,7 +286,7 @@ function Trouble({ one }: { one: Outgoing }) {
           : "Could not confirm it was sent. Look in the chat before you send it again."}
         {one.error ? <span className="text-muted-foreground"> {one.error}</span> : null}
       </p>
-      <Mend one={one} again={!one.over} />
+      <Mend one={one} again={!one.over && !one.answer} />
     </div>
   );
 }

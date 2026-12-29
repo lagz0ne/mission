@@ -363,13 +363,13 @@ const answerTry = operation({
     };
 
     for (;;) {
+      if (mark === undefined) mark = wake.seen();
       const done = await step.run({ input });
 
       if (done.kind === "done") return done.result;
       if (!input.line) return done.result;
       const line = input.line;
 
-      if (mark === undefined) mark = wake.seen();
       const waited = await waitForGo(mark, line);
       if (waited.kind === "stop") return waited.result;
       mark = waited.mark;

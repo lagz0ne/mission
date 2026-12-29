@@ -556,29 +556,144 @@ export const post = operation({
   },
 });
 
+/** Recheck a retry's ask or pin on the server before dispatch. */
+const retryChecked = operation({
+  label: "paseo.chat.retryChecked",
+  input: z.object({
+    agent: z.string(),
+    id: z.string(),
+    ask: z.optional(z.string()),
+    pin: z.optional(z.string()),
+  }),
+  depends: { outbox: outbox.controller, check: questionCheck },
+  run: async ({ outbox, check }, { input, clock }) => {
+    const checked = await check.run({ input: { ask: input.ask, pin: input.pin } });
+    const still = outbox.of({ agent: input.agent, id: input.id }).get();
+    if (!still) return { kind: "gone" } as const;
+    if (checked.kind === "stands") return { kind: "go" } as const;
+
+    if (checked.kind === "failed") {
+      outbox.set({
+        ...still,
+        stand: "unsent",
+        waitingLink: false,
+        waitingAt: undefined,
+        error: "Could not check the question.",
+        reason: "",
+        over: false,
+      });
+
+      return {
+        kind: "failed",
+        result: {
+          kind: "failed",
+          error: "Could not check the question.",
+          unsent: true,
+          plain: "Could not check the question.",
+        },
+      } as const;
+    }
+    if (checked.kind === "link") {
+      outbox.set({
+        ...still,
+        stand: "waiting",
+        waitingLink: true,
+        waitingAt: still.waitingAt ?? clock.currentTimeMillis(),
+        error: "",
+        reason: "",
+      });
+
+      return { kind: "wait" } as const;
+    }
+
+    const why = "The question changed.";
+    outbox.set({
+      ...still,
+      stand: "unsent",
+      waitingLink: false,
+      waitingAt: undefined,
+      error: why,
+      reason: "",
+      answer: false,
+      over: true,
+    });
+
+    return {
+      kind: "failed",
+      result: { kind: "failed", error: why, unsent: true, plain: why },
+    } as const;
+  },
+});
+
+/** A failed row that may retry: a ledger answer never goes as a bare chat message. */
+const retryRow = operation({
+  label: "paseo.chat.retryRow",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    const now = outbox.of(input).get();
+    if (!now) return undefined;
+    if (now.answer) return undefined;
+    if (now.stand !== "unsent" && now.stand !== "unclear") return undefined;
+
+    return now;
+  },
+});
+
+/** Whether a failed row may retry: a ledger answer never goes as a bare chat message. */
+const retryPlan = operation({
+  label: "paseo.chat.retryPlan",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: {
+    outbox: outbox.controller,
+    question: cardQuestion,
+    row: retryRow,
+    checked: retryChecked,
+  },
+  run: async ({ outbox, question, row, checked }, { input }) => {
+    const now = row.run({ input });
+    if (!now) return { kind: "gone" } as const;
+
+    const why = "The question changed.";
+    if (now.over || question.run({ input: { ask: now.ask, pin: now.pin } })) {
+      outbox.set({ ...now, error: why, reason: "", answer: false, over: true });
+
+      return {
+        kind: "failed",
+        result: { kind: "failed", error: why, unsent: true, plain: why },
+      } as const;
+    }
+    if (!now.ask && !now.pin) return { kind: "go" } as const;
+
+    return checked.run({ input: { ...input, ask: now.ask, pin: now.pin } });
+  },
+});
+
 /** Sends a failed message again, with its own id: the daemon takes it once, if the first try went after all. */
 export const sendAgain = operation({
   label: "paseo.chat.sendAgain",
   input: z.object({ agent: z.string(), id: z.string() }),
-  depends: { outbox: outbox.controller, carry, question: cardQuestion },
-  run: ({ outbox, carry, question }, { input }) => {
-    const now = outbox.of(input).get();
-    if (now?.stand !== "unsent" && now?.stand !== "unclear") return { kind: "gone" } as const;
-    if (now.over || question.run({ input: { ask: now.ask, pin: now.pin } })) {
-      const why = "The question changed.";
-      outbox.set({ ...now, error: why, reason: "", answer: false, over: true });
-      return { kind: "failed", error: why, unsent: true, plain: why } as const;
+  depends: { outbox: outbox.controller, carry, plan: retryPlan },
+  run: async ({ outbox, carry, plan }, { input }) => {
+    const next = await plan.run({ input });
+    if (next.kind === "gone") return { kind: "gone" } as const;
+    if (next.kind === "failed") return next.result;
+
+    if (next.kind === "go") {
+      const now = outbox.of(input).get();
+      if (!now) return { kind: "gone" } as const;
+
+      outbox.set({
+        ...now,
+        stand: "waiting",
+        waitingLink: false,
+        waitingAt: undefined,
+        error: "",
+        reason: "",
+        priorUnclear: !!now.priorUnclear || now.stand === "unclear",
+      });
     }
 
-    outbox.set({
-      ...now,
-      stand: "waiting",
-      waitingLink: false,
-      waitingAt: undefined,
-      error: "",
-      reason: "",
-      priorUnclear: !!now.priorUnclear || now.stand === "unclear",
-    });
     return carry.run({ input });
   },
 });
