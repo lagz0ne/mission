@@ -1806,3 +1806,17 @@ test("a stopped doer warns the live lead only while the failure is current", asy
   await k.look(); await k.look();
   expect(w.events).toHaveLength(0);
 });
+
+test("a stopped doer outside rotation warns the lead once and never resumes by itself", async () => {
+  const w = world();
+  w.f.full = false;
+  w.lead.provider = "other";
+  Object.assign(w.a, { provider: "pi", status: "error", busy: false, lastError: "usage limit reached" });
+  const file = memoryFile(join(w.dir, "memory.json"));
+  const look = () => w.keeper(accountMemory(() => w.clock.now, file)).look();
+  await look(); await look(); await look();
+  expect(w.events.map(e => e.to)).toEqual([boss]);
+  expect(w.events[0].text).toContain("pi is outside the rotation");
+  expect(w.events[0].text).toContain("will not resume automatically");
+  expect(w.logs.filter(l => l.includes("pi is outside the rotation"))).toHaveLength(1);
+});

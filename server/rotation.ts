@@ -465,6 +465,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             // the Codex watch moves no doer. One that it moved while it had no role, and that was adopted since, is known by the memory's own id
             return await takeBack(c, key, port, a, now(), (to, first) => { if (first) memory.didNotGo(key, a.id, to); memory.takesOut(key, a.id); }) || memory.failed(key, port, a);
           })) continue;
+          if (its && reason === "" && !every(now0).includes(a.provider!) &&
+              await warn(a, a.provider + " is outside the rotation here. It will not resume automatically")) continue;
           const kept = memory.personHeld(key, a), why = (reason instanceof Unplaced ? reason.message : reason) || (ids.includes(a.provider!) ? kept.why : a.provider + " is not an account of the rotation there");
           persons.set(a.id, kept.not);
           if (why === "" && its) doers.push(a);
