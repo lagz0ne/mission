@@ -788,6 +788,11 @@ export async function openMission(
           }),
           createRoute({
             getParentRoute: () => root,
+            path: "/chats/$agent",
+            component: lazyRouteComponent(() => import("./chat-routes"), "ChatsAgentPage"),
+          }),
+          createRoute({
+            getParentRoute: () => root,
             path: "/agents/$agent",
             component: lazyRouteComponent(() => import("./chat-routes"), "AgentPage"),
           }),

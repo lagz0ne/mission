@@ -1,5 +1,6 @@
 import { useParams } from "@tanstack/react-router";
 
+import { ChatsScreen } from "@/chats/chats-screen";
 import { ChatScreen } from "@/paseo/chat-screen";
 import { HostChat } from "@/paseo/host-chat";
 
@@ -15,4 +16,10 @@ export function AgentPage() {
 export function HostPage() {
   const { server = "", agent = "" } = useParams({ strict: false });
   return <HostChat server={server} agent={agent} />;
+}
+
+/** The Chats page with one open doer or chat, here. */
+export function ChatsAgentPage() {
+  const { agent = "" } = useParams({ strict: false });
+  return <ChatsScreen agent={agent} />;
 }

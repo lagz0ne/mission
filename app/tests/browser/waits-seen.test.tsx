@@ -164,14 +164,14 @@ test("a waiting agent with no row of its own has one in Chats while it waits: a 
 test("before Chats is open, its icon on the rail and on the phone's dock says how many wait there, and stays in its place", async () => {
   const far = { slug: "gone", id: "far-doer", status: "running", created: "2026-12-10T00:00:00Z" };
   const doer = { role: "doer", project: "mission", "paseo.parent-agent-id": "lead-app" };
-  // one in each kind of group in Chats: a project's, Scratch, Other agents
+  // one in each kind of group in Chats: a project's (a chat and a doer row), Scratch, Other agents
   const rows = (waits: boolean) => [
     agent("plain", {}, waits),
     agent("throwaway", { purpose: "scratch" }, waits),
     agent("child", { "paseo.parent-agent-id": "plain" }, waits),
-    // not in Chats: the missions menu marks these
-    agent("app-doer", { ...doer, mission: "app" }, true),
-    agent("reporter", { role: "lead", project: "mission", mission: "reporter" }, true),
+    // an active mission's open doer has its own row in its project group now
+    agent("app-doer", { ...doer, mission: "app" }, waits),
+    agent("reporter", { role: "lead", project: "mission", mission: "reporter" }, waits),
   ];
   const { element, router, reportersNow, farAssignedNow, close } = await openMission("/", {
     missions: [mission("app", [leg("build", "now")])],
@@ -191,7 +191,7 @@ test("before Chats is open, its icon on the rail and on the phone's dock says ho
     [...element.querySelectorAll("[data-place-waits]")].map((one) => one.closest("a")?.pathname);
 
   try {
-    await expect.poll(said, { timeout: 10_000 }).toEqual(["Chats, 4 waiting", "Chats, 4 waiting"]);
+    await expect.poll(said, { timeout: 10_000 }).toEqual(["Chats, 5 waiting", "Chats, 5 waiting"]);
     expect(marks()).toEqual(["/chats", "/chats"]);
 
     const seen = async (at: string, width: number) => {
@@ -225,8 +225,8 @@ test("before Chats is open, its icon on the rail and on the phone's dock says ho
       [...element.querySelectorAll("[data-wait-count] > span")].map((one) =>
         Number(one.textContent),
       );
-    await expect.poll(counts, { timeout: 10_000 }).toEqual([1, 2, 1]);
-    expect(said()).toEqual(["Chats, 4 waiting", "Chats, 4 waiting"]);
+    await expect.poll(counts, { timeout: 10_000 }).toEqual([1, 2, 2]);
+    expect(said()).toEqual(["Chats, 5 waiting", "Chats, 5 waiting"]);
   } finally {
     await close();
     await page.viewport(1024, 768);

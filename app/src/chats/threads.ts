@@ -5,6 +5,8 @@ import { waitingAgents } from "@/board/order";
 import { agents } from "@/paseo/chat";
 import type { Agent } from "@/paseo/contract";
 
+import { chatDoers } from "./doers";
+
 // The chats on no mission (the human, 12-15: "enabling the rest of chat threads for agents from paseo so they can have
 // a place"; then "a new item on the sidebar, that'll be for those chats, still be able to group by projects"). A chat
 // is an agent that is no mission's lead (labels role=lead) and no sub-agent (Paseo's label paseo.parent-agent-id: it
@@ -115,11 +117,12 @@ export const chatsWaiting = resource({
     scratch: scratchChats({}),
     groups: chatGroups({}),
     strays: strays({}),
+    doers: chatDoers({}),
     view: chatsView,
   },
-  factory: ({ scratch, groups, strays, view }) =>
+  factory: ({ scratch, groups, strays, doers, view }) =>
     [scratch.get(), ...groups.get().map((one) => one.chats)].reduce(
       (sum, chats) => sum + view.waits(chats),
-      strays.get().length,
+      strays.get().length + doers.get().filter((one) => one.state === "waiting-you").length,
     ),
 });

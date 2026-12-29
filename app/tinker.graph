@@ -345,6 +345,7 @@ chats.scratch.make exits{failed,made} faults{} reads{} writes{} calls{} uses{mod
 chats.scratch.moveToMission exits{opened} faults{} reads{paseo.agents.get} writes{} calls{board.freshNew,board.setNewOpen} uses{} needs{} tables{} tree{??(.find) board.freshNew board.setNewOpen} own{0} depth{2} reach{2} weight{8}
 chats.scratch.moveToProject exits{failed,moved} faults{decode,encode,failed,invalid,link,missing,refused} reads{paseo.agents.get} writes{} calls{paseo.bridge.api/daemon.call} uses{} needs{@getpaseo/protocol,await,given} tables{} tree{.find if paseo.bridge.api/daemon.call if if .filter paseo.bridge.api/daemon.call if paseo.bridge.api/daemon.call} own{4} depth{1} reach{1} weight{4}
 chats.showDoer exits{value} faults{} reads{} writes{chats.doerShown.update} calls{} uses{} needs{} tables{} tree{.update(.filter ?:)} own{2} depth{2} reach{0} weight{2}
+chats.threads.toggleIdle exits{value} faults{} reads{chats.threads.idleOpen.get} writes{chats.threads.idleOpen.set} calls{} uses{} needs{} tables{} tree{if else} own{2} depth{1} reach{0} weight{2}
 cloudflare.action exits{value} faults{decode,encode,failed,invalid,link,missing,refused} reads{cloudflare.book.get} writes{cloudflare.book.set} calls{paseo.bridge.api/accounts.cloudflare} uses{} needs{await,page} tables{} tree{fn(if fn(?:) if) paseo.bridge.api/accounts.cloudflare || if catch(if)} own{12} depth{3} reach{1} weight{12}
 connection.ask exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given,page,state} tables{} tree{if Promise(setTimeout .addEventListener(??(.find))) .finally} own{1} depth{3} reach{0} weight{1}
 connection.askHealth exits{value} faults{?} reads{} writes{} calls{slot:connection.checker} uses{} needs{await,clock} tables{} tree{if .then .catch .catch} own{1} depth{1} reach{0} weight{1}
@@ -1153,7 +1154,7 @@ view src/chats/brief-more.tsx#Unread reads{} runs{board.page.again}
 view src/chats/brief-more.tsx#WhereItWorks reads{?} runs{}
 view src/chats/brief-more.tsx#WorktreeRow reads{?,board.missions.of,paseo.agents.get,paseo.live.farLeads.where} runs{}
 view src/chats/chat-mark.tsx#ChatMark reads{chats.runMarks.get} runs{}
-view src/chats/chats-screen.tsx#ChatList reads{?} runs{}
+view src/chats/chats-screen.tsx#ChatList reads{?,chats.threads.idleOpen.get} runs{chats.threads.toggleIdle}
 view src/chats/chats-screen.tsx#ScratchGroup reads{?} runs{}
 view src/chats/chats-screen.tsx#Strays reads{?} runs{}
 view src/chats/menu-groups.tsx#NewIn reads{} runs{board.freshNew}
@@ -1709,4 +1710,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{238}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{348} lines{102608}
+outside tests files{350} lines{103082}
