@@ -1,6 +1,6 @@
 import { exits } from "@tinkered/cli/test";
-import { createScope, operation, type Scope } from "@tinkered/core";
-import { memory, preset } from "@tinkered/core/testing";
+import { createScope, operation, type Clock, type Scope } from "@tinkered/core";
+import { makeTestClock, memory, preset } from "@tinkered/core/testing";
 import { expect, test } from "vite-plus/test";
 
 import { board } from "@/board";
@@ -12,8 +12,10 @@ import { paseo } from "@/paseo";
 import { bridge } from "@/paseo/bridge";
 import { cardCall, cardSends, openPanel } from "@/paseo/card-sends";
 import { say } from "@/paseo/feed";
+import { linkTurn, waitLinkWhy } from "@/paseo/link-wake";
 import { outbox } from "@/paseo/outbox";
-import { screen } from "@/paseo/screen";
+import { screen, type Screen } from "@/paseo/screen";
+import { messageFiles } from "@/paseo/send-files";
 import { carry, sendAgain, takeBack } from "@/paseo/sending";
 import { pongRounds } from "@/shell/wake";
 
@@ -29,6 +31,8 @@ type OpenOptions = {
   }) => { kind: "stands" } | { kind: "changed"; newer: boolean };
   mission?: boolean;
   call?: (method: string, args: readonly unknown[], server?: string) => unknown;
+  screen?: Screen;
+  clock?: Clock.Handle;
 };
 
 const askKey = "mission/app menu 2026-12-29T00:00:00Z";
@@ -153,16 +157,21 @@ async function open(presets: Presets = [], options: OpenOptions = {}) {
       backend,
     ],
     presets: [
-      preset(screen, () => ({
-        visible: () => false,
-        watch: () => () => undefined,
-        frame: (task: () => void) => {
-          task();
-          return () => undefined;
-        },
-      })),
+      preset(
+        screen,
+        () =>
+          options.screen ?? {
+            visible: () => false,
+            watch: () => () => undefined,
+            frame: (task: () => void) => {
+              task();
+              return () => undefined;
+            },
+          },
+      ),
       ...presets,
     ],
+    ...(options.clock ? { clock: options.clock } : {}),
   }).ready;
   const missionRows = live.resolve(board.live.missions.where({}));
   const stopMission = options.mission ? missionRows.watch(() => undefined) : () => undefined;
@@ -2220,7 +2229,10 @@ for (const outcome of ["stands", "changed", "failed", "link"] as const) {
 
       expect(says).toBe(0);
       const held = need(
-        env.live.controller(outbox).get().find((one) => one.id === first.id),
+        env.live
+          .controller(outbox)
+          .get()
+          .find((one) => one.id === first.id),
         "no held first row",
       );
       expect(held.stand).toBe("waiting");
@@ -2240,7 +2252,10 @@ for (const outcome of ["stands", "changed", "failed", "link"] as const) {
       const rows = env.live.controller(outbox).get();
       expect(rows.find((one) => one.id === first.id)).toBeUndefined();
       expect(rows.some((one) => one.hold)).toBe(false);
-      const last = need(rows.find((one) => one.id === second.id), "no second row");
+      const last = need(
+        rows.find((one) => one.id === second.id),
+        "no second row",
+      );
       expect(last.stand).toBe("sent");
     } finally {
       release.resolve();
@@ -2249,3 +2264,250 @@ for (const outcome of ["stands", "changed", "failed", "link"] as const) {
     }
   });
 }
+
+test("answer wait gone: a row removed before the wait stops with Not sent and no note retry", async () => {
+  let notes = 0;
+  let says = 0;
+  let removed = "";
+  let live: Awaited<ReturnType<typeof open>>["live"] | undefined;
+  const env = await open([
+    preset(answerNoteCall, async () => {
+      notes += 1;
+      const row = live?.controller(outbox).get()[0];
+      if (!row) throw new Error("no answer row");
+
+      queueMicrotask(() => {
+        if (!live) throw new Error("no live scope");
+
+        live.controller(outbox).delete({ agent: row.agent, id: row.id });
+        removed = "deleted";
+      });
+
+      throw linkFault("ask.answer", "wait-gone");
+    }),
+    preset(say, async () => {
+      says += 1;
+      return { kind: "sent" } as const;
+    }),
+  ]);
+
+  live = env.live;
+
+  try {
+    expect(await env.live.run(answer, { input: reply })).toEqual({
+      kind: "refused",
+      why: "Not sent.",
+    });
+    expect(removed).toBe("deleted");
+    expect(notes).toBe(1);
+    expect(says).toBe(0);
+
+    expect(env.live.controller(outbox).get()).toEqual([]);
+    expect(env.live.resolve(unsent)).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
+
+test("answer wait late: a waiting answer marks Not sent and refuses after two minutes", async () => {
+  let notes = 0;
+  let says = 0;
+  const clock = makeTestClock({ now: 1_000 });
+  const env = await open(
+    [
+      preset(answerNoteCall, async () => {
+        notes += 1;
+        throw linkFault("ask.answer", "wait-late");
+      }),
+      preset(say, async () => {
+        says += 1;
+        return { kind: "sent" } as const;
+      }),
+    ],
+    { clock },
+  );
+  try {
+    const run = env.live.run(answer, { input: reply });
+    await expect.poll(() => env.live.controller(outbox).get()[0]?.waitingLink).toBe(true);
+    const waiting = need(env.live.controller(outbox).get()[0], "no waiting answer row");
+    expect(waiting.waitingAt).toBe(1_000);
+
+    clock.advance(120_001);
+    env.live.controller(pongRounds).set(1);
+
+    expect(await run).toEqual({ kind: "refused", why: waitLinkWhy });
+    expect(notes).toBe(1);
+    expect(says).toBe(0);
+    expect(env.live.controller(outbox).get()).toEqual([]);
+    const held = env.live.resolve(unsent);
+    expect(held).toHaveLength(1);
+    expect(held[0]?.failed).toEqual({ kind: "refused", why: waitLinkWhy });
+  } finally {
+    await env.close();
+  }
+});
+
+test("link turn gone: a missing waiting row returns gone without writing", async () => {
+  const env = await open();
+  try {
+    const before = env.live.controller(outbox).get();
+    expect(
+      await env.live.run(linkTurn, { input: { agent: "lead-app", id: "missing-row", mark: 0 } }),
+    ).toEqual({ kind: "gone" });
+    expect(env.live.controller(outbox).get()).toEqual(before);
+  } finally {
+    await env.close();
+  }
+});
+
+test("link bound go: the deadline can pass between the state check and the pause", async () => {
+  const clock = makeTestClock({ now: 120_999 });
+  const env = await open([], {
+    clock,
+    screen: {
+      visible: () => {
+        clock.advance(1);
+        return true;
+      },
+      watch: () => () => undefined,
+      frame: (task) => {
+        task();
+        return () => undefined;
+      },
+    },
+  });
+  try {
+    const row = {
+      agent: "lead-app",
+      id: "mission-human-bound-go",
+      at: 1,
+      stand: "waiting" as const,
+      waitingLink: true,
+      waitingAt: 1_000,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "",
+      body: () => ({ text: "Hello", images: [] }),
+    };
+
+    env.live.controller(outbox).set(row);
+    expect(
+      await env.live.run(linkTurn, { input: { agent: row.agent, id: row.id, mark: 0 } }),
+    ).toEqual({ kind: "late" });
+
+    const after = need(env.live.controller(outbox).get()[0], "no row after late deadline");
+    expect(after.stand).toBe("unsent");
+    expect(after.waitingLink).toBe(false);
+    expect(after.waitingAt).toBeUndefined();
+    expect(after.error).toBe(waitLinkWhy);
+  } finally {
+    await env.close();
+  }
+});
+
+test("link bound gone: a row that shows while its pause is bound returns gone", async () => {
+  const clock = makeTestClock({ now: 1_000 });
+  let checks = 0;
+  const env = await open([], {
+    clock,
+    screen: {
+      visible: () => {
+        checks += 1;
+        return checks > 1;
+      },
+      watch: () => () => undefined,
+      frame: (task) => {
+        task();
+        return () => undefined;
+      },
+    },
+  });
+  try {
+    const row = {
+      agent: "lead-app",
+      id: "mission-human-bound-gone",
+      at: 1,
+      stand: "waiting" as const,
+      waitingLink: true,
+      waitingAt: 1_000,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "",
+      body: () => ({ text: "Hello", images: [] }),
+    };
+
+    env.live.controller(outbox).set(row);
+    expect(
+      await env.live.run(linkTurn, { input: { agent: row.agent, id: row.id, mark: 0 } }),
+    ).toEqual({ kind: "gone" });
+    expect(checks).toBe(2);
+
+    const after = need(env.live.controller(outbox).get()[0], "no row after bound gone");
+    expect(after).toEqual(row);
+  } finally {
+    await env.close();
+  }
+});
+
+test("chat server gone: a row removed after its files load stops without sending", async () => {
+  let says = 0;
+  let removed = "";
+  const env = await open([
+    preset(say, async () => {
+      says += 1;
+      return { kind: "sent" } as const;
+    }),
+  ]);
+  try {
+    const row = {
+      agent: "lead-app",
+      id: "mission-human-server-gone",
+      at: 1,
+      stand: "waiting" as const,
+      queue: false,
+      command: false,
+      landed: false,
+      took: 0,
+      error: "",
+      body: () => ({ text: "Hello", images: [] }),
+    };
+    const file = {
+      agent: row.agent,
+      id: "file-1",
+      at: 1,
+      name: "a.txt",
+      size: 1,
+      mimeType: "text/plain",
+      message: row.id,
+      stand: "going" as const,
+      why: "",
+      reason: "",
+      again: false,
+    };
+
+    env.live.controller(outbox).set(row);
+    env.live.controller(messageFiles).set(file);
+    const run = env.live.run(carry, { input: { agent: row.agent, id: row.id } });
+    await new Promise((done) => setTimeout(done, 0));
+
+    env.live.controller(messageFiles).set({ ...file, stand: "ready" });
+    // Let loaded read the waiting row, then remove it before carryAttempt checks its server.
+    queueMicrotask(() => {
+      queueMicrotask(() => {
+        queueMicrotask(() => {
+          removed = env.live.run(takeBack, { input: { agent: row.agent, id: row.id } }).kind;
+        });
+      });
+    });
+    expect(await run).toEqual({ kind: "gone" });
+    expect(removed).toBe("taken");
+    expect(says).toBe(0);
+    expect(env.live.controller(outbox).get()).toEqual([]);
+  } finally {
+    await env.close();
+  }
+});
