@@ -38,6 +38,21 @@ type Reply = z.infer<typeof reply>;
 
 type Delivery = { held: Unsent; line?: { agent: string; id: string } };
 
+/** The ledger note call behind its own operation, so a test can answer it. */
+export const answerNoteCall = operation({
+  label: "board.answer.noteCall",
+  input: z.object({
+    project: z.string(),
+    slug: z.string(),
+    leg: z.string(),
+    since: z.string(),
+    text: z.string(),
+    answered: z.optional(z.string()),
+  }),
+  depends: { note: board.api["ask.answer"] },
+  run: ({ note }, { input }) => note.run({ input }),
+});
+
 /** A wire fault from this side that sent nothing: safe to wait and try the same call again. */
 const sentNothing = operation({
   label: "board.answer.sentNothing",
@@ -86,7 +101,7 @@ const noteTry = operation({
     noted: z.boolean(),
     answered: z.string(),
   }),
-  depends: { note: board.api["ask.answer"], sentNothing },
+  depends: { note: answerNoteCall, sentNothing },
   run: async ({ note, sentNothing }, { input }) => {
     if (input.noted) return { kind: "done", result: { kind: "noted" } as const } as const;
     const { noted: _noted, answered, ...ask } = input;
@@ -179,6 +194,19 @@ const answerStep = operation({
   },
 });
 
+/** The row is on its way again after a wait; keep its first waitingAt for the two-minute limit. */
+const answerSending = operation({
+  label: "board.answer.sending",
+  input: z.object({ agent: z.string(), id: z.string() }),
+  depends: { outbox: outbox.controller },
+  run: ({ outbox }, { input }) => {
+    const row = outbox.of({ agent: input.agent, id: input.id }).get();
+
+    if (!row) return;
+    outbox.set({ ...row, stand: "sending", waitingLink: false, error: "", reason: "" });
+  },
+});
+
 /** Try a note or the telling until the link carries it, using linkTurn for any wait. */
 const answerTry = operation({
   label: "board.answer.try",
@@ -189,8 +217,8 @@ const answerTry = operation({
     noted: z.boolean(),
     answered: z.string(),
   }),
-  depends: { step: answerStep, wake: linkWake, wait: answerWait },
-  run: async ({ step, wake, wait }, { input }) => {
+  depends: { step: answerStep, wake: linkWake, wait: answerWait, sending: answerSending },
+  run: async ({ step, wake, wait, sending }, { input }) => {
     for (;;) {
       const mark = wake.seen();
       const done = await step.run({ input });
@@ -199,7 +227,11 @@ const answerTry = operation({
       if (!input.line) return done.result;
 
       const waited = await wait.run({ input: { ...input.line, mark } });
-      if (waited.kind === "go") continue;
+      if (waited.kind === "go") {
+        sending.run({ input: input.line });
+
+        continue;
+      }
 
       const why = waited.kind === "late" ? waitLinkWhy : "Not sent.";
       return input.mode === "note"
