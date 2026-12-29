@@ -43,12 +43,19 @@ export function madeFor(all: readonly Listed[], a: Listed): string {
   return "";
 }
 /** Mission's word that it made this agent as a lead: its tag names the mission, and no other role. */
-export const bornLead = (a: Listed): boolean => { const t = bornAs(a); return typeof t.key === "string" && (t.role ?? "lead") === "lead"; };
+export function bornLead(a: Pick<Listed, "metadata">): boolean {
+  const tag = a.metadata?.mission;
+  return !!tag && typeof tag === "object" && "key" in tag && typeof tag.key === "string" && (!("role" in tag) || (tag.role ?? "lead") === "lead");
+}
 const byAge = (x: Listed, y: Listed): number => (Date.parse(doerSince(x)) || 0) - (Date.parse(doerSince(y)) || 0) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0);
 /** Did Mission give this agent a doer's place: by its birth tag, which an adopt writes too, or by the page's Doer: line (named). What
  *  its labels say is its own word, and who made it is no word at all: they give no place (crew-door). */
-export const placedDoer = (a: Pick<Listed, "id" | "metadata">, key: string, named: readonly string[]): boolean =>
-  (bornAs(a).key === key && bornAs(a).role === "doer") || named.some((n) => n.length >= 7 && a.id.startsWith(n));
+export function placedDoer(a: Pick<Listed, "id" | "metadata">, key: string, named: readonly string[]): boolean {
+  // Self-contained so the linked Stop hook can use it too.
+  const tag = a.metadata?.mission;
+  return (!!tag && typeof tag === "object" && "key" in tag && tag.key === key && "role" in tag && tag.role === "doer")
+    || named.some((n) => n.length >= 7 && a.id.startsWith(n));
+}
 /** The agents labelled as doers of a mission, the oldest first: what a stop, a set or a retire finds. Those with a place: placedDoer. */
 export const doersIn = <A extends Listed>(all: readonly A[], key: string): A[] => uniqueDoers(all.filter((a) => labelled(a, "doer", key) && (bornAs(a).key ?? key) === key)).sort(byAge);
 /** The reviewers of a mission, the oldest first: by the birth tag, which only Mission gives. A label alone makes none. */

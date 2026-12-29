@@ -482,3 +482,25 @@ describe("a lead of Mission's own daemon: its record, and those of its workers, 
     expect(run(lead, "done", { PASEO_HOME: join(ROOT, "scratch") })).toMatchObject({ stdout: "", status: 0 });
   }, 30_000);
 });
+
+test("a page doer or birth tag alone ends the hold while that agent runs", () => {
+  const lead = mission("crew", [["a", "next"]]);
+  const idle = agent({}, "idle"), live = agent({}, "initializing"), archived = agent({}, "running", LIVE, { archivedAt: "2026-12-28" });
+  const page = join(ROOT, "proj/alpha/docs/handoff/crew.md");
+  put(page, "Doer: " + idle + "; second: " + archived + " separate tests");
+  expect(why(stop(lead, "I fixed it."))).toBe(says("crew", "a"));
+  put(page, "Doer: " + idle + "; second: " + live.slice(0, 8) + " separate tests");
+  expect(stop(lead, "I fixed it.")).toBe("");
+  put(page, "");
+  agent({}, "running", LIVE, { metadata: { mission: { role: "doer", key: "alpha/crew" } } });
+  expect(stop(lead, "I fixed it.")).toBe("");
+});
+
+test("a page doer cannot be a born lead or override a foreign birth with labels", () => {
+  const lead = mission("stale", [["a", "next"]]);
+  const other = agent({}, "running", LIVE, { metadata: { mission: { key: "alpha/stale" } } });
+  put(join(ROOT, "proj/alpha/docs/handoff/stale.md"), "Doer: " + other);
+  expect(why(stop(lead, "I fixed it."))).toBe(says("stale", "a"));
+  agent({ project: "alpha", mission: "stale", role: "doer" }, "running", LIVE, { metadata: { mission: { key: "alpha/other", role: "doer" } } });
+  expect(why(stop(lead, "I fixed it."))).toBe(says("stale", "a"));
+});

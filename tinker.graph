@@ -163,7 +163,7 @@ doer.secondTree exits{value} faults{} reads{?} writes{} calls{doer.treeAgain,doe
 doer.set exits{value} faults{} reads{?} writes{?} calls{doer.decided,doer.farGone,doer.pickHand} uses{?} needs{await,given} tables{} tree{&& if if ?? .catch(?:(doer.farGone)) doer.pickHand ?? && if ?? if(??) if ?: ?: ?: .catch ?? ?? ?? doer.decided} own{12} depth{2} reach{8} weight{31}
 doer.sharesTree exits{value} faults{} reads{} writes{} calls{} uses{} needs{await,given} tables{} tree{.find(&& ||) || if .map fn(?:(||(??))) ?? for(&&(??) if)} own{11} depth{2} reach{0} weight{11}
 doer.start exits{value} faults{} reads{?,mission.caller.get} writes{?} calls{account.modelOuts,agents.wsFind,doer.came,doer.cameAgain,doer.farMission,doer.farPlace,doer.placeBack,doer.placesNow,doer.reviewerModel,doer.secondTree,doer.startSays,doer.trees,lead.lock,lead.meta,lead.ws,site.here,site.on} uses{?,mission.text} needs{await,bun,clock,given,state} tables{} tree{fn ?: if(doer.startSays) lead.lock doer.placesNow ?: ?? for(||(??) if ?: if) if(if) else(doer.startSays) ?:(doer.farPlace) ?:(?:) && if ??(?:(doer.reviewerModel ?? ?:(??))) ?? ?? ?: if && if ?:(?:) ?? for ?? ?? fn(|| if(??) agents.wsFind ?: catch) && if(?:) ?:(account.modelOuts .find(&&(??))) if && ?:(site.on site.here) && || ?:(doer.farMission) && if(?:) ?:(??) && if(??) ?:(?:(?? ?:(doer.trees ??))) &&(??(??(??))) if fn(||(??) ??) ??(?:(?? ?:(??)) ?:) if(?: if) fn(.find if(doer.placeBack)) || if(doer.secondTree && fn ?:) ??(lead.ws) .some if && ?:(ownHome) &&(.catch) if || ?:(.catch) || ?:(?:) && if ?:(??(doerMode)) && if if(??(.find) ?? .catch if if) catch(.find || if) ?: ?: || fn(doer.came ?? ?? ??) if ?: ?: ?: ?: catch(?: || && ?:(.then) ?:(.catch) .some if || && else else(?:)) lead.meta ?: if(?:) doer.cameAgain ?: if .finally} own{140} depth{5} reach{43} weight{454}
-doer.startSays exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if} own{2} depth{1} reach{0} weight{2}
+doer.startSays exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{if if} own{2} depth{1} reach{0} weight{2}
 doer.stop exits{value} faults{} reads{?} writes{?} calls{ctx.actor,ctx.lfile,doer.agentEnd,doer.crew,doer.decided,doer.farGone,doer.farMission,doer.farPlace,doer.first,doer.live,doer.nowhere,doer.pickHand,doer.placeBack,doer.placeEnd,doer.treeEnd,doer.trees,lead.lock,lead.meta,ledger.append,ledger.legOf,ledger.legs,ledger.lstate,ledger.read,pair.pageText,site.here,site.on,who.ownerOf} uses{?,mission.text} needs{await,clock,given} tables{} tree{lead.lock ?? fn(.catch(?:(doer.farGone))) fn(if(site.here) doer.farPlace site.on doer.farMission) doer.live doer.crew doer.crew fn(?:(.map ?:(.map) .filter)) .filter && if ?: ?: ledger.read ctx.lfile ?? ?:(pair.pageText) doer.trees ?: if doer.placeEnd ?? fn if ?? ?: .some || ?:(.filter) .find(&&(.some)) if .filter(&&(.some)) if(.map) &&(doer.nowhere) ?: ?:(doer.pickHand) ??(?? ??) && if ctx.lfile ledger.read ?:(doer.agentEnd) if(.catch lead.meta ?:) ledger.read ledger.legs .filter(who.ownerOf) .map .filter(&&) .map ledger.lstate .filter(&&(.some(ledger.legOf)) ||) for(ledger.append ctx.actor) doer.decided if(doer.first) ?:(?:) if(&&) else(&& ?:) if(doer.placeBack) doer.trees ledger.read .find && if(||) else(.then(doer.treeEnd) .catch(&& if ?:)) if doer.live .filter(&&(pair.pageText)) pair.pageText ledger.read .finally} own{62} depth{5} reach{42} weight{479}
 doer.strayAsked exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if ?? if} own{2} depth{1} reach{0} weight{2}
 doer.treeAgain exits{value} faults{} reads{} writes{} calls{doer.treeUsers} uses{} needs{await} tables{} tree{doer.treeUsers if &&(.some) if if} own{4} depth{2} reach{2} weight{12}
@@ -255,10 +255,10 @@ move.decision exits{value} faults{} reads{?} writes{?} calls{account.fullOuts,ac
 move.end exits{value} faults{} reads{?} writes{?} calls{} uses{?} needs{clock,given} tables{} tree{fn(??) fn fn ?: if} own{2} depth{1} reach{0} weight{2}
 move.review exits{value} faults{} reads{?} writes{} calls{move.decision} uses{?} needs{given} tables{} tree{move.decision fn} own{0} depth{5} reach{13} weight{391}
 move.saved exits{value} faults{} reads{?} writes{?} calls{} uses{?} needs{given} tables{} tree{if .filter .flatMap(?: catch(??))} own{5} depth{2} reach{0} weight{5}
-pair.doerCap exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+pair.doerCap exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 pair.doerCell exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?:} own{1} depth{1} reach{0} weight{1}
 pair.doerK exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{|| ?:} own{2} depth{1} reach{0} weight{2}
-pair.doerOf exits{value} faults{} reads{} writes{} calls{agents.contextTokens,ctx.agentRecords,pair.only,pair.pageDoer} uses{} needs{} tables{} tree{fn .map .filter(&&) .sort(||) ??(pair.pageDoer) if ??(pair.only) if &&(ctx.agentRecords) ??(?:(agents.contextTokens)) ?? ?:} own{7} depth{5} reach{5} weight{62}
+pair.doerOf exits{value} faults{} reads{} writes{} calls{agents.contextTokens,ctx.agentRecords,pair.only,pair.pageDoer} uses{} needs{given} tables{} tree{fn .map .filter(&&) .sort(||) ??(pair.pageDoer) if ??(pair.only) if &&(ctx.agentRecords) ??(?:(agents.contextTokens)) ?? ?:} own{7} depth{5} reach{5} weight{62}
 pair.doersToRetire exits{value} faults{} reads{} writes{} calls{pair.only,pair.pageDoer} uses{} needs{given} tables{} tree{pair.pageDoer ?:(pair.only)} own{1} depth{2} reach{2} weight{5}
 pair.only exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{.filter(||) ?:} own{2} depth{1} reach{0} weight{2}
 pair.pageDoer exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{??} own{0} depth{0} reach{0} weight{0}
@@ -309,7 +309,7 @@ who.ledLegs exits{value} faults{} reads{} writes{} calls{ctx.lfile,ctx.liveAgent
 who.levelSays exits{value} faults{} reads{} writes{} calls{who.needOf} uses{} needs{} tables{} tree{who.needOf if(|| ?:) if && if(??) if if(??) if(??) ?: ??} own{11} depth{2} reach{1} weight{14}
 who.needOf exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{?: ?? .map .filter .reduce(?? ?:(??)) ??} own{3} depth{2} reach{0} weight{3}
 who.ownerOf exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.filter(&&) || if && while ?? ??} own{5} depth{1} reach{0} weight{5}
-who.pageDoers exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{} own{0} depth{0} reach{0} weight{0}
+who.pageDoers exits{value} faults{} reads{} writes{} calls{} uses{} needs{given} tables{} tree{} own{0} depth{0} reach{0} weight{0}
 who.recordOf exits{value} faults{} reads{?} writes{} calls{ctx.liveAgentFiles} uses{?,mission.text} needs{given} tables{} tree{?:(ctx.liveAgentFiles .find) ??(?:) catch && || ?:} own{6} depth{5} reach{2} weight{30}
 who.roleOf exits{value} faults{} reads{} writes{} calls{who.doerBorn,who.leadOf} uses{mission.text} needs{} tables{} tree{&& if && if if(?:) if(?:) who.leadOf if && if who.doerBorn if && ?:} own{16} depth{2} reach{2} weight{21}
 who.soleLead exits{value} faults{} reads{} writes{} calls{ctx.missionLeads,who.ledLegs} uses{mission.text} needs{} tables{} tree{|| if || if ctx.missionLeads &&(who.ledLegs)} own{5} depth{4} reach{9} weight{75}
@@ -331,7 +331,7 @@ outside app files{777} lines{182598}
 outside bin files{5} lines{517}
 outside client files{3} lines{160}
 outside scripts files{59} lines{7019}
-outside server files{109} lines{15622}
-outside shared files{39} lines{2777}
-outside test files{225} lines{44018}
+outside server files{109} lines{15656}
+outside shared files{39} lines{2789}
+outside test files{225} lines{44068}
 outside tla files{12} lines{467}

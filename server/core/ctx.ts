@@ -64,7 +64,7 @@ export interface Ctx {
 /** dir: where the mission works (its worktree, when it has one, else the project folder); hd: where its handoff is;
  *  wt: its worktree ("" or none: it works in the project folder). */
 export interface Mission { p: string; s: string; dir: string; hd: string; wt?: string; br?: string }
-export const lfile = (c: { cfg: Config }, m: { p: string; s: string }): string => join(c.cfg.ledgerDir, m.p, m.s + ".jsonl");
+export const lfile = (c: { cfg: Pick<Config, "ledgerDir"> }, m: { p: string; s: string }): string => join(c.cfg.ledgerDir, m.p, m.s + ".jsonl");
 export const title = (m: Mission): string => `m: ${m.p}/${m.s}`;
 export const hfile = (m: Mission): string => (m.s === "reporter" ? `${m.hd}/docs/handoff/${m.s}.md` : `docs/handoff/${m.s}.md`);
 const isFile = (f: string): boolean => existsSync(f);
@@ -95,7 +95,7 @@ export function split(c: Ctx, key: string | undefined): Mission {
 /** The worktree the ledger names for a mission: the last "worktree: <dir> on <branch>" step, unless a "worktree gone:"
  *  step came after it, and its branch. dir "" for none (create's spec T1502, MT1). Read in every project: mission new
  *  makes a worktree in any git project, not only in one with worktrees in the config (new-new). */
-export function worktreeOf(c: Pick<Ctx, "cfg">, m: { p: string; s: string }): { dir: string; br: string } {
+export function worktreeOf(c: { cfg: Pick<Config, "ledgerDir"> }, m: { p: string; s: string }): { dir: string; br: string } {
   const none = { dir: "", br: "" };
   if (m.s === "reporter") return none;
   let text = "";
@@ -112,6 +112,12 @@ export function worktreeOf(c: Pick<Ctx, "cfg">, m: { p: string; s: string }): { 
     if (hit) return { dir: hit[1] ?? "", br: hit[2] ?? "" };
   }
   return none;
+}
+/** The page the road sees, including when the lead works in a worktree. */
+export function pageHands(cfg: Pick<Config, "ledgerDir" | "projects">, p: string, s: string): string[] {
+  if (![p, s].every(x => /^[a-z0-9][a-z0-9._-]*$/.test(x)) || !cfg.projects[p]) return [];
+  const { dir } = worktreeOf({ cfg }, { p, s });
+  return pageIds(pageText({ hd: dir && isFile(dir) ? dir : cfg.projects[p], s })).filter(Boolean);
 }
 /** The worktree mission worktree made for the next lead of a mission (MT7): the dir of the last "worktree made: <dir> on
  *  <branch>; ..." step. "" for none. The mission works there only once a start takes it. */
