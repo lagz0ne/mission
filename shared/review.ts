@@ -67,15 +67,15 @@ export async function checkedRun<T extends { rc: number }>(git: Git, tree: () =>
   return full(sha) && dir === tree() && sha === await clean() ? { ...result, checkedSha: sha } : result;
 }
 
-/** A ready request for a worktree commit outside main needs a checked SHA.
- *  Resolve short ids in the worktree, never by prefix comparison alone. */
-export async function reviewTarget(git: Git, wt: string | undefined, role: Role, text: string) {
+/** A ready request outside main needs a checked SHA, including in the project folder.
+ *  Resolve short ids in the repository, never by prefix comparison alone. */
+export async function reviewTarget(git: Git, dir: string, role: Role, text: string) {
   const request = mark(text);
-  if (!wt || role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return "";
+  if (role !== "doer" || request?.[1]?.toLowerCase() !== "ready for check") return "";
   const id = String(request[2]).toLowerCase();
-  const sha = (await git(wt, ["rev-parse", "--verify", id + "^{commit}"]))?.trim() ?? "";
+  const sha = (await git(dir, ["rev-parse", "--verify", id + "^{commit}"]))?.trim() ?? "";
   if (!full(sha) || !sha.startsWith(id)) return "unknown";
-  return await git(wt, ["merge-base", "--is-ancestor", sha, "origin/main"]) === null ? sha : "";
+  return await git(dir, ["merge-base", "--is-ancestor", sha, "origin/main"]) === null ? sha : "";
 }
 
 // Check the result in append order. Ledger times have second precision, and two takes can be in the same second.
@@ -153,7 +153,7 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
         if (!shipping && !passed()) {
           if (target && evidence(lines, id).some(l => l.kind === "result" && l.proof === "behavior" && l.res === "ok"))
             return fail(`${id} needs a passing check on this clean commit. Run the check again on ${request[2]}.`);
-          return fail(`${id} has no passing check since work began. Close a checked stream first.`);
+          return fail(`${id} has no passing behavior check since work began. Close a stream that runs tests or the app first.`);
         }
       } else if (!canTake(old?.state ?? "", !!blocked)) return fail(`${id} is not ready to take. Read the road.`);
       Object.assign(change, { worker, owner: change.by, task: prior?.task ?? old?.text,

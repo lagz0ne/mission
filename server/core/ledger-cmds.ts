@@ -34,7 +34,7 @@ export function holdLedger(c: Ctx, m: Mission): Promise<() => Promise<void>> {
 }
 
 /** mine: the caller gives this check now, so the ledger does not have it yet. notRun: it belongs in the box of a doer, and no box can be made. */
-async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false, opening?: CheckFolder | null): Promise<{ rc: number; out: string; checkDir?: string; checkedSha?: string; notRun?: string }> {
+async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Proof, mine = false, opening?: CheckFolder | null, closedDw = false): Promise<{ rc: number; out: string; checkDir?: string; checkedSha?: string; notRun?: string }> {
   const secs = pk === "behavior" ? c.cfg.checkTimeoutRun : c.cfg.checkTimeout, f = lfile(c, m), lines = hasData(f) ? readLedger(f) : [];
   const x = { stream, caller: c.agentId, mine }, only = Object.keys(c.cfg.doerOnly ?? {});
   let by = boxedBy(lines, x) || (c.boxed ?? "");
@@ -43,7 +43,12 @@ async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Pro
     catch (e) { if (x.caller !== "") return { rc: 127, out: "", notRun: `${e instanceof Error ? e.message : String(e)}: so nobody knows whether this check belongs in a box, not run` }; }
   }
   const at = checkAt(m, lines, stream, opening, () => whoCalls(c, m).role === "doer" ? c.agentId : "",
-    id => checkTree(launchStore, c.cfg.ledgerDir, m, id, lines, () => recordOf(c, id), () => pageText(m)));
+    id => checkTree(launchStore, c.cfg.ledgerDir, m, id, lines, () => recordOf(c, id), () => pageText(m)),
+    dir => { try { return statSync(dir).isDirectory(); } catch { return false; } }, closedDw);
+  if (at.gone) {
+    if (!at.fallback) return { rc: 127, out: "", notRun: at.gone };
+    c.w(`  ${stream} (closed): ${at.gone}. Checking in ${at.dir}.`);
+  }
   const local = async (command: string) => ({ checkDir: at.dir, ...await checkedRun(git, () => pk === "behavior" && !mine ? at.tree() : "", () => c.check(at.dir, command, secs)) });
   if (by === "") return local(cmd);
   const box = await boxedCheck(at.dir, cmd, c.cfg.doerOnly?.[by] ?? {});
@@ -170,13 +175,13 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
     let mayWrite = true;
     try { scope(c, m); gate(c, m, { cmd: "ledger", state: "--verify" }); } catch { mayWrite = false; }
     const snapshot = readLedger(f), at = shippingCount(snapshot);
-    for (const x of lstate(snapshot).filter((x) => x.open && x.check !== "")) {
-      const chk = viaTsv(x.check);
-      if (chk.startsWith("tool:")) { c.w(`  ${x.stream}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
+    for (const x of lstate(snapshot).filter((x) => (x.open || /^dw\.[1-9]\d*$/.test(x.stream)) && x.check !== "")) {
+      const chk = viaTsv(x.check), label = x.stream + (x.open ? "" : " (closed)");
+      if (chk.startsWith("tool:")) { c.w(`  ${label}: DO ${chk.startsWith("tool: ") ? chk.slice(6) : chk}`); continue; }
       const stale = changedCheck(readLedger(f), snapshot.length, x.stream);
       if (stale) { c.w("  " + stale); continue; }
-      const pk = pkind(chk), r = await runCheck(c, m, x.stream, chk, pk, false, checkOpening(snapshot, x.stream));
-      if (r.notRun !== undefined) { c.w(`  ${x.stream}: ${r.notRun} [${pk}]`); continue; }
+      const pk = pkind(chk), r = await runCheck(c, m, x.stream, chk, pk, false, checkOpening(snapshot, x.stream), !x.open);
+      if (r.notRun !== undefined) { c.w(`  ${label}: ${r.notRun} [${pk}]`); continue; }
       let nl = "";
       if (mayWrite) {
         const free = await holdLedger(c, m);
@@ -186,7 +191,7 @@ export async function cmdLedger(c: Ctx, a: string[]): Promise<void> {
           nl = addResult(c, m, x.stream, chk, pk, "verify", at, r);
         } finally { await free(); }
       }
-      c.w(`  ${x.stream}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${cutChars(lastLine(r.out), 160)}`);
+      c.w(`  ${label}: ${r.rc === 0 ? "ok" : r.rc === 124 ? "TIMEOUT" : `FAIL(${r.rc})`} [${pk}] ${cutChars(lastLine(r.out), 160)}`);
       if (nl !== "") c.w(`    ${nl}`);
     }
     const open = lstate(readLedger(f)).filter((x) => x.open);
@@ -229,7 +234,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
   try {
     const role = gate(c, m, act).role, current = readLedger(f);
     if (current.length !== lines.length) die("the leg changed while waiting. Read the road and try again.");
-    const target = await reviewTarget(git, m.wt, role, text);
+    const target = await reviewTarget(git, m.dir, role, text);
     const changes = transition(current, all, line, role, c.agentId, () => proven(lstate(evidence(current, id, target)).filter(x => !x.open), id), die, c.cfg.mediator === "on", target);
     appendLines(f, changes.map(jline).join(""));
   } finally { await free(); }

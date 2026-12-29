@@ -87,7 +87,7 @@ export const only = <T extends { id: string }>(A: readonly T[], id: string): T |
 /** Archive exact doer places and keep the page fallback for older missions. */
 export function doersToRetire<T extends Listed & { labels: Record<string, string>; status: string }>(A: readonly T[], m: { p: string; s: string }, page: string, leads: readonly string[], ours: (parent: string) => boolean, places: Places | "gone" | "bad", facts: RetireFacts) {
   const id = pageDoer(page), named = id === "" ? undefined : only(A, id);
-  return retireCrew(A, m, named, places, leads, ours, facts);
+  return retireCrew(A, m, named, page, places, leads, ours, facts);
 }
 
 /** A mission's doer among the agents Paseo lists (A, not archived) and on its page; null when it has none. One with a place goes

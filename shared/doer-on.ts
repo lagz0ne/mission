@@ -61,13 +61,17 @@ export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: 
 /** A stream, including a replacement check, keeps its opening folder. Before
  *  that field existed the command always ran in the mission directory. */
 export function checkAt(m: CheckMission, lines: readonly Line[], stream: string, opening: CheckFolder | null | undefined,
-  closer: () => string, resolve: (id: string) => string) {
+  closer: () => string, resolve: (id: string) => string, isDir: (dir: string) => boolean, closedDw = false) {
   const saved = opening === undefined ? checkOpening(lines, stream) : opening;
   const stored = typeof saved?.checkDir === "string" ? saved.checkDir : undefined;
-  const dir = stored || m.dir;
+  // A closed Done-when check outlives its doer's worktree. Recheck in the
+  // mission directory without attesting to a commit in the missing tree.
+  const gone = stored && !isDir(stored) ? "its folder " + stored + " is gone" : "";
+  const fallback = !!gone && closedDw && stored !== m.dir && isDir(m.dir);
+  const dir = fallback ? m.dir : stored || m.dir;
   const id = stored === undefined ? closer() : typeof saved?.checkDoer === "string" ? saved.checkDoer : "";
-  const tree = () => m.wt && stored !== "" && resolve(id) === dir ? dir : "";
-  return { dir, tree };
+  const tree = () => !gone && stored !== "" && resolve(id) === dir ? dir : "";
+  return { dir, tree, gone, fallback };
 }
 
 /** Pass even a legacy opening explicitly so verify never picks up a later one. */

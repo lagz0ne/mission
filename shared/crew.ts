@@ -3,7 +3,7 @@
 // and the key the daemon keeps that one creation by. So a second start, a lost reply or a crash goes on with the same place and
 // makes no second agent. No file: a mission from before it, and the rules of that time hold.
 import type { Creation, LaunchStore } from "./home-launch.ts";
-import { bornAs, doerSince, MAX_DOERS, uniqueDoers } from "./doer-slots.ts";
+import { bornAs, doerSince, MAX_DOERS, slots, uniqueDoers } from "./doer-slots.ts";
 import { noneMade } from "./home-launch.ts";
 
 /** taken: nothing is made yet. making: its worktree may be there. placed: its worktree is there. starting: its agent may be
@@ -98,10 +98,12 @@ export async function retireFacts(port: { workspaces(view: "all"): Promise<Retir
 /** A place names an exact agent. Check its current ownership before archiving,
  *  even if the page and the place still agree. */
 export function retireCrew<A extends Listed & { labels: Record<string, string>; status: string }>(
-  all: readonly A[], m: { p: string; s: string }, named: A | undefined, places: Places | "gone" | "bad",
+  all: readonly A[], m: { p: string; s: string }, named: A | undefined, handoff: string, places: Places | "gone" | "bad",
   leads: readonly string[], ours: (parent: string) => boolean, facts: RetireFacts,
 ) {
   const key = m.p + "/" + m.s, crew = typeof places === "string" ? [] : places;
+  // A page name alone warrants a warning, even without a reason. It grants no right to archive.
+  const names = slots(handoff).map(s => s.id).filter(Boolean);
   const archive = new Map<string, A>(), running: string[] = [];
   const child = (parent: string) => !!parent && (leads.includes(parent) || ours(parent));
   const agrees = (t: Record<string, unknown>) => (!t.key || t.key === key) && (!t.project || t.project === m.p) && (!t.slug || t.slug === m.s);
@@ -128,7 +130,7 @@ export function retireCrew<A extends Listed & { labels: Record<string, string>; 
     const page = named === a && (labelledHere || (!l.project && !l.mission && child(parent)));
     const candidate = place || page || reviewer || verified || (labelledHere && l.role === "doer");
     if (candidate && eligible(a, place)) archive.set(a.id, a);
-    else if (a.status === "running" && (candidate || bornHere || child(parent)))
+    else if (a.status === "running" && (candidate || bornHere || child(parent) || names.some(id => a.id.startsWith(id))))
       running.push(`still running: agent ${a.id}` + (parent ? ` (parent ${parent})` : ""));
   }
   return { archive: [...archive.values()], running };

@@ -711,7 +711,7 @@ test("the change", async () => expect((await Bun.file("code.ts").text()).trim())
   well(await w.app(id, ["open", KEY, "build.test", "change", "--leg", "build", "--check", check]));
   const sha = w.work("two");
   const ready = ["leg", KEY, "build", "now", "ready for check " + sha];
-  no(await run(id, ready), "build has no passing check since work began. Close a checked stream first.");
+  no(await run(id, ready), "build has no passing behavior check since work began. Close a stream that runs tests or the app first.");
   well(await w.app(id, ["close", KEY, "build.test", sha]));
   expect(w.lines().at(-1)).toMatchObject({ kind: "result", proof: "behavior", res: "ok", landed: false });
   well(await run(id, ready));
@@ -1024,5 +1024,75 @@ for (const core of ["app", "core"] as const) {
     well(reply);
     expect(w.lines().some(l => l.stream === "same" && l.when === "verify")).toBe(false);
     expect(reply.out).toContain("same: the stream was reopened. No result is written.");
+  });
+}
+
+for (const core of ["app", "core"] as const) {
+  test(core + ": after batch, ready in the project folder needs the checked commit", async () => {
+    const w = world(), run = w[core], dir = w.proj, lines = w.lines();
+    lines[0]!.text = "checkout: main";
+    writeFileSync(w.ledger, lines.map(l => JSON.stringify(l) + "\n").join(""));
+    w.spaces[0].dir = dir;
+    w.agents[0]!.cwd = dir;
+    w.record(w.agents[0]!);
+    git(dir, "update-ref", "refs/remotes/origin/main", "HEAD");
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+    const id = w.places("crew")[0]!.agentId;
+    well(await run(id, ["leg", KEY, "build", "now"]));
+    writeFileSync(join(dir, "branch.test.ts"), 'import { expect, test } from "bun:test"; test("value", async () => expect(await Bun.file("code.ts").text()).toBe("pass"));');
+    well(await run(id, ["open", KEY, "build.test", "change", "--leg", "build", "--check", "nice bun test ./branch.test.ts"]));
+    const save = (text: string) => {
+      writeFileSync(join(dir, "code.ts"), text);
+      git(dir, "add", "branch.test.ts", "code.ts");
+      git(dir, "commit", "-qm", text);
+      return git(dir, "rev-parse", "HEAD");
+    };
+    const sha = save("pass");
+    well(await run(id, ["close", KEY, "build.test", sha]));
+    const next = save("fail");
+    no(await run(id, ["leg", KEY, "build", "now", "ready for check " + next]), "build needs a passing check on this clean commit. Run the check again on " + next + ".");
+    expect(w.lines().at(-1)?.checkedSha).toBe(sha);
+    well(await run(id, ["leg", KEY, "build", "now", "ready for check " + sha]));
+  });
+
+  test(core + ": after batch, a passing proxy still needs a behavior check", async () => {
+    const w = world(), run = w[core];
+    well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+    const id = w.places("crew")[0]!.agentId;
+    well(await run(id, ["leg", KEY, "build", "now"]));
+    well(await run(id, ["open", KEY, "build.proxy", "change", "--leg", "build", "--check", "test -f marker"]));
+    writeFileSync(join(w.wt, "marker"), "built");
+    well(await run(id, ["close", KEY, "build.proxy", "exists"]));
+    expect(w.lines().at(-1)).toMatchObject({ res: "ok", proof: "proxy" });
+    no(await run(id, ["leg", KEY, "build", "now", "ready for check " + git(w.wt, "rev-parse", "HEAD")]),
+      "build has no passing behavior check since work began. Close a stream that runs tests or the app first.");
+  });
+
+  test(core + ": after batch, retire reports every running page doer without granting archive rights", async () => {
+    const w = world(), ids = ["1111111", "2222222", "3333333", "4444444", "5555555", "6666666"];
+    const agents = ids.map(prefix => w.add(prefix + "0-0000-4000-8000-000000000000", {}, {}, "ws-one", w.wt));
+    for (const a of agents) { a.status = "running"; w.record(a); }
+    writeFileSync(join(w.wt, "docs", "handoff", "one.md"), "Doer: 1111111; second: 2222222 docs; third: 3333333; fourth: 4444444 tests; fifth: 5555555 builds\n");
+    const r = await w[core]("", ["retire", KEY], { tty: true });
+    expect(r.code).toBe(0);
+    expect(agents.map(a => a.status)).toEqual(ids.map(() => "running"));
+    expect(agents.map(a => r.out.includes("still running: agent " + a.id))).toEqual([true, true, true, true, true, false]);
+  });
+
+  test(core + ": after batch, verify names a lost folder and only a closed dw falls back to the mission", async () => {
+    const w = world(), run = w[core], gone = join(w.dir, "gone");
+    for (const stream of ["ordinary", "dw.1", "dw.2"]) {
+      well(await run(LEAD, ["open", KEY, stream, "check", "--check", 'curl -sf "file://$PWD/code.ts" >/dev/null && pwd', "--baseline-ok", "already here"]));
+    }
+    well(await run(LEAD, ["close", KEY, "dw.1", "proved"]));
+    const lines = w.lines();
+    for (const l of lines) if (l.kind === "open") l.checkDir = gone;
+    writeFileSync(w.ledger, lines.map(l => JSON.stringify(l) + "\n").join(""));
+    const r = await run(LEAD, ["ledger", KEY, "--verify"]);
+    for (const stream of ["ordinary", "dw.1 (closed)", "dw.2"]) expect(r.out).toContain(stream + ": its folder " + gone + " is gone");
+    expect(r.out).not.toContain("FAIL(");
+    const close = await run(LEAD, ["close", KEY, "dw.2", "folder lost"]);
+    expect(close.out).toContain("check at close [behavior]: its folder " + gone + " is gone. No result is written.");
+    expect(w.lines().slice(lines.length).filter(l => l.kind === "result").map(l => [l.stream, l.res, l.out, l.checkedSha])).toEqual([["dw.1", "ok", w.wt, undefined]]);
   });
 }

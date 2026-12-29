@@ -60,10 +60,19 @@ const agent = (id: string, labels: Record<string, string>, metadata: Record<stri
 };
 const lines = (s: string): Record<string, unknown>[] => readFileSync(join(ledgers, "proj", s + ".jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
+let landed = "";
 beforeAll(async () => {
   mkdirSync(join(proj, "docs", "handoff"), { recursive: true });
   mkdirSync(join(ph, "agents", "w"), { recursive: true });
   spawnSync("git", ["init", "-q", "-b", "main", proj]);
+  const git = (...args: string[]) => {
+    const r = spawnSync("git", ["-C", proj, ...args], { encoding: "utf8" });
+    expect(r.status).toBe(0);
+    return r.stdout.trim();
+  };
+  git("-c", "user.name=Test", "-c", "user.email=test@example.org", "commit", "-qm", "base", "--allow-empty");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  landed = git("rev-parse", "--short=10", "HEAD");
   writeFileSync(join(dir, "config.json"), JSON.stringify({ projects: { proj }, ledgerDir: ledgers, paseoHome: ph }));
   for (const s of ["one", "two"]) {
     writeFileSync(join(proj, "docs", "handoff", s + ".md"), `# ${s}\n\nDoer: ${s}-doer (2026-12-22).\n`);
@@ -107,16 +116,16 @@ test("manager review: only the lead can finish a doer's leg or send mail", async
   for (const id of ["a", "c"]) await said("one-doer", ["leg", "proj/one", id, "done"],
     `a doer does not set a leg done. Say it is ready: mission leg proj/one ${id} now "ready for check <sha>"`);
   await said("one-doer", ["send", "proj/one", "route this"], "a doer sends no mail to another mission. Put it in your report to the lead.");
-  await said("one-doer", ["leg", "proj/one", "a", "now", "ready for check deadbeef"], "a has no passing check since work began. Close a checked stream first.");
+  await said("one-doer", ["leg", "proj/one", "a", "now", "ready for check " + landed], "a has no passing behavior check since work began. Close a stream that runs tests or the app first.");
   rmSync(flag, { force: true });
   await ok("one-doer", ["open", "proj/one", "a.1", "build it", "--leg", "a", "--check", `curl -sf file://${flag} >/dev/null`]);
   writeFileSync(flag, "built");
   await ok("one-doer", ["close", "proj/one", "a.1", "built"]);
-  await ok("one-doer", ["leg", "proj/one", "a", "now", "ready for check deadbeef"]);
+  await ok("one-doer", ["leg", "proj/one", "a", "now", "ready for check " + landed]);
   await said("one-doer", ["leg", "proj/one", "a", "done"], 'a doer does not set a leg done. Say it is ready: mission leg proj/one a now "ready for check <sha>"');
   await said("one-lead", ["leg", "proj/one", "a", "done"], "a: review the current diff and proof. Include its ready SHA in the done text.");
   await said("one-lead", ["leg", "proj/one", "a", "done", "checked 1234567"], "a: review the current diff and proof. Include its ready SHA in the done text.");
-  await ok("one-lead", ["leg", "proj/one", "a", "done", "reviewed deadbeef"]);
+  await ok("one-lead", ["leg", "proj/one", "a", "done", "reviewed " + landed]);
   // its verify runs the checks and writes no result: that is the lead's
   const before = lines("one").length;
   expect((await both("one-doer", ["ledger", "proj/one", "--verify"])).code).toBe(0);
@@ -206,7 +215,7 @@ test("manager review: a human word on a completed leg invalidates the previous r
     expect(rows.slice(-3).map(l => [l.kind, l.leg, l.review])).toEqual([
       ["note", "a", undefined], ["leg", "a", "building"], ["leg", "dep", "recheck"]]);
   }
-  await said("one-doer", ["leg", "proj/one", "a", "now", "ready for check deadbeef"], "a has no passing check since work began. Close a checked stream first.");
+  await said("one-doer", ["leg", "proj/one", "a", "now", "ready for check " + landed], "a has no passing behavior check since work began. Close a stream that runs tests or the app first.");
   await said("one-lead", ["leg", "proj/one", "dep", "done"], "dep waits on a. Finish or cut it first.");
   await ok("one-doer", ["leg", "proj/one", "a", "now", "shipping abcdef0"]);
   await ok("one-lead", ["leg", "proj/one", "a", "cut"]);
@@ -224,11 +233,11 @@ test("shipping retry in both cores retains open stream metadata and requires fre
   writeFileSync(flag, "built");
   await ok("one-doer", leg("shipping aaaaaaa"));
   await ok("one-doer", ["close", "proj/one", "early", "passed on A"]);
-  await ok("one-doer", leg("shipping bbbbbbb"));
+  await ok("one-doer", leg("shipping " + landed));
   await said("one-doer", leg("ready for check aaaaaaa"), "retry is no longer yours to ship. Read the road and corrections.");
-  await said("one-doer", leg("ready for check bbbbbbb"), "retry has no passing check since work began. Close a checked stream first.");
+  await said("one-doer", leg("ready for check " + landed), "retry has no passing behavior check since work began. Close a stream that runs tests or the app first.");
   await ok("one-doer", ["close", "proj/one", "current", "passed on B"]);
-  await ok("one-doer", leg("shipping bbbbbbb"));
-  await ok("one-doer", leg("ready for check bbbbbbb"));
-  await ok("one-lead", ["leg", "proj/one", "retry", "done", "checked bbbbbbb"]);
+  await ok("one-doer", leg("shipping " + landed));
+  await ok("one-doer", leg("ready for check " + landed));
+  await ok("one-lead", ["leg", "proj/one", "retry", "done", "checked " + landed]);
 });
