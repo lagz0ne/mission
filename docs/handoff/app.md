@@ -13,8 +13,8 @@ weekly limit of the login the leads run on; it stood at 94 %. The reset is 30 De
 - Doers: DeepSeek high while it works, else Codex Astra high. The two below keep their work. mission/mediator-2 says how you take them over.
 - Reviewer: Fable 5.2 high, in a chat that did not build the work. The open round of release 51 still ends with Astra, the reviewer below.
 
-Doer: d0b632c8-4db8-43fe-8d1f-d69613fb847d (12-29), worktree `m-app`: `answer-send`.
-second: 8c7cb6ac-8704-45c5-8c0f-5fcb05e4f98e (12-29), worktree `m-app-d2`: `switch-speed`, so both complaints move at once.
+Doer: d0b632c8-4db8-43fe-8d1f-d69613fb847d (12-29); second: 8c7cb6ac-8704-45c5-8c0f-5fcb05e4f98e (12-29) both complaints of the human move at once
+The first works in `m-app` on `answer-send`, the second in `m-app-d2` on `switch-speed`. Keep the Doer line in this one-line form, else the ledger refuses the second doer.
 Reviewer: adca33fe-4b28-49a7-b062-b79576a63647 (Astra, read only), worktree `m-app-r`.
 Subscribe to both doers first: their prompts wait for the lead. Answer each with `mission_doer` answer. If it says "no open prompt" after a timeout,
 the first answer went through. Prompts can be waiting from the minutes of the move.
