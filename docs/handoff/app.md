@@ -69,8 +69,12 @@ Main is ours until release 51 is out: no other push. Tell the reporter before th
    | A kept answer is lost on reload | closed, `3180c631` |
    | Two cards under one ask share the wrong pin | closed, `f4237497` |
    | 3a: the server call `question.stands` | committed, `72861478` |
-   | 3b: ask it after every wait, before the send | see the last commit of the branch and the newest note on the leg |
-   | Code check, second review by Astra or Fable, probe, ship | open |
+   | 3b: ask it after every wait, before the send | code committed and pushed, `d06dad9b`; types clean. The lead read an earlier state of it, not the last one; no reviewer has read it |
+   | Tests of 3b | not written: the server says changed while the tab has the old copy (card; text answer between note and telling; Send again that waits); the link lost again during the check; another fault of the check |
+   | `tinker check --no-tests` | red on `d06dad9b`, 26 findings: complexity and body-steps in `answer.ts` (227, 236, 391), `ledgers.server.ts` (575, 592) and others. Move parts into operations of their own; no exception in `tinker.json` |
+   | Whole files after 3b | not run. Browser: send-fast, pins, send-unconfirmed, any-files, same-id. Server: board, relay, genui-route |
+   | Next command | in `app/`: `node_modules/.bin/tinker check --no-tests`; mend its findings, then the tests above. Rebase on main (`94198eb5`) before the full check |
+   | Second review by Astra or Fable, full check, probe, ship | open |
 
    Order for 3b: `card-sends.ts` cardWait, `answer.ts` note and tell (tell only when `newer` is true), `sending.ts` carryWait for rows with an ask or pin. A link fault with
    nothing sent keeps waiting under the same time; another fault gives "Not sent", "Could not check the question.", and the row may go again.
