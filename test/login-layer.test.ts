@@ -915,7 +915,7 @@ console.log(String(start(${json(d)}, 0, ${server.port}).url));`,
     }
     return said;
   };
-  const states = () => ["a", "b"].map((l) => (existsSync(join(d, "block-" + l)) ? readFileSync(join(d, "block-" + l), "utf8").replace(/\d+-\d+$/, "") : null));
+  const states = () => ["a", "b"].map((l) => (existsSync(join(d, "block-" + l)) ? readFileSync(join(d, "block-" + l), "utf8") : null));
   /** The login refuses, and this happens while the request is at the proxy. */
   const refuse = async (login: "a" | "b", status = 401, meanwhile = () => {}) => {
     proxy.answer = () => (meanwhile(), status);
@@ -1112,7 +1112,7 @@ test("block kept: a clear that fails or stops half way has cleared nothing, and 
     writeFileSync(marker, "401", { mode: 0o600 });
     chmodSync(w.folder, 0o500);
     expect(() => clearBlock(w.d, "a")).toThrow("EACCES");
-    expect(w.states()).toEqual(["b", "c"]);
+    expect(w.states()).toEqual(["b?", "c"]);
     chmodSync(w.folder, 0o700);
     await still();
     // The state cannot be written.
@@ -1631,11 +1631,11 @@ try { clearBlock(${json(w.d)}, "a"); } catch { process.exit(7); }`,
     while (!w.asked.length) await Bun.sleep(5);
     w.proxy.answer = () => 200;
     expect((await w.ask("a")).slice(0, 2)).toEqual([503, bad]);
-    expect(w.states()[0]).toBe("b");
+    expect(w.states()[0]).toBe("c?");
     expect([w.asked.length, w.notes()]).toEqual([1, ["a:w"]]);
     head.resolve(200);
     expect((await waits)[0]).toBe(200);
-    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    expect(await w.both()).toEqual({ a: bad, b: 200 });
     expect(await w.control("clear", "a")).toEqual(done);
     expect(await w.both()).toEqual(free);
   } finally {
@@ -1694,8 +1694,9 @@ for (const [what, act, after] of [
           expect(code).toBe(0);
           break;
         }
-        // One that died says nothing. Once it wrote clear, all that it removed was on the disk.
-        const clear = !code || (what.includes("death") && w.states()[0] === "c");
+        // One that died says nothing, so its file does. Only a c alone is a complete clear.
+        const clear = w.states()[0] === "c";
+        if (!what.includes("death")) expect([at, clear]).toEqual([at, !code]);
         ends[clear ? "done" : "failed"]++;
         for (const step of [() => {}, w.restart]) {
           await step();
@@ -1863,7 +1864,7 @@ fs.writeSync = (fd, text, ...rest) => {
         w.proxy.answer = () => 200;
         const now = await w.both();
         expect([at, now.b]).toEqual([at, 200]);
-        expect([at, now.a]).toEqual([at, "blocked"]);
+        expect([at, now.a]).toEqual([at, sent ? "blocked" : bad]);
         clearBlock(w.d, "a");
         expect([at, await w.both(), w.notes()]).toEqual([at, free, ["a:w"]]);
       }
@@ -1937,8 +1938,6 @@ for (const [what, first, again] of [
   ["the kit does not sync", 'failing((fd) => fd === "kit");', true],
   ["its clear does not sync", 'failing((fd, text) => fd === "state" && text[0] === "c");', true],
   ["nothing syncs any more once it wrote clear", 'let said = false; failing((fd, text) => (said ||= fd === "state" && text[0] === "c"));', true],
-  ["the disk takes no letter any more once it wrote clear", `let said = false; failing((fd, text) => (said ||= fd === "state" && text[0] === "c"));
-fs.writeSync = (...args) => { if (said) throw eio(); return real.writeSync(...args); };`, true],
   ["real rights: the kit cannot be opened once the marker is gone", rights("rmSync", 'String(args[0]).endsWith("/blocked/a")', 0o300), true],
   ["real rights: the kit cannot be written once the marker is gone", rights("rmSync", 'String(args[0]).endsWith("/blocked/a")', 0o500), true],
   ["real rights: the kit cannot be opened once it wrote clear", rights("writeSync", 'args[1] === "c"', 0o300), false],
@@ -2005,7 +2004,7 @@ fs.fsyncSync = (fd) => {
   return real.fsyncSync(fd);
 };`);
       await child.stdout.getReader().read();
-      expect(readFileSync(join(w.d, "block-a"), "utf8")).toMatch(/^c\d+-\d+$/);
+      expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c?");
       for (const step of [() => {}, w.fresh]) {
         await step();
         expect(await w.both()).toEqual({ a: bad, b: 200 });
@@ -2015,25 +2014,76 @@ fs.fsyncSync = (fd) => {
       expect(await child.exited).toBe(fails ? 7 : 0);
       for (const step of [() => {}, w.fresh]) {
         await step();
-        expect(await w.both()).toEqual({ a: fails ? "blocked" : 200, b: 200 });
+        expect(await w.both()).toEqual({ a: fails ? bad : 200, b: 200 });
       }
     } finally {
       await w.stop();
     }
   });
 
-test("no clear until it is on the disk: a power cut that takes its last step back leaves it clear", async () => {
+/** From the moment the c is there and has to go on the disk. The first call then is its sync, the next one the cut. */
+const half = (rest: string) => `const eio = () => Object.assign(Error("EIO: made up"), { code: "EIO" }), die = () => process.kill(process.pid, "SIGKILL");
+let calls = 0;
+for (const name of ["writeSync", "ftruncateSync", "fsyncSync", "closeSync", "rmSync", "openSync"])
+  fs[name] = (...args) => {
+    if (!calls) {
+      const out = real[name](...args);
+      if (name === "writeSync" && args[1] === "c") calls = 1;
+      return out;
+    }
+    const call = calls++, go = () => real[name](...args);
+    ${rest}
+  };`;
+for (const [what, rest, code] of [
+  ["the c does not sync, and nothing can be written, cut or synced after that", "throw eio();", 7],
+  ["the c does not sync, and it dies at the next thing it does", "if (call === 1) throw eio(); die();", 137],
+  ["it dies before the c is synced", "die();", 137],
+  ["it dies after the c is synced and before the cut", "if (call === 1) return go(); die();", 137],
+  ["the cut fails, and nothing can be written after that", "if (call === 1) return go(); throw eio();", 7],
+] as const)
+  test("only a complete clear counts: " + what, async () => {
+    const w = accounts();
+    try {
+      await w.fresh();
+      await w.refuse("a", 403);
+      const before = w.asked.length,
+        used = () => rows(w.d, "usage.jsonl").filter((r) => r.login === "a").length;
+      // The same end twice: a try that fails again changes nothing.
+      for (let i = 0; i < 2; i++) {
+        expect(await cleared(w.d, half(rest)).exited).toBe(code);
+        expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c?");
+        for (const step of [() => {}, w.fresh, w.fresh]) {
+          await step();
+          expect(await w.both()).toEqual({ a: bad, b: 200 });
+        }
+      }
+      expect([w.asked.slice(before).filter((m) => m.startsWith("a/")), used()]).toEqual([[], 0]);
+      expect(await w.control("clear", "a")).toEqual(done);
+      for (const step of [() => {}, w.fresh, w.fresh]) {
+        await step();
+        expect([await w.both(), w.states()[0]]).toEqual([free, "c"]);
+      }
+      expect((await w.control("clear", "a")).err).toContain("No block for a.");
+    } finally {
+      await w.stop();
+    }
+  }, 60000);
+
+test("only a complete clear counts: a power cut that takes the cut back stops the login until the next clear", async () => {
   const w = accounts();
   try {
-    await w.refuse("a", 403);
-    clearBlock(w.d, "a");
-    // Only the name behind the letter was not on the disk yet. No process has it any more.
-    writeFileSync(join(w.d, "block-a"), "c1-1");
-    expect(await w.both()).toEqual(free);
-    expect(() => clearBlock(w.d, "a")).toThrow("No block for a.");
-    await w.refuse("a", 403);
-    await w.fresh();
-    expect([await w.both(), readFileSync(join(w.d, "block-a"), "utf8")]).toEqual([onlyA, "b"]);
+    // The second one is how a clear named itself in the code before.
+    for (const left of ["c?", "c1-1"]) {
+      await w.refuse("a", 403);
+      clearBlock(w.d, "a");
+      writeFileSync(join(w.d, "block-a"), left);
+      for (const step of [() => {}, w.restart]) {
+        await step();
+        expect(await w.both()).toEqual({ a: bad, b: 200 });
+      }
+      clearBlock(w.d, "a");
+      expect([await w.both(), w.states()[0]]).toEqual([free, "c"]);
+    }
   } finally {
     await w.stop();
   }

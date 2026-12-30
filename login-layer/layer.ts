@@ -39,21 +39,21 @@ const read = (path: string) => readFileSync(path, "utf8");
 const block = (d: string, login: string) => join(d, "blocked", valid(login).toLowerCase());
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
 /* Whether a login may be used is kept beside that folder, in the kit itself:
- *   block-<login>                 b or c, blocked or clear. A process after the letter is the clear that wrote it. While
- *                                 that one runs, its c is not sure yet. Nothing else means clear, also no file at all.
+ *   block-<login>                 b or c, blocked or clear. A clear that has begun and is not complete leaves b? or c?.
+ *                                 Nothing else than a c alone means clear, also no file at all.
  *   pending-<login>.<owner>.<id>  one request at the proxy: w while it waits, then d for done, or 1 or 3 for a refusal
  *                                 with 401 or 403. Its layer has the file open as long as the request waits.
- * A login is in doubt with a c that is not sure, or with a note that is not d and has no waiting request in this layer.
+ * A login is in doubt with a c?, or with a note that is not d and has no waiting request in this layer.
  *
  * The order of a request: look, put the note there whole, look again, go on, write the answer into the open note.
- * The order of a clear: read the notes, say blocked, remove the marker and the refusals and doubts that it read, get both
- * folders on the disk, say clear, get that on the disk, take its own name away. So
+ * The order of a clear: read the notes, say b?, remove the marker and the refusals and doubts that it read, get both
+ * folders on the disk, say c?, get that on the disk, cut the ? off. The clear is complete with that cut, never before. So
  * - a clear removes only what was there when it read. The note of a request that waits or comes later stays, whole, and
  *   counts by its own answer. It is a doubt when nobody saw the answer or it could not be written.
- * - it says clear only when all it did in the folders is on the disk, and in a file that is open already. So after that no
- *   folder can fail it, and no power cut can bring back what it removed.
- * - every error leaves the login blocked, and the same command starts over.
- * - no request goes on across a clear that has not ended well: it finds the login blocked when it looks again. */
+ * - an error, or its death, at any moment before the cut leaves the login stopped, and nothing has to be written for that.
+ *   Whether the clear still runs does not matter. The same command starts over.
+ * - no request goes on across a clear that is not complete: it finds the login stopped when it looks again.
+ * - a power cut right after the cut can leave the c? at most. Then the login is stopped, and the same command starts over. */
 const statePath = (d: string, login: string) => join(d, "block-" + valid(login).toLowerCase());
 type Note = { file: string; waits: boolean; text: string };
 const missing = (error: unknown) => ["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code!);
@@ -87,8 +87,8 @@ function stateOf(d: string, login: string) {
   const fd = orElse(null, () => openSync(statePath(d, login), "r+"));
   if (fd === null) return "";
   try {
-    const [, state, by] = /^([bc])(\d+-\d+)?$/.exec(readFileSync(fd, "utf8")) ?? [];
-    return !state || (state === "c" && by && runs(by)) ? "" : state;
+    const text = readFileSync(fd, "utf8");
+    return text === "c" ? "c" : text === "b" || text === "b?" ? "b" : "";
   } finally {
     closeSync(fd);
   }
@@ -108,18 +108,11 @@ const born = (pid: number | string) =>
       fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     return ["Z", "X"].includes(fields[0]!) ? "" : fields[19]!;
   });
-/** This process, as files here name one. */
-const self = () => process.pid + "-" + born(process.pid);
-const runs = (name: string) => {
-  const [pid, began] = name.split("-") as [string, string];
-  return born(pid) === began;
-};
 /** Whether the layer that made this note still has it open for writing. It closes it only after the answer is written or
  * lost. The same layer also reads notes, and one that is only read says nothing of a request. */
 function waiting(d: string, file: string) {
-  const owner = /\.(\d+-\d+)\.[0-9a-f]{64}$/.exec(file)?.[1];
-  if (!owner || !runs(owner)) return false;
-  const [pid] = owner.split("-");
+  const [, pid, began] = /\.(\d+)-(\d+)\.[0-9a-f]{64}$/.exec(file) ?? [];
+  if (!pid || born(pid) !== began) return false;
   return orElse(false, () => {
     const note = statSync(join(d, file)),
       fds = "/proc/" + pid + "/fd";
@@ -217,40 +210,27 @@ export function clearBlock(d: string, login: string) {
   if (!known && !marker) throw Error("No login " + login + ".");
   if (!marker && stateOf(d, login) === "c" && notes.every((n) => n.text === "d"))
     throw Error("No block for " + login + ".");
-  // Open from here on, so what happens to the folders cannot keep it from saying blocked.
-  const state = openSync(statePath(d, login), constants.O_RDWR | constants.O_CREAT, 0o600),
-    by = self();
+  // Open from here on: after the folders are on the disk, nothing in them is needed any more.
+  const state = openSync(statePath(d, login), constants.O_RDWR | constants.O_CREAT, 0o600);
   try {
-    put(state, "b" + by);
+    put(state, "b?");
     rmSync(block(d, login), { force: true });
     syncFolder(dirname(block(d, login)));
     for (const n of notes) if (n.text !== "w" || !n.waits) rmSync(join(d, n.file), { force: true });
     syncFolder(d);
-    // One letter goes over another, and the name behind it keeps every request away until the letter is on the disk.
     writeSync(state, "c", 0);
     fsyncSync(state);
-    ftruncateSync(state, 1);
-  } catch (error) {
-    stop(state);
-    throw error;
+    try {
+      ftruncateSync(state, 1);
+    } catch (error) {
+      // Only the file tells whether the clear is complete, and so does the answer.
+      if (stateOf(d, login) !== "c") throw error;
+    }
   } finally {
     try {
       closeSync(state);
     } catch {
-      /* All of it is on the disk. */
-    }
-  }
-}
-/** A clear that failed leaves the login blocked, or with no state at all when the disk takes no letter. */
-function stop(state: number) {
-  try {
-    writeSync(state, "b", 0);
-    fsyncSync(state);
-  } catch {
-    try {
-      if (readFileSync("/proc/self/fd/" + state, "utf8")[0] !== "b") ftruncateSync(state, 0);
-    } catch {
-      /* The disk takes nothing more. The clear says that it failed. */
+      /* It closes anyway, and what counts is in the file. */
     }
   }
 }
@@ -567,7 +547,7 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
   const limits = queueReader(d, base, tls);
   // Notes of requests that have no answer yet. A new layer has none: what it finds then belongs to nobody.
   const mine = new Set<string>(),
-    owner = self();
+    owner = process.pid + "-" + born(process.pid);
   const settled = async (login: string) => {
     try {
       if (!isNews(d, login) && !notesOf(d, login).some(refusal)) return;
