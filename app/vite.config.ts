@@ -15,6 +15,8 @@ import { Logo } from "./src/brand/logo";
 import { LoadingMissions, LoadingPlace, places } from "./src/shell/loading";
 import { StaticBars } from "./src/shell/places";
 import { owners } from "./src/shell/selected";
+import { terminalTouchCommand } from "./tests/browser/terminal-touch-command";
+import type { TerminalTouchRequest } from "./tests/browser/terminal-touch-contract";
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -260,6 +262,10 @@ export default defineConfig({
             headless: true,
             provider: playwright(),
             instances: [{ browser: "chromium" }],
+            commands: {
+              terminalTouch: (context: any, request: TerminalTouchRequest) =>
+                terminalTouchCommand(context, request, at(".")),
+            },
           },
         },
       },

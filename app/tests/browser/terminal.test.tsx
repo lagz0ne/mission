@@ -1,217 +1,18 @@
-import {
-  createMemoryHistory,
-  createRootRoute,
-  createRoute,
-  createRouter,
-  RouterProvider,
-} from "@tanstack/react-router";
-import { exits } from "@tinkered/cli/test";
-import { preset } from "@tinkered/core/testing";
-import { ScopeProvider, useResource } from "@tinkered/react";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { expect, onTestFinished, test, vi } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import { cdp } from "vite-plus/test/browser";
 import type {} from "vite-plus/test/browser-playwright";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
-import { paseo } from "@/paseo";
-import { PRIVATE_LOGIN } from "@/paseo/account-contract";
-import type { TermInput, TermSeen } from "@/paseo/contract";
-import type { Daemon } from "@/paseo/daemon";
-import { Permits } from "@/paseo/permits";
-import { TerminalScreen, TerminalsScreen } from "@/paseo/terminal-screen";
-import { terminalList } from "@/paseo/terminals";
-import { termsKit } from "@/terms/terms";
-
-import { fakeLink, joined } from "./paseo-side";
+import type { TermSeen } from "@/paseo/contract";
 
 import "@/style.css";
+import { setUp } from "./terminal-fixture";
+import { type LinkView, openTerminalTouch } from "./terminal-touch-client";
 
 // A workspace's terminals, as Paseo's app has them: the list, one open whole and live (its screen replayed, keys typed
 // and from the key bar, its end), a new one, and one ended. Only the daemon is fake.
 
-const daemon: Daemon = {
-  catalog: async () => [],
-  plugins: async () => [],
-  invoke: async () => undefined,
-  subscribe: () => () => {
-    throw new Error("no subscriptions in this test");
-  },
-  api: () =>
-    JSON.parse(JSON.stringify({ workspaces: {}, agents: {}, projects: {}, terminals: {} })),
-};
-
-const workspace = JSON.parse(
-  JSON.stringify({
-    id: "w1",
-    projectId: "mission",
-    projectDisplayName: "mission",
-    projectRootPath: "/mission",
-    workspaceDirectory: "/mission/w1",
-    projectKind: "git",
-    workspaceKind: "worktree",
-    name: "w1",
-    status: "idle",
-    createdAt: "2026-12-14T08:00:00Z",
-  }),
-);
-
-/**
- * `fails`: the daemon calls (and "input") that fail, as when Paseo is down. `listed`: the workspace's terminals.
- * `gate.held`: a list answer waits for it. `dead`: the terminals the daemon no longer has: a follow of one answers
- * "Terminal not found", as Paseo's does; "follow" in `fails`: a follow fails; "quiet": a follow says nothing.
- * `follows`: each terminal followed, and `screens` holds it until it is let go. `heard`: what the page heard of each
- * lead's terminal.
- */
-/** The Terminals list's read of every live terminal (src/terms), with no list drawn: once, as the route opens. */
-function ReadsAll() {
-  return <span hidden ref={useResource(termsKit).once} />;
-}
-
-async function setUp(
-  first: string,
-  fails: string[] = [],
-  entries: unknown[] = [],
-  listed: { id: string; name: string; title?: string }[] = [{ id: "t1", name: "Terminal 1" }],
-  dead: string[] = [],
-  width = 640,
-  listAnswer = Promise.resolve(),
-) {
-  const calls: string[] = [];
-  const follows: string[] = [];
-  const typed: string[] = [];
-  const screens = new Map<string, (seen: TermSeen) => void>();
-  const terms = [...listed];
-  const gate = { held: listAnswer };
-
-  const fake = fakeLink(
-    JSON.parse(JSON.stringify(entries)),
-    false,
-    {
-      call: async (method, args) => {
-        calls.push(`${method} ${JSON.stringify(args)}`);
-        if (fails.includes(method)) throw new Error("Paseo is down");
-        if (method === "createTerminal") terms.push({ id: "t2", name: "Terminal 2" });
-        if (method === "killTerminal") terms.splice(0, 1);
-        if (method === "listTerminals") await gate.held;
-
-        const answers: Record<string, unknown> = {
-          listTerminals: {
-            terminals: [...terms, { id: "private", name: PRIVATE_LOGIN }],
-            requestId: "r",
-          },
-          createTerminal: {
-            terminal: { id: "t2", name: "Terminal 2", cwd: "/mission/w1" },
-            error: null,
-            requestId: "r",
-          },
-          killTerminal: { terminalId: args[0], success: true },
-        };
-        return answers[method];
-      },
-      term: (terminal, listener, _server, preferred) => {
-        const size = preferred?.();
-        if (size) {
-          typed.push(
-            `${terminal} ${JSON.stringify({ type: "resize", rows: size.rows, cols: size.cols, intent: "claim" })}`,
-          );
-        }
-
-        follows.push(terminal);
-        if (fails.includes("follow")) throw new Error("Paseo is down");
-        if (dead.includes(terminal)) {
-          listener({ kind: "end", error: "Terminal not found" });
-          return () => undefined;
-        }
-        screens.set(terminal, listener);
-        if (fails.includes("quiet")) return () => void screens.delete(terminal);
-        listener({ kind: "begin", ...(size ?? { rows: 24, cols: 80 }) });
-        listener({ kind: "data", data: btoa(`hello from ${terminal}\r\n$ `) });
-        listener({ kind: "ready" });
-
-        return () => void screens.delete(terminal);
-      },
-      input: (terminal: string, message: TermInput) => {
-        typed.push(`${terminal} ${JSON.stringify(message)}`);
-        if (fails.includes("input")) throw new Error("Paseo is down");
-
-        if (message.type === "input") {
-          screens.get(terminal)?.({ kind: "data", data: btoa(message.data) });
-        }
-      },
-    },
-    [workspace],
-  );
-  const backend = paseo({ store: localStorage, go: () => undefined });
-  const live = await joined(fake.link, {
-    first: () => exits({ store: localStorage }),
-    capsules: [backend],
-    presets: [preset(backend.daemon, async () => daemon)],
-  });
-  const root = createRootRoute();
-  const terminal = createRoute({
-    getParentRoute: () => root,
-    path: "/terminals/$terminal",
-    validateSearch: (search: Record<string, unknown>) => ({
-      space: typeof search.space === "string" ? search.space : "",
-    }),
-    // as the app has it (routes.tsx): the Terminals list beside it reads every live terminal
-    component: () => (
-      <>
-        <ReadsAll />
-        <TerminalScreen {...terminal.useParams()} {...terminal.useSearch()} />
-      </>
-    ),
-  });
-  const list = createRoute({
-    getParentRoute: () => root,
-    path: "/workspaces/$space/terminals",
-    component: () => <TerminalsScreen {...list.useParams()} />,
-  });
-  // an agent's asks, as its chat shows them
-  const asks = createRoute({
-    getParentRoute: () => root,
-    path: "/a/$agent",
-    component: () => <Permits {...asks.useParams()} />,
-  });
-  const all = createRoute({
-    getParentRoute: () => root,
-    path: "/terminals",
-    component: () => <p>every terminal</p>,
-  });
-  const router = createRouter({
-    routeTree: root.addChildren([list, terminal, asks, all]),
-    history: createMemoryHistory({ initialEntries: [first] }),
-  });
-  const host = document.createElement("div");
-  host.style.cssText = `display:flex;flex-direction:column;width:${width}px;height:480px`;
-  document.body.append(host);
-  const page = createRoot(host);
-  await act(async () =>
-    page.render(
-      <ScopeProvider scope={live}>
-        <RouterProvider router={router} />
-      </ScopeProvider>,
-    ),
-  );
-  return {
-    calls,
-    follows,
-    heard: () => live.resolve(terminalList).heard,
-    terms,
-    gate,
-    typed,
-    screens,
-    host,
-    router,
-    close: async () => {
-      await act(async () => page.unmount());
-      host.remove();
-      await live.close();
-    },
-  };
-}
 
 /** The two words made from each terminal's id (src/terms/name.ts): no name was given. */
 const named: Readonly<Record<string, string>> = { t1: "honest-stork", t7: "warm-yak" };
@@ -982,51 +783,31 @@ test("the workspace list shows ID pieces for twins but its terminal page keeps j
 const linkText = "https://example.org/approve?" + "a".repeat(51);
 const osc = (label: string, href = linkText) => "\x1b]8;;" + href + "\x07" + label + "\x1b]8;;\x07";
 
-type CapabilityState = {
-  hoverHover: boolean;
-  pointerFine: boolean;
-  pointerCoarse: boolean;
-  pointerNone: boolean;
-  maxTouchPoints: number;
-};
+async function linkView(width: number): Promise<LinkView> {
+  if (width === 390) {
+    const opened = await openTerminalTouch();
 
-const capabilities = (): CapabilityState => ({
-  hoverHover: matchMedia("(hover: hover)").matches,
-  pointerFine: matchMedia("(pointer: fine)").matches,
-  pointerCoarse: matchMedia("(pointer: coarse)").matches,
-  pointerNone: matchMedia("(pointer: none)").matches,
-  maxTouchPoints: navigator.maxTouchPoints,
-});
-
-async function linkView(width: number) {
-  const touch = width === 390;
-  const device = cdp();
-  await browser.viewport(width, width === 390 ? 844 : 900);
-  const before = capabilities();
-  let restored = false;
-  const restore = async () => {
-    if (restored) return;
-    restored = true;
     try {
-      await browser.viewport(1280, 800);
-    } finally {
-      if (touch) {
-        try {
-          await device.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-        } finally {
-          await device.send("Emulation.setEmulatedMedia", { features: [] });
-        }
-      }
-    }
-  };
-  onTestFinished(restore);
-  if (touch) {
-    await device.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-    expect(matchMedia("(pointer: coarse)").matches).toBe(true);
-    expect(matchMedia("(hover: hover)").matches).toBe(false);
-    expect(navigator.maxTouchPoints).toBeGreaterThan(0);
-  }
+      expect(opened.caps).toMatchObject({
+        hoverHover: false,
+        hoverNone: true,
+        pointerFine: false,
+        pointerCoarse: true,
+        pointerNone: false,
+        innerWidth: 390,
+        innerHeight: 844,
+      });
+      expect(opened.caps.maxTouchPoints).toBeGreaterThan(0);
+    } catch (error) {
+      await opened.view.close();
 
+      throw error;
+    }
+
+    return opened.view;
+  }
+  await browser.viewport(width, 900);
+  const device = cdp();
   const term = await setUp("/terminals/t1?space=w1", [], [], undefined, [], width);
   const open = vi.spyOn(window, "open").mockReturnValue(null);
   const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
@@ -1052,30 +833,21 @@ async function linkView(width: number) {
     key().blur();
     term.typed.length = 0;
   };
-  const gesture = async (col: number, row: number, kind: "tap" | "hold" | "drag", dy = 0) => {
+  const gesture = async (col: number, row: number, kind: "tap" | "hold" | "drag") => {
     const at = cell(col, row);
-    if (touch) {
-      await device.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
-      if (kind === "hold") await new Promise((resolve) => setTimeout(resolve, 620));
-      if (kind === "drag") {
-        const to = { ...at, y: at.y + dy };
-        await device.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [to] });
-        // Keep the finger down past the hold threshold after a small movement.
-        if (dy === 7) await new Promise((resolve) => setTimeout(resolve, 620));
-      }
-      await device.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      return;
-    }
-
     const to = kind === "drag" ? cell(18, row) : at;
+
     await device.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+
     const left = { button: "left", clickCount: 1 } as const;
+
     await device.send("Input.dispatchMouseEvent", {
       type: "mousePressed",
       ...left,
       buttons: 1,
       ...at,
     });
+
     if (kind === "drag") {
       await device.send("Input.dispatchMouseEvent", {
         type: "mouseMoved",
@@ -1084,26 +856,37 @@ async function linkView(width: number) {
         ...to,
       });
     }
+
     await device.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...left, ...to });
   };
   const close = async () => {
-    let closeError: unknown;
-    try {
-      open.mockRestore();
-      ask.mockRestore();
-      await term.close();
-    } catch (error) {
-      closeError = error;
-    } finally {
-      await restore();
-    }
-    expect(capabilities()).toEqual(before);
-    if (closeError) throw closeError;
+    open.mockRestore();
+    ask.mockRestore();
+    await term.close();
+    await browser.viewport(1280, 800);
   };
-  const tap = (col: number, row = 0) => gesture(col, row, "tap");
-  const select = () => gesture(4, 0, touch ? "hold" : "drag");
-  const move = (dy: number) => gesture(4, 6, "drag", dy);
-  return { term, ask, open, draw, screen, tap, key, close, select, move, cols: Number(fit.cols) };
+  return {
+    cols: Number(fit.cols),
+    draw,
+    tap: (col, row = 0) => gesture(col, row, "tap"),
+    select: () => gesture(4, 0, "drag"),
+    move: () => gesture(4, 6, "drag"),
+    frame: () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+    selectionCount: async () => screen.querySelectorAll(".xterm-selection > div").length,
+    openCalls: async () => open.mock.calls,
+    askCalls: async () => ask.mock.calls,
+    openCount: async () => open.mock.calls.length,
+    askCount: async () => ask.mock.calls.length,
+    setAskReturn: async (value) => {
+      ask.mockReturnValue(value);
+    },
+    clearAsk: async () => {
+      ask.mockClear();
+    },
+    activeElementIsKey: async () => document.activeElement === key(),
+    typed: async () => [...term.typed],
+    close,
+  };
 }
 
 for (const dy of [7, -55, 55]) {
@@ -1114,12 +897,12 @@ for (const dy of [7, -55, 55]) {
       try {
         await one.draw("\r\n".repeat(6) + osc(linkText));
         await one.move(dy);
-        await new Promise(requestAnimationFrame);
-        expect(one.screen.querySelector(".xterm-selection > div")).toBeNull();
-        expect(one.open).not.toHaveBeenCalled();
+        await one.frame();
+        expect(await one.selectionCount()).toBe(0);
+        expect(await one.openCount()).toBe(0);
 
         await one.tap(4, 6);
-        expect(one.open).toHaveBeenCalledTimes(1);
+        expect(await one.openCount()).toBe(1);
       } finally {
         await one.close();
       }
@@ -1133,12 +916,12 @@ for (const width of [390, 1400]) {
     try {
       await one.draw(osc(linkText));
       await one.tap(5, width === 390 ? 1 : 0);
-      await expect.poll(() => one.open.mock.calls.length).toBe(1);
-      expect(one.open).toHaveBeenCalledWith(linkText, "_blank", "noopener,noreferrer");
-      expect(one.ask).not.toHaveBeenCalled();
+      await expect.poll(() => one.openCount()).toBe(1);
+      expect(await one.openCalls()).toEqual([[linkText, "_blank", "noopener,noreferrer"]]);
+      expect(await one.askCount()).toBe(0);
 
-      expect(document.activeElement).not.toBe(one.key());
-      expect(one.term.typed).toEqual([]);
+      expect(await one.activeElementIsKey()).toBe(false);
+      expect(await one.typed()).toEqual([]);
     } finally {
       await one.close();
     }
@@ -1150,8 +933,8 @@ for (const width of [390, 1400]) {
       const label = "https://other.example.org/".padEnd(one.cols + 1, "z");
       await one.draw(osc(label));
       await one.tap(0, 1);
-      expect(one.ask).toHaveBeenCalledWith(expect.stringContaining(linkText));
-      expect(one.open).not.toHaveBeenCalled();
+      expect(await one.askCalls()).toEqual([[expect.stringContaining(linkText)]]);
+      expect(await one.openCount()).toBe(0);
     } finally {
       await one.close();
     }
@@ -1163,7 +946,7 @@ for (const width of [390, 1400]) {
       const url = "https://example.org/guide_(latest)";
       await one.draw("see (" + url + ").\r\nnext-line");
       await one.tap(10);
-      expect(one.open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
+      expect(await one.openCalls()).toEqual([[url, "_blank", "noopener,noreferrer"]]);
     } finally {
       await one.close();
     }
@@ -1178,19 +961,19 @@ for (const width of [390, 1400]) {
         const url = "http://example.org/docs/" + "x".repeat(one.cols * 2) + "?a=1&b=two";
         await one.draw("\x1b[?1003h\x1b[?1006hsee (" + url + ").");
         await one.tap(12, 2);
-        expect(one.open).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer");
-        expect(one.ask).not.toHaveBeenCalled();
+        expect(await one.openCalls()).toEqual([[url, "_blank", "noopener,noreferrer"]]);
+        expect(await one.askCount()).toBe(0);
 
-        expect(document.activeElement).not.toBe(one.key());
+        expect(await one.activeElementIsKey()).toBe(false);
         await new Promise((resolve) => setTimeout(resolve, 230));
-        expect(one.term.typed).toEqual([]);
+        expect(await one.typed()).toEqual([]);
 
         await one.tap(1);
-        await expect.poll(() => document.activeElement === one.key()).toBe(true);
+        await expect.poll(() => one.activeElementIsKey()).toBe(true);
         await expect
-          .poll(() => one.term.typed.some((line) => line.includes('"type":"input"')))
+          .poll(async () => (await one.typed()).some((line) => line.includes('"type":"input"')))
           .toBe(true);
-        expect(one.open).toHaveBeenCalledTimes(1);
+        expect(await one.openCount()).toBe(1);
       } finally {
         await one.close();
       }
@@ -1206,26 +989,26 @@ for (const width of [390, 1400]) {
         await one.draw(osc(label));
         const row = width === 390 ? 2 : 0;
         await one.tap(6, row);
-        expect(one.ask).toHaveBeenCalledWith(expect.stringContaining(linkText));
-        expect(one.open).not.toHaveBeenCalled();
+        expect(await one.askCalls()).toEqual([[expect.stringContaining(linkText)]]);
+        expect(await one.openCount()).toBe(0);
 
-        one.ask.mockReturnValue(true);
+        await one.setAskReturn(true);
         await one.tap(6, row);
-        expect(one.open).toHaveBeenCalledWith(linkText, "_blank", "noopener,noreferrer");
+        expect(await one.openCalls()).toEqual([[linkText, "_blank", "noopener,noreferrer"]]);
 
         await one.draw(osc("example.org/docs"));
         await one.tap(4);
-        expect(one.open).toHaveBeenCalledTimes(2);
+        expect(await one.openCount()).toBe(2);
         await one.draw(osc("Sign in to CLI 2.1.0"));
         await one.tap(3);
-        expect(one.open).toHaveBeenCalledTimes(3);
+        expect(await one.openCount()).toBe(3);
 
         await one.draw(osc("https://example.org", "file:///not-a-page"));
         await one.tap(4);
         await one.draw("javascript:void(0)");
         await one.tap(3);
-        expect(one.open).toHaveBeenCalledTimes(3);
-        expect(one.ask).toHaveBeenCalledTimes(2);
+        expect(await one.openCount()).toBe(3);
+        expect(await one.askCount()).toBe(2);
       } finally {
         await one.close();
       }
@@ -1238,16 +1021,16 @@ for (const width of [390, 1400]) {
       for (const label of ["localhost:5173", "localhost", "localhost:5173/start"]) {
         await one.draw(osc(label));
         await one.tap(3);
-        expect(one.ask).toHaveBeenCalledWith(expect.stringContaining(linkText));
-        expect(one.open).not.toHaveBeenCalled();
-        one.ask.mockClear();
+        expect(await one.askCalls()).toEqual([[expect.stringContaining(linkText)]]);
+        expect(await one.openCount()).toBe(0);
+        await one.clearAsk();
       }
 
       const local = "http://localhost:5173/start";
       await one.draw(osc("localhost:5173", local));
       await one.tap(3);
-      expect(one.ask).not.toHaveBeenCalled();
-      expect(one.open).toHaveBeenCalledWith(local, "_blank", "noopener,noreferrer");
+      expect(await one.askCount()).toBe(0);
+      expect(await one.openCalls()).toEqual([[local, "_blank", "noopener,noreferrer"]]);
     } finally {
       await one.close();
     }
@@ -1257,14 +1040,14 @@ for (const width of [390, 1400]) {
     "terminal link mouse drag or touch hold selects instead of opening at " + width,
     async () => {
       const one = await linkView(width);
-      const selection = () => one.screen.querySelectorAll(".xterm-selection > div").length;
+      const selection = () => one.selectionCount();
       try {
         await one.draw(osc(linkText));
         await one.select();
         await expect.poll(selection).toBeGreaterThan(width === 390 ? 1 : 0);
 
-        expect(one.ask).not.toHaveBeenCalled();
-        expect(one.open).not.toHaveBeenCalled();
+        expect(await one.askCount()).toBe(0);
+        expect(await one.openCount()).toBe(0);
       } finally {
         await one.close();
       }

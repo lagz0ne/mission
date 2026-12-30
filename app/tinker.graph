@@ -1707,7 +1707,7 @@ copy ?:(paseo.profiles.token.claude paseo.profiles.token.codex) accounts.add.kee
 copy for(fn .map(?:) accounts.move.server .map(??(.find(&&)))) accounts.move.run accounts.retire.moves
 copy if(board.answer.keepChanged if(board.answer.put)) board.answer.noteRefused board.answer.tellFailed
 copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask accounts.github.sign.start
-outside . files{1} lines{238}
+outside . files{1} lines{244}
 outside preview files{2} lines{48}
 outside scripts files{21} lines{4233}
-outside tests files{350} lines{103765}
+outside tests files{355} lines{104349}
