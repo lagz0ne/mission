@@ -120,17 +120,28 @@ function revoke(d: string, agent: string) {
   for (const ticket of own) rmSync(ticketPath(d, ticket), { force: true });
   return own.length > 0;
 }
+/** The place of the next grant in the order of all grants of this kit. It always goes up: past the last one when the clock
+ * stands still or goes back, and past an earlier kit when this one is new. The operator's lock makes it one at a time. */
+function next(d: string) {
+  const path = join(d, "order"),
+    last = found<unknown>(path) ?? 0;
+  if (typeof last !== "number" || !Number.isSafeInteger(last) || last < 0) throw Error("The file order is damaged. No grant was made.");
+  const order = Math.max(last + 1, Date.now());
+  save(path, String(order));
+  return order;
+}
 // What the builder's launcher holds for one assignment. The operator hands it over once. Only its hash stays here,
 // in a file of its own: a builder that gives it up never writes a route. It takes the place of the one before, whose
 // sessions end.
 export function grant(d: string, agent: string, port = LAYER) {
   const { id } = JSON.parse(read(routePath(d, agent)));
   const ticket = agent + "." + random(),
-    ca = read(join(d, "layer-ca.pem"));
+    ca = read(join(d, "layer-ca.pem")),
+    order = next(d);
   revoke(d, agent);
   save(ticketPath(d, digest(ticket)), JSON.stringify({ agent, id }));
   sweep(d);
-  return { agent, owner: statSync(d).uid, port, ca, ticket, made: Date.now() };
+  return { agent, owner: statSync(d).uid, port, ca, ticket, order };
 }
 // Without its route no key or ticket works, also when the same name gets a route again: that one has a new id.
 // One that was cut short after the route went is run again: it ends what is left.

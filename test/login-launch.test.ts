@@ -266,14 +266,84 @@ for (const when of ["before", "after"] as const)
     expect(JSON.parse((await w.launch(["run", "one", "app-server"])).out).turn).toBe(200);
   }, 30000);
 
-test("a newer grant stays when an older one comes in after it", async () => {
+/** The operator's grant command, each in a process of its own, with the clock at a time that the test gives it. */
+function clock(w: ReturnType<typeof world>) {
+  const preload = join(w.bin, "clock.ts");
+  writeFileSync(preload, "Date.now = () => Number(process.env.TEST_CLOCK);");
+  return async (agent: string, at: number) => {
+    const said = await w.done([join(w.services, "control"), "grant", agent], "", { BUN_OPTIONS: "--preload " + preload, TEST_CLOCK: String(at) });
+    expect(said).toMatchObject({ code: 0, err: "" });
+    return { ...JSON.parse(said.out), port: w.layer.port } as ReturnType<typeof grant>;
+  };
+}
+const held = (w: ReturnType<typeof world>, agent: string) => readFileSync(join(w.side, "grants", agent), "utf8");
+const late = { code: 1, out: "", err: "A newer grant for one is here already. It stays." };
+
+test("grant order: operators at the same moment get different places, and the live grant wins any delivery", async () => {
+  const w = world(),
+    give = clock(w);
+  setRoute(w.services, "one", route);
+  const grants = (await Promise.all(Array.from({ length: 6 }, () => give("one", 5000)))).toSorted((a, b) => a.order - b.order);
+  expect(grants.map((g) => g.order)).toEqual([5000, 5001, 5002, 5003, 5004, 5005]);
+  // Only the last one in that order still works at the services.
+  expect(grants.map((g) => !!verify(w.services, g.ticket))).toEqual([false, false, false, false, false, true]);
+  const newest = grants.at(-1)!;
+  for (const g of [newest, ...grants.slice(0, -1)]) expect(await w.launch(["accept", "one"], json(g))).toEqual(g === newest ? { code: 0, out: "", err: "" } : late);
+  expect(held(w, "one")).toBe(json(newest));
+  // All at once, on a builder's side that has none.
+  rmSync(join(w.side, "grants", "one"));
+  await Promise.all(grants.map((g) => w.launch(["accept", "one"], json(g))));
+  expect(held(w, "one")).toBe(json(newest));
+  expect(JSON.parse((await w.launch(["run", "one", "app-server"])).out).turn).toBe(200);
+}, 30000);
+
+test("grant order: it goes up when the clock goes back, for each profile and when a name is used again", async () => {
+  const w = world(),
+    give = clock(w),
+    name = (mission: string) => setRoute(w.services, "one", { ...route, mission });
+  name("first");
+  setRoute(w.services, "two", route);
+  const first = await give("one", 9000);
+  expect((await w.launch(["accept", "one"], json(first))).code).toBe(0);
+  const peer = await give("two", 3000);
+  await w.launch(["accept", "two"], json(peer));
+  end(w.services, "one");
+  name("second");
+  const second = await give("one", 1000),
+    third = await give("one", 0);
+  expect([first, peer, second, third].map((g) => g.order)).toEqual([9000, 9001, 9002, 9003]);
+  // The grant of the next assignment replaces the old one. No earlier one comes back, from either assignment.
+  expect((await w.launch(["accept", "one"], json(third))).code).toBe(0);
+  for (const g of [first, second]) expect(await w.launch(["accept", "one"], json(g))).toEqual(late);
+  expect([held(w, "one"), held(w, "two")]).toEqual([json(third), json(peer)]);
+  for (const agent of ["one", "two"]) expect(JSON.parse((await w.launch(["run", agent, "app-server"])).out).turn).toBe(200);
+}, 30000);
+
+test("grant order: the same grant again changes nothing, and one that only shares its place is refused", async () => {
   const w = world();
   setRoute(w.services, "one", route);
-  const older = { ...grant(w.services, "one", w.layer.port), made: 1000 },
-    newer = { ...grant(w.services, "one", w.layer.port), made: 1001 };
-  expect((await w.launch(["accept", "one"], json(newer))).code).toBe(0);
-  expect(await w.launch(["accept", "one"], json(older))).toEqual({ code: 1, out: "", err: "A newer grant for one is here already. It stays." });
-  expect(JSON.parse((await w.launch(["run", "one", "app-server"])).out).turn).toBe(200);
+  const g = grant(w.services, "one", w.layer.port),
+    accept = (text: string) => w.launch(["accept", "one"], text);
+  expect((await accept(json(g))).code).toBe(0);
+  const path = join(w.side, "grants", "one"),
+    file = () => [statSync(path).ino, readFileSync(path, "utf8")],
+    before = file(),
+    { key } = await w.open("one");
+  expect(await w.turn(key)).toBe(200);
+  expect(await accept(json(g))).toEqual({ code: 0, out: "", err: "" });
+  expect(await accept(json({ ...g, ticket: "one." + "0".repeat(64) }))).toEqual(late);
+  for (const order of [undefined, "7", 1.5]) expect((await accept(json({ ...g, order }))).err).toBe("Expected a grant from the operator.");
+  expect(file()).toEqual(before);
+  expect(await w.turn(key)).toBe(200);
+
+  // A place that nobody can read gives no grant, and the one before stays.
+  for (const text of ["", "x", "-1", "1e99", '"9"']) {
+    writeFileSync(join(w.services, "order"), text);
+    const kept = files(w.services);
+    expect((await w.control("grant", "one")).code).toBe(1);
+    expect(files(w.services).filter(([f]) => f !== "lock")).toEqual(kept.filter(([f]) => f !== "lock"));
+  }
+  expect(await w.turn(key)).toBe(200);
 }, 30000);
 
 test("a newer grant and an end take turns at the file, and neither waits for the other's network or input", async () => {

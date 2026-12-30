@@ -8,7 +8,7 @@ import { childProcess, explain, locked, privateDir, save, valid } from "./common
 // As in layer.ts: React Native's types would give another signal.
 declare const AbortSignal: { timeout(ms: number): Request["signal"] };
 
-type Grant = { agent: string; owner: number; port: number; ca: string; ticket: string; made: number };
+type Grant = { agent: string; owner: number; port: number; ca: string; ticket: string; order: number };
 const read = (f: string) => readFileSync(f, "utf8");
 const grantPath = (d: string, agent: string) => join(d, "grants", valid(agent));
 
@@ -16,7 +16,7 @@ function checked(agent: string, text: string): Grant {
   let g;
   try {
     g = JSON.parse(text) as Grant;
-    if (!Number.isInteger(g.port) || !Number.isInteger(g.owner) || !Number.isInteger(g.made) || !new X509Certificate(g.ca).ca) throw Error();
+    if (!Number.isInteger(g.port) || !Number.isInteger(g.owner) || !Number.isSafeInteger(g.order) || !new X509Certificate(g.ca).ca) throw Error();
   } catch {
     throw Error("Expected a grant from the operator.");
   }
@@ -34,7 +34,9 @@ export async function accept(d: string, agent: string, text: string) {
   await locked(d, () => {
     privateDir(join(d, "grants"));
     // The operator's newest grant ended the ones before it. An older one that comes in late is dead.
-    if (existsSync(path) && granted(d, agent).made > g.made) throw Error("A newer grant for " + agent + " is here already. It stays.");
+    const here = existsSync(path) ? granted(d, agent) : null;
+    if (here && JSON.stringify(here) === JSON.stringify(g)) return;
+    if (here && here.order >= g.order) throw Error("A newer grant for " + agent + " is here already. It stays.");
     save(path, JSON.stringify(g));
   });
 }
