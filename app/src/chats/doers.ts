@@ -9,12 +9,12 @@ import type { Agent } from "@/paseo/contract";
 import { type DoerOfInput, doerOf } from "@/paseo/doer-of";
 import type { FarLead } from "@/paseo/far";
 
-// Q84 B: open doers are rows in the Chats page, among the ordinary chats of their project, newest first. A row keeps
-// the mission key above its short work title, and its own state, age and linked host. Only a doer waiting for the human
-// is red; a doer waiting for the lead is its own quiet state. Several idle doers of one mission fold to one "2 idle"
-// row that opens to choose one.
+// Q84 B: open doers are rows in the Chats page, among the ordinary chats of their project, newest created first. A
+// row keeps the mission key above its short work title, and its own state, activity age and linked host. Only a doer
+// waiting for the human is red; a doer waiting for the lead is its own quiet state. Several idle doers of one mission
+// fold to one "2 idle" row that opens to choose one by its mission slot.
 
-/** One open doer, with the host it runs on and the state its row shows. */
+/** One open doer, with the host it runs on, its mission slot and the state its row shows. */
 export type ChatDoer = {
   agent: Agent;
   /** "" here; a linked host's server id there. */
@@ -24,11 +24,15 @@ export type ChatDoer = {
   /** The mission key, "<project>/<slug>". */
   key: string;
   project: string;
-  /** The short work title: its held now leg's line, else the mission's current line. */
+  /** Its existing mission slot from doerOf.list, included for closed assignments too. */
+  slot: number;
+  /** Its own short work title; never another doer's current work. */
   title: string;
+  /** The mission's own work title, for a folded group summary rather than one child's task. */
+  missionTitle: string;
   state: "waiting-you" | "waiting-lead" | "working" | "error" | "other";
   label: string;
-  /** Its change time, for the newest-first mix with ordinary chats. */
+  /** Its last update, for the activity age as on ordinary chats. */
   at: string;
 };
 
@@ -52,36 +56,12 @@ export type MixedChatGroup = { project: string; entries: readonly ChatEntry[] };
 
 const missions = board.live.missions.where({});
 
-/** Text and state helpers for doer rows: the short title, host name and state words. */
-const doerFormat = resource({
-  label: "chats.threads.doerFormat",
+/** Small title helpers, returned so Tinker can see their uses as resource methods. */
+const doerWords = resource({
+  label: "chats.threads.doerWords",
   factory: () => {
-    const titleOf = (mission: Mission, doer: Agent): string => {
-      const by = `paseo-${doer.id.slice(0, 7)}`;
-      const nowLegNames = new Set(
-        mission.legs.filter((one) => one.state === "now").map((one) => one.leg),
-      );
-      const streams = mission.open ?? [];
-      const heldStream = streams
-        .filter((one) => one.by.split("@")[0] === by && nowLegNames.has(one.leg))
-        .toSorted((a, b) => b.at.localeCompare(a.at))[0];
-      const held = heldStream
-        ? mission.legs.find((one) => one.leg === heldStream.leg)
-        : undefined;
-      const now = mission.legs.find((one) => one.state === "now");
-      const last = mission.legs.findLast((one) => one.state !== "cut");
-      const legTitles = [held, now, last].flatMap((leg) =>
-        leg ? [leg.text, leg.leg] : [],
-      );
-      const candidates = [
-        ...legTitles,
-        mission.focus.text,
-        mission.focus.leg,
-        doer.title.replace(/^(?:d|r):\s*/, ""),
-        mission.slug,
-      ];
-
-      for (const value of candidates) {
+    const firstTitle = (values: readonly (string | undefined)[]): string => {
+      for (const value of values) {
         if (!value) continue;
 
         for (const line of value.split(/\r?\n/)) {
@@ -90,8 +70,83 @@ const doerFormat = resource({
         }
       }
 
-      return mission.slug;
+      return "";
     };
+
+    const legTitles = (leg: Mission["legs"][number] | undefined): string[] =>
+      leg ? [leg.text, leg.leg] : [];
+
+    const focusLegOf = (mission: Mission) =>
+      mission.legs.find((one) => one.leg === mission.focus.leg);
+
+    return { firstTitle, legTitles, focusLegOf };
+  },
+});
+
+/** Text and state helpers for doer rows: the own and mission work titles, host name and state words. */
+export const doerFormat = resource({
+  label: "chats.threads.doerFormat",
+  depends: { words: doerWords },
+  factory: ({ words }) => {
+    const missionTitleOf = (mission: Mission): string => {
+      const focus = words.focusLegOf(mission);
+      const now = mission.legs.find((one) => one.state === "now");
+      const last = mission.legs.findLast((one) => one.state !== "cut");
+      return words.firstTitle([
+        mission.focus.text,
+        ...words.legTitles(focus),
+        ...words.legTitles(now),
+        ...words.legTitles(last),
+        mission.slug,
+      ]);
+    };
+
+    const titleOf = (mission: Mission, doer: Agent): string => {
+      const by = `paseo-${doer.id.slice(0, 7)}`;
+      const streams = mission.open ?? [];
+      const nowLegNames = new Set(
+        mission.legs.filter((one) => one.state === "now").map((one) => one.leg),
+      );
+
+      const ownStream = streams
+        .filter((one) => one.by.split("@")[0] === by && nowLegNames.has(one.leg))
+        .toSorted((a, b) => b.at.localeCompare(a.at))[0];
+      const ownLeg = ownStream
+        ? mission.legs.find((one) => one.leg === ownStream.leg)
+        : undefined;
+
+      const labelLegName = doer.labels.leg;
+      const labelLeg = labelLegName
+        ? mission.legs.find((one) => one.leg === labelLegName)
+        : undefined;
+
+      const focus = words.focusLegOf(mission);
+      const otherOwnsNow = streams.some(
+        (one) => nowLegNames.has(one.leg) && one.by.split("@")[0] !== by,
+      );
+      const focusClaimed = focus
+        ? nowLegNames.has(focus.leg) &&
+          streams.some((one) => one.leg === focus.leg && one.by.split("@")[0] !== by)
+        : false;
+      const focusTitles = focusClaimed
+        ? []
+        : [mission.focus.text, ...words.legTitles(focus), mission.focus.leg];
+      const nowTitles = otherOwnsNow
+        ? []
+        : mission.legs
+            .filter((one) => one.state === "now")
+            .flatMap((leg) => words.legTitles(leg));
+
+      return words.firstTitle([
+        ...words.legTitles(ownLeg),
+        ...words.legTitles(labelLeg),
+        ...focusTitles,
+        ...nowTitles,
+        doer.title.replace(/^(?:d|r|doer):\s*/, ""),
+        mission.slug,
+      ]);
+    };
+
     const hostOf = (server: string, agent: Agent, far: readonly FarLead[]): string => {
       if (server === "") return "";
 
@@ -113,7 +168,7 @@ const doerFormat = resource({
       return statusStates[agent.status] ?? { state: "other", label: agent.status || "Unknown" };
     };
 
-    return { titleOf, hostOf, stateOf };
+    return { missionTitleOf, titleOf, hostOf, stateOf };
   },
 });
 
@@ -136,6 +191,7 @@ export const chatDoers = resource({
       farRows: readonly FarLead[],
       reachNow: DoerOfInput["reach"],
     ): ChatDoer[] => {
+      const missionTitle = format.missionTitleOf(mission);
       const cards = pick.list({
         project: mission.project,
         slug: mission.slug,
@@ -143,23 +199,25 @@ export const chatDoers = resource({
         far: farRows,
         reach: reachNow,
       });
-      const rows: ChatDoer[] = [];
-      for (const { agent, server, stale } of cards) {
+      const found: ChatDoer[] = [];
+      for (const { agent, server, stale, slot } of cards) {
         if (stale || agent.status === "closed") continue;
 
-        rows.push({
+        found.push({
           agent,
           server,
           host: format.hostOf(server, agent, farRows),
           key: `${mission.project}/${mission.slug}`,
           project: mission.project,
+          slot,
           title: format.titleOf(mission, agent),
+          missionTitle,
           ...format.stateOf(agent),
           at: agent.updatedAt,
         });
       }
 
-      return rows;
+      return found;
     };
 
     // The board not read yet: no mission is known open, so no doer row yet.
@@ -172,10 +230,10 @@ export const chatDoers = resource({
 
     return found.toSorted(
       (a, b) =>
-        b.at.localeCompare(a.at) ||
-        a.key.localeCompare(b.key) ||
+        b.agent.createdAt.localeCompare(a.agent.createdAt) ||
         a.agent.id.localeCompare(b.agent.id) ||
-        a.server.localeCompare(b.server),
+        a.server.localeCompare(b.server) ||
+        a.key.localeCompare(b.key),
     );
   },
 });
@@ -208,7 +266,7 @@ const doerEntries = resource({
     const project = list[0]?.project ?? "";
     const newestFirst = list.toSorted(
       (a, b) =>
-        b.at.localeCompare(a.at) ||
+        b.agent.createdAt.localeCompare(a.agent.createdAt) ||
         a.agent.id.localeCompare(b.agent.id) ||
         a.server.localeCompare(b.server),
     );
@@ -238,13 +296,17 @@ const doerEntries = resource({
 
     const firstHost = firstIdle.host;
     const host = firstHost !== "" && idle.every((one) => one.host === firstHost) ? firstHost : "";
+    const latestActivity = idle.reduce(
+      (latest, one) => (one.at.localeCompare(latest) > 0 ? one.at : latest),
+      "",
+    );
     entries.push({
       kind: "idle",
       id: `idle:${key}`,
       project,
-      at: firstIdle.at,
+      at: latestActivity,
       key,
-      title: firstIdle.title,
+      title: firstIdle.missionTitle,
       host,
       doers: idle,
     });
@@ -254,8 +316,9 @@ const doerEntries = resource({
 });
 
 /**
- * The Chats rows by project: ordinary chats stay newest made first and never jump when they talk; doers mix in by their
- * change time, newest first. Several idle doers of one mission become one folded entry; a single one stays direct.
+ * The Chats rows by project: ordinary chats stay newest created first and never jump when they talk; doers mix in by
+ * their creation time, and a folded idle group uses its newest member's creation time. Several idle doers of one mission
+ * become one folded entry; a single one stays direct.
  */
 export const mixChats = resource({
   label: "chats.threads.mixed",
@@ -297,12 +360,26 @@ export const mixChats = resource({
         .sort((a, b) => Number(a === "") - Number(b === "") || a.localeCompare(b))
         .map((project) => ({
           project,
-          entries: (projects.get(project) ?? []).toSorted(
-            (a, b) =>
-              (Number.isNaN(Date.parse(b.at)) ? 0 : Date.parse(b.at)) -
-                (Number.isNaN(Date.parse(a.at)) ? 0 : Date.parse(a.at)) ||
-              a.id.localeCompare(b.id),
-          ),
+          entries: (projects.get(project) ?? [])
+            .map((entry) => ({
+              entry,
+              created:
+                entry.kind === "chat"
+                  ? entry.chat.createdAt
+                  : entry.kind === "doer"
+                    ? entry.doer.agent.createdAt
+                    : entry.doers.reduce(
+                        (latest, one) =>
+                          one.agent.createdAt.localeCompare(latest) > 0
+                            ? one.agent.createdAt
+                            : latest,
+                        "",
+                      ),
+            }))
+            .toSorted(
+              (a, b) => b.created.localeCompare(a.created) || a.entry.id.localeCompare(b.entry.id),
+            )
+            .map(({ entry }) => entry),
         }));
     };
   },

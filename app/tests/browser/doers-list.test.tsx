@@ -2,7 +2,7 @@ import { act } from "react";
 import { afterEach, expect, test } from "vite-plus/test";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
-import { leg, mission, openMission } from "./mission-screen";
+import { leg, memoryStore, mission, openMission } from "./mission-screen";
 
 // Q84 B: open doers live among the chats of their project, newest first. A doer row keeps its mission key above the
 // short work title, then its own state, age and linked host. Only "Waiting for you" is red; several idle doers of one
@@ -18,6 +18,8 @@ const chat = (
   title: string,
   project: string,
   at = "2026-12-29T20:00:00Z",
+  updatedAt = at,
+  labels: Record<string, string> = {},
 ) => ({
   agent: {
     id,
@@ -27,8 +29,8 @@ const chat = (
     workspaceId: "w1",
     cwd: "/repo",
     createdAt: at,
-    updatedAt: at,
-    labels: {},
+    updatedAt,
+    labels,
   },
   project: { projectName: project },
 });
@@ -307,6 +309,467 @@ test("an open idle group follows live reorder and removal by server and id, with
   }
 });
 
+test("a parentless local doer waits and is answered once across project, rail and dock; chats, Scratch and folded children stay", async () => {
+  await browser.viewport(1280, 800);
+  const created = "2026-12-29T21:00:00Z";
+  const child = {
+    agent: {
+      id: "child",
+      title: "A child agent",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/repo",
+      createdAt: "2026-12-29T18:00:00Z",
+      updatedAt: "2026-12-29T18:00:00Z",
+      labels: { role: "writer", "paseo.parent-agent-id": "plain" },
+    },
+    project: { projectName: "mission" },
+  };
+  const { element, router, assignedNow, close } = await openMission("/", {
+    missions: [mission("app", [leg("build", "now", "Build the doers list")])],
+    reporters: [
+      chat("plain", "Ordinary chat", "mission", "2026-12-29T20:00:00Z"),
+      chat("throwaway", "Scratch chat", "mission", "2026-12-29T19:00:00Z", undefined, {
+        purpose: "scratch",
+      }),
+      child,
+    ],
+    assigned: [
+      { slug: "app", id: "parentless", status: "running", created, waits: true },
+    ],
+    fill: true,
+    places: true,
+    store: memoryStore(),
+  });
+  try {
+    const said = () =>
+      [
+        "nav[aria-label='Places'] a[href='/chats']",
+        "[data-phone-dock] a[href='/chats']",
+      ].map((sel) => element.querySelector(sel)?.getAttribute("aria-label"));
+    await expect
+      .poll(said, { timeout: 10_000 })
+      .toEqual(["Chats, 1 waiting", "Chats, 1 waiting"]);
+
+    await act(async () => router.history.push("/chats"));
+    await expect
+      .poll(() => element.querySelectorAll(`${menuSel} [data-doer='parentless']`).length, {
+        timeout: 10_000,
+      })
+      .toBe(1);
+    expect(element.querySelectorAll(`${menuSel} [data-chat='parentless']`)).toHaveLength(0);
+    expect(
+      element.querySelector(`${menuSel} section[aria-label='mission'] [data-wait-count]`)
+        ?.textContent,
+    ).toBe("1waiting");
+    expect(element.querySelector(`${menuSel} [data-chat='plain']`)).toBeTruthy();
+    expect(element.querySelector(`${menuSel} [data-chat='throwaway']`)).toBeTruthy();
+    expect(element.querySelectorAll(`${menuSel} [data-chat='child']`)).toHaveLength(0);
+
+    await act(async () =>
+      assignedNow([
+        { slug: "app", id: "parentless", status: "running", created, waits: false },
+      ]),
+    );
+    await expect
+      .poll(
+        () => element.querySelector(`${menuSel} [data-doer='parentless']`)?.textContent ?? "",
+      )
+      .toContain("Working");
+    expect(
+      element.querySelector(`${menuSel} section[aria-label='mission'] [data-wait-count]`),
+    ).toBeNull();
+    expect(said()).toEqual(["Chats", "Chats"]);
+    expect(element.querySelectorAll(`${menuSel} [data-doer='parentless']`)).toHaveLength(1);
+    expect(element.querySelectorAll(`${menuSel} [data-chat='parentless']`)).toHaveLength(0);
+  } finally {
+    await close();
+  }
+});
+
+test("a waiting reporter alone stays out of Chats while the mission menu still counts it", async () => {
+  const reporter = {
+    agent: {
+      id: "reporter",
+      title: "Project manager",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/repo",
+      createdAt: "2026-12-29T10:00:00Z",
+      updatedAt: "2026-12-29T12:00:00Z",
+      labels: { role: "lead", project: "mission", mission: "reporter" },
+      pendingPermissions: [
+        {
+          id: "r1",
+          provider: "claude",
+          name: "Edit",
+          kind: "tool",
+          title: "Review edit",
+          detail: { type: "edit" },
+        },
+      ],
+    },
+    project: { projectName: "mission" },
+  };
+  const { element, close } = await openMission("/m/mission/app", {
+    missions: [mission("app", [leg("build", "now")])],
+    leads: { app: "idle" },
+    reporters: [reporter],
+    fill: true,
+    places: true,
+    store: memoryStore(),
+  });
+  try {
+    await expect
+      .poll(
+        () =>
+          element.querySelector(
+            "[data-group-of='mission'] [data-count='waiting'] > span",
+          )?.textContent,
+        { timeout: 10_000 },
+      )
+      .toBe("1");
+    const chats = (sel: string) =>
+      element.querySelector(`${sel} a[href='/chats']`)?.getAttribute("aria-label");
+    expect([chats("nav[aria-label='Places']"), chats("[data-phone-dock]")]).toEqual([
+      "Chats",
+      "Chats",
+    ]);
+  } finally {
+    await close();
+  }
+});
+
+test("a retired mission's parentless waiting doer stays visible as a stray and is not also an ordinary chat", async () => {
+  const { element, close } = await openMission("/chats", {
+    missions: [
+      mission("app", [leg("build", "now")]),
+      {
+        ...mission("old", [leg("build", "now")]),
+        retired: "2026-12-20T10:00:00Z",
+      },
+    ],
+    assigned: [
+      {
+        slug: "old",
+        id: "old-parentless",
+        status: "running",
+        created: "2026-12-19T10:00:00Z",
+        waits: true,
+      },
+    ],
+  });
+  try {
+    await expect
+      .poll(
+        () =>
+          element.querySelectorAll(
+            `${menuSel} [data-strays] a[href='/chats/old-parentless']`,
+          ).length,
+        { timeout: 10_000 },
+      )
+      .toBe(1);
+
+    expect(element.querySelectorAll(`${menuSel} [data-chat='old-parentless']`)).toHaveLength(1);
+    expect(
+      element.querySelectorAll(`${menuSel} [data-strays] [data-chat='old-parentless']`),
+    ).toHaveLength(1);
+    expect(
+      element.querySelectorAll(
+        `${menuSel} section:not([data-strays]) [data-chat='old-parentless']`,
+      ),
+    ).toHaveLength(0);
+    expect(element.querySelectorAll(`${menuSel} [data-doer='old-parentless']`)).toHaveLength(0);
+
+    expect(element.querySelector(`${menuSel} [data-strays] [data-wait-count]`)?.textContent).toBe(
+      "1waiting",
+    );
+    expect(
+      [...element.querySelectorAll(`${menuSel} [data-wait-count]`)].map((one) => one.textContent),
+    ).toEqual(["1waiting"]);
+  } finally {
+    await close();
+  }
+});
+
+test("closed local doers and stale or closed linked rows leave Chats while the active twin remains once", async () => {
+  const { element, farOut, close } = await openMission("/chats", {
+    missions: [mission("app", [leg("build", "now", "Build the doers list")])],
+    assigned: [
+      {
+        slug: "app",
+        id: "local-closed",
+        status: "closed",
+        created: "2026-12-29T19:00:00Z",
+      },
+    ],
+    farAssigned: [
+      {
+        slug: "app",
+        id: "far-active",
+        status: "idle",
+        created: "2026-12-29T20:00:00Z",
+      },
+    ],
+    timelines: {},
+    farTimelines: { "far-active": says("Far active body") },
+  });
+  try {
+    await expect
+      .poll(() => element.querySelectorAll(`${menuSel} [data-doer='far-active']`).length, {
+        timeout: 10_000,
+      })
+      .toBe(1);
+    expect(element.querySelectorAll(`${menuSel} [data-doer='local-closed']`)).toHaveLength(0);
+    expect(element.querySelectorAll(`${menuSel} [data-chat='local-closed']`)).toHaveLength(0);
+    expect(element.querySelectorAll(`${menuSel} [data-chat='far-active']`)).toHaveLength(0);
+
+    await act(async () => farOut());
+    await expect
+      .poll(() => element.querySelectorAll(`${menuSel} [data-doer='far-active']`).length)
+      .toBe(0);
+    expect(element.querySelectorAll(`${menuSel} [data-doer]`)).toHaveLength(0);
+  } finally {
+    await close();
+  }
+});
+
+test("same-host equal-age same-title idle doers use mission slots to choose each destination", async () => {
+  await browser.viewport(1280, 800);
+  const updated = "2026-12-29T22:00:00Z";
+  const { element, router, close } = await openMission("/chats", {
+    missions: [mission("app", [leg("review", "now", "Review linked work")])],
+    farAssigned: [
+      {
+        slug: "app",
+        id: "choice-a",
+        status: "idle",
+        created: "2026-12-29T20:00:00Z",
+        updated,
+      },
+      {
+        slug: "app",
+        id: "choice-b",
+        status: "idle",
+        created: "2026-12-29T20:30:00Z",
+        updated,
+      },
+    ],
+    timelines: {},
+    farTimelines: {
+      "choice-a": says("Choice A body"),
+      "choice-b": says("Choice B body"),
+    },
+  });
+  try {
+    const group = () =>
+      element.querySelector<HTMLElement>(`${menuSel} [data-doer-group='mission/app']`);
+    await expect.poll(() => group(), { timeout: 10_000 }).toBeTruthy();
+    await userEvent.click(group()!.querySelector<HTMLButtonElement>("[data-doer-toggle]")!);
+    await expect.poll(() => links(element).length).toBe(2);
+    expect(links(element).map((one) => one.getAttribute("href"))).toEqual([
+      "/hosts/srv-far/a/choice-b",
+      "/hosts/srv-far/a/choice-a",
+    ]);
+    const two = requireOne(
+      element.querySelector<HTMLAnchorElement>(`${menuSel} a[data-doer='choice-b']`),
+      "choice-b",
+    );
+    const one = requireOne(
+      element.querySelector<HTMLAnchorElement>(`${menuSel} a[data-doer='choice-a']`),
+      "choice-a",
+    );
+    const slotOf = (row: HTMLAnchorElement) =>
+      requireOne(row.querySelector("[data-doer-slot]"), "slot badge");
+    expect(slotOf(two).textContent?.trim()).toBe("2");
+    expect(slotOf(one).textContent?.trim()).toBe("1");
+    expect(two.getAttribute("aria-label")).toMatch(/^Doer 2\b/);
+    expect(one.getAttribute("aria-label")).toMatch(/^Doer 1\b/);
+    expect(two.getAttribute("aria-label")).toContain("mission/app");
+    expect(one.getAttribute("aria-label")).not.toBe(two.getAttribute("aria-label"));
+    expect(slotOf(two).checkVisibility()).toBe(true);
+    expect(slotOf(one).checkVisibility()).toBe(true);
+
+    await userEvent.click(
+      requireOne(
+        element.querySelector<HTMLAnchorElement>(`${menuSel} a[aria-label^='Doer 2']`),
+        "Doer 2 link",
+      ),
+    );
+    await expect.poll(() => router.state.location.pathname).toBe("/hosts/srv-far/a/choice-b");
+    await expect
+      .poll(() => element.querySelector("[data-chat-agent='choice-b']")?.textContent ?? "")
+      .toContain("Choice B body");
+
+    await router.navigate({ to: "/chats" });
+    await expect.poll(() => links(element).length).toBe(2);
+    await userEvent.click(
+      requireOne(
+        element.querySelector<HTMLAnchorElement>(`${menuSel} a[aria-label^='Doer 1']`),
+        "Doer 1 link",
+      ),
+    );
+    await expect.poll(() => router.state.location.pathname).toBe("/hosts/srv-far/a/choice-a");
+    await expect
+      .poll(() => element.querySelector("[data-chat-agent='choice-a']")?.textContent ?? "")
+      .toContain("Choice A body");
+  } finally {
+    await close();
+  }
+});
+
+test("doer rows show their own work and the folded idle group shows mission work, not one child's task", async () => {
+  await browser.viewport(1280, 800);
+  const base = mission("app", [
+    leg("active", "now", "Active current work"),
+    leg("own-a", "now", "Own task A"),
+    leg("own-b", "now", "Own task B"),
+    leg("shared", "done", "Shared mission title"),
+  ]);
+  const road = {
+    ...base,
+    focus: { leg: "shared", text: "Shared mission line", more: 0 },
+    open: [
+      {
+        stream: "active.1",
+        leg: "active",
+        by: "paseo-holder-",
+        at: "2026-12-29T19:00:00Z",
+      },
+      {
+        stream: "own-a.1",
+        leg: "own-a",
+        by: "paseo-idle-a-",
+        at: "2026-12-29T20:00:00Z",
+      },
+      {
+        stream: "own-b.1",
+        leg: "own-b",
+        by: "paseo-idle-b-",
+        at: "2026-12-29T20:10:00Z",
+      },
+    ],
+  };
+  const { element, close } = await openMission("/chats", {
+    missions: [road],
+    assigned: [
+      {
+        slug: "app",
+        id: "holder-0001",
+        status: "running",
+        created: "2026-12-29T19:00:00Z",
+        updated: "2026-12-29T21:00:00Z",
+      },
+      {
+        slug: "app",
+        id: "idle-a-0001",
+        status: "idle",
+        created: "2026-12-29T20:00:00Z",
+        updated: "2026-12-29T20:20:00Z",
+      },
+      {
+        slug: "app",
+        id: "idle-b-0001",
+        status: "idle",
+        created: "2026-12-29T20:10:00Z",
+        updated: "2026-12-29T20:30:00Z",
+      },
+    ],
+  });
+  try {
+    const holder = () =>
+      element.querySelector<HTMLAnchorElement>(`${menuSel} [data-doer='holder-0001']`);
+    const group = () =>
+      element.querySelector<HTMLElement>(`${menuSel} [data-doer-group='mission/app']`);
+    await expect.poll(() => holder(), { timeout: 10_000 }).toBeTruthy();
+    await expect.poll(() => group()).toBeTruthy();
+    expect(holder()!.textContent).toContain("Active current work");
+    expect(group()!.textContent).toContain("Shared mission line");
+    expect(group()!.textContent).not.toContain("Own task A");
+    expect(group()!.textContent).not.toContain("Own task B");
+
+    await userEvent.click(group()!.querySelector<HTMLButtonElement>("[data-doer-toggle]")!);
+    await expect.poll(() => links(element).length).toBe(3);
+    const a = element.querySelector<HTMLAnchorElement>(
+      `${menuSel} [data-doer='idle-a-0001']`,
+    );
+    const b = element.querySelector<HTMLAnchorElement>(
+      `${menuSel} [data-doer='idle-b-0001']`,
+    );
+    if (!a || !b) throw new Error("missing idle children");
+    expect(a.textContent).toContain("Own task A");
+    expect(b.textContent).toContain("Own task B");
+    expect(a.textContent).not.toContain("Own task B");
+    expect(b.textContent).not.toContain("Own task A");
+  } finally {
+    await close();
+  }
+});
+
+test("Chats orders by creation for both types, folded groups by newest creation, and activity updates never jump rows", async () => {
+  await browser.viewport(1280, 800);
+
+  const day = 86_400_000;
+  const oldCreated = new Date(Date.now() - 30 * day).toISOString();
+  const newerCreated = new Date(Date.now() - 2 * day).toISOString();
+  const doerCreated = new Date(Date.now() - 3 * day).toISOString();
+  const oldActivity = new Date(Date.now() - 4 * day).toISOString();
+  const nowIso = new Date().toISOString();
+
+  const doerRow = (updated: string) => ({
+    agent: {
+      id: "doer-ordered",
+      title: "doer: mission/app",
+      status: "running",
+      provider: "claude",
+      workspaceId: "w1",
+      cwd: "/repo",
+      createdAt: doerCreated,
+      updatedAt: updated,
+      labels: { role: "doer", project: "mission", mission: "app" },
+      pendingPermissions: [],
+    },
+    project: { projectName: "mission" },
+  });
+  const localRows = (updated: string) => [
+    chat("chat-old", "Old chat", "mission", oldCreated, nowIso),
+    chat("chat-new", "New chat", "mission", newerCreated, newerCreated),
+    doerRow(updated),
+  ];
+  const { element, reportersNow, close } = await openMission("/chats", {
+    missions: [mission("app", [leg("build", "now", "Build the doers list")])],
+    reporters: localRows(oldActivity),
+  });
+  try {
+    const order = () =>
+      [
+        ...element.querySelectorAll(
+          `${menuSel} section[aria-label='mission'] [data-chat], ${menuSel} section[aria-label='mission'] [data-doer]`,
+        ),
+      ].map((one) => one.getAttribute("data-chat") ?? one.getAttribute("data-doer"));
+    await expect.poll(order, { timeout: 10_000 }).toEqual([
+      "chat-new",
+      "doer-ordered",
+      "chat-old",
+    ]);
+
+    const oldTime = () =>
+      element.querySelector(`${menuSel} [data-chat='chat-old'] time`)?.textContent ?? "";
+    expect(oldTime()).not.toMatch(/\d+d$/);
+    const before = () =>
+      element.querySelector(`${menuSel} [data-doer='doer-ordered'] time`)?.textContent ?? "";
+    expect(before()).toMatch(/\d+d$/);
+
+    await act(async () => reportersNow(localRows(new Date().toISOString())));
+    await expect.poll(before).not.toMatch(/\d+d$/);
+    expect(order()).toEqual(["chat-new", "doer-ordered", "chat-old"]);
+  } finally {
+    await close();
+  }
+});
+
 test("real Chats rows fit at 320, 390 and desktop in both themes, and capture the folded and expanded idle choice", async () => {
   const { element, close } = await openMission("/chats", {
     missions: [
@@ -329,8 +792,20 @@ test("real Chats rows fit at 320, 390 and desktop in both themes, and capture th
         created: "2026-12-29T23:20:00Z",
         waits: true,
       },
-      { slug: "gamma", id: "gamma-a", status: "idle", created: "2026-12-29T23:15:00Z" },
-      { slug: "gamma", id: "gamma-b", status: "idle", created: "2026-12-29T23:12:00Z" },
+      {
+        slug: "gamma",
+        id: "gamma-a",
+        status: "idle",
+        created: "2026-12-29T23:15:00Z",
+        updated: "2026-12-29T23:15:00Z",
+      },
+      {
+        slug: "gamma",
+        id: "gamma-b",
+        status: "idle",
+        created: "2026-12-29T23:12:00Z",
+        updated: "2026-12-29T23:15:00Z",
+      },
     ],
   });
   try {
@@ -356,6 +831,10 @@ test("real Chats rows fit at 320, 390 and desktop in both themes, and capture th
 
       for (const state of element.querySelectorAll<HTMLElement>("[data-doer-state-label]")) {
         expect(state.scrollWidth).toBeLessThanOrEqual(state.clientWidth + 1);
+      }
+
+      for (const slot of element.querySelectorAll<HTMLElement>("[data-doer-slot]")) {
+        expect(slot.getBoundingClientRect().width).toBeGreaterThan(0);
       }
     };
 

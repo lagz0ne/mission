@@ -130,7 +130,7 @@ test("a chat with no mission and a scratch chat that wait on a permission: red i
 
 test("a waiting agent with no row of its own has one in Chats while it waits: a sub-agent, a retired mission's doer, a linked host's", async () => {
   const far = { slug: "gone", id: "far-doer", status: "running", created: "2026-12-10T00:00:00Z" };
-  const doer = { role: "doer", project: "mission", "paseo.parent-agent-id": "lead-app" };
+  const doer = { role: "doer", project: "mission" };
   const rows = (waits: boolean) => [
     agent("child", { "paseo.parent-agent-id": "plain" }, waits),
     agent("old-doer", { ...doer, mission: "old" }, waits),
@@ -163,7 +163,7 @@ test("a waiting agent with no row of its own has one in Chats while it waits: a 
 
 test("before Chats is open, its icon on the rail and on the phone's dock says how many wait there, and stays in its place", async () => {
   const far = { slug: "gone", id: "far-doer", status: "running", created: "2026-12-10T00:00:00Z" };
-  const doer = { role: "doer", project: "mission", "paseo.parent-agent-id": "lead-app" };
+  const doer = { role: "doer", project: "mission" };
   // one in each kind of group in Chats: a project's (a chat and a doer row), Scratch, Other agents
   const rows = (waits: boolean) => [
     agent("plain", {}, waits),

@@ -5,6 +5,7 @@ import { ChevronRight, CircleAlert, MessageSquareWarning } from "lucide-react";
 
 import { Age } from "@/board/mission-row";
 import { AgentName } from "@/components/agent-name";
+import { numberBox } from "@/components/number-box";
 import { ChatScreen } from "@/paseo/chat-screen";
 import type { Agent } from "@/paseo/contract";
 import { NewAgent } from "@/paseo/new-agent";
@@ -138,20 +139,35 @@ function DoerRow({ doer, nested = false }: { doer: ChatDoer; nested?: boolean })
         data-doer-server={doer.server}
         data-doer-key={doer.key}
         data-doer-state={doer.state}
+        aria-label={`Doer ${doer.slot}: ${doer.key} — ${doer.title}, ${doer.label}${doer.host ? `, on ${doer.host}` : ""}`}
         className={cn(
           "flex min-w-0 flex-1 flex-col gap-1 py-2.5 pr-4 text-sm",
           nested ? "pl-7" : "pl-4",
         )}
       >
-        <DoerHead doer={doer} />
-        <span className="truncate text-foreground" title={doer.title}>
-          {doer.title}
-        </span>
-        <span className="flex min-h-5 items-center gap-2 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1">
-            <DoerState doer={doer} />
+        <span className="flex min-w-0 flex-1 items-start gap-2">
+          <span
+            data-doer-slot={doer.slot}
+            aria-hidden
+            className={cn(
+              numberBox,
+              "mt-0.5 h-4 min-w-4 shrink-0 px-1 text-[10px]",
+            )}
+          >
+            {doer.slot}
           </span>
-          <Age at={doer.at} />
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <DoerHead doer={doer} />
+            <span className="truncate text-foreground" title={doer.title}>
+              {doer.title}
+            </span>
+            <span className="flex min-h-5 items-center gap-2 text-xs text-muted-foreground">
+              <span className="min-w-0 flex-1">
+                <DoerState doer={doer} />
+              </span>
+              <Age at={doer.at} />
+            </span>
+          </span>
         </span>
       </Link>
     </li>

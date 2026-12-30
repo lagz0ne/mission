@@ -113,6 +113,7 @@ const doer = (
   updatedAt = "2026-12-11T12:00:00Z",
   id = `doer-${slug}`,
   createdAt = "2026-12-11T11:00:00Z",
+  parent = false,
 ) => {
   const one = lead(id, slug, status);
   return {
@@ -126,7 +127,7 @@ const doer = (
         role: "doer",
         project: "mission",
         mission: slug,
-        "paseo.parent-agent-id": `lead-${slug}`,
+        ...(parent ? { "paseo.parent-agent-id": `lead-${slug}` } : {}),
       },
     },
   };
@@ -143,26 +144,42 @@ export type DoerGiven = {
   modes?: { id: string; label: string }[];
 };
 
-type Assigned = { slug: string; id: string; status: string; created: string; waits?: boolean };
+type Assigned = {
+  slug: string;
+  id: string;
+  status: string;
+  created: string;
+  /** Its last activity; created when omitted. */
+  updated?: string;
+  /** What it was made for, as its `leg` label. */
+  leg?: string;
+  waits?: boolean;
+  /** A far doer is a child of its lead; a local one has no parent label. */
+  parent?: boolean;
+};
 
-const assigned = (rows: readonly Assigned[] = []) =>
-  rows.map(({ slug, id, status, created, waits }) => {
-    const one = doer(slug, status, created, id, created);
-    if (!waits) return one;
+const assigned = (rows: readonly Assigned[] = [], far = false) =>
+  rows.map(({ slug, id, status, created, updated, leg, waits, parent }) => {
+    const one = doer(slug, status, updated ?? created, id, created, far || parent === true);
     return {
       ...one,
       agent: {
         ...one.agent,
-        pendingPermissions: [
-          {
-            id: "p1",
-            provider: "claude",
-            name: "Edit",
-            kind: "tool",
-            title: "Review edit",
-            detail: { type: "edit" },
-          },
-        ],
+        ...(leg ? { labels: { ...one.agent.labels, leg } } : {}),
+        ...(waits
+          ? {
+              pendingPermissions: [
+                {
+                  id: "p1",
+                  provider: "claude",
+                  name: "Edit",
+                  kind: "tool",
+                  title: "Review edit",
+                  detail: { type: "edit" },
+                },
+              ],
+            }
+          : {}),
       },
     };
   });
@@ -491,8 +508,10 @@ export async function openMission(
               },
             };
           }),
-          ...assigned(given.farAssigned),
-          ...Object.entries(given.farDoers ?? {}).map(([slug, status]) => doer(slug, status)),
+          ...assigned(given.farAssigned, true),
+          ...Object.entries(given.farDoers ?? {}).map(([slug, status]) =>
+            doer(slug, status, undefined, undefined, undefined, true),
+          ),
         ];
         const told = setTimeout(
           () => listener({ kind: "all", entries: JSON.parse(JSON.stringify(far)) }),
@@ -855,7 +874,7 @@ export async function openMission(
     leadsNow: (leads: Record<string, string>) => fake.tell({ kind: "all", entries: listed(leads) }),
     farOut: () => farTell.listener?.({ kind: "reach", reach: "out" }),
     farAssignedNow: (rows: Assigned[]) =>
-      farTell.listener?.({ kind: "all", entries: JSON.parse(JSON.stringify(assigned(rows))) }),
+      farTell.listener?.({ kind: "all", entries: JSON.parse(JSON.stringify(assigned(rows, true))) }),
     /** The linked host lists these leads now (by slug: status; ids far-<slug>), in place of the ones before. */
     farNow: (leads: Record<string, string>) =>
       farTell.listener?.({

@@ -23,14 +23,18 @@ export const chatsView = resource({
   depends: {},
   factory: () => {
     const isChat = (agent: Agent) =>
-      agent.labels.role !== "lead" && agent.labels["paseo.parent-agent-id"] === undefined;
+      agent.labels.role !== "lead" &&
+      agent.labels.role !== "doer" &&
+      agent.labels["paseo.parent-agent-id"] === undefined;
     // a chat is scratch, or it is in its project's group
     const isScratch = (agent: Agent) =>
       agent.labels.role !== "lead" &&
+      agent.labels.role !== "doer" &&
       agent.labels["paseo.parent-agent-id"] === undefined &&
       (agent.labels.purpose ?? "").trim() === "scratch";
     const inProject = (agent: Agent) =>
       agent.labels.role !== "lead" &&
+      agent.labels.role !== "doer" &&
       agent.labels["paseo.parent-agent-id"] === undefined &&
       (agent.labels.purpose ?? "").trim() !== "scratch";
     const byNewest = (a: Agent, b: Agent) =>
