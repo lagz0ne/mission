@@ -1,8 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, linkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { connect } from "node:tls";
 import { start, setRoute, issue, end, clearBlock, grant, release, setup, verify } from "../login-layer/layer.ts";
 
 const scratch: string[] = [];
@@ -504,6 +506,213 @@ for (const how of ["the assignment ended and its name was used again", "a new gr
       await w.stop();
     }
   });
+
+/** A request sent by hand. Its body waits, so the test decides what happens before the layer lets it in. */
+async function slowPost(d: string, port: number, key: string) {
+  const body = json({ model: "gpt-5.4", stream: true });
+  let text = "";
+  const socket = connect({ host: "127.0.0.1", port, ca: clientTLS(d).ca });
+  socket.setEncoding("utf8").on("data", (part: string) => (text += part));
+  await once(socket, "secureConnect");
+  socket.write("POST /v1/responses HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer " + key + "\r\nContent-Length: " + body.length + "\r\n\r\n");
+  return {
+    send: () => socket.write(body),
+    has: async (part: string) => {
+      while (!text.includes(part)) await once(socket, "data");
+      return Number(text.split(" ")[1]);
+    },
+    close: () => socket.destroy(),
+  };
+}
+/** Two logins, the name "one" at work for the mission first on login a, and a proxy that answers when the test says so. */
+function first() {
+  const d = dir(),
+    path = join(d, "agents", "one"),
+    asked: string[] = [],
+    arrived = Promise.withResolvers<void>(),
+    head = Promise.withResolvers<number>(),
+    tail = Promise.withResolvers<void>();
+  setup(d, ["a", "b"].map((name) => ({ name, provider: "codex" })));
+  setRoute(d, "one", { ...route, mission: "first" });
+  certificates(d);
+  const ticket = grant(d, "one").ticket,
+    key = issue(d, verify(d, ticket)!);
+  const proxy = Bun.serve({
+    tls: serverTLS(d),
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      if (req.url.includes("/usage-queue")) return Response.json([]);
+      asked.push(((await req.json()) as { model: string }).model);
+      arrived.resolve();
+      const status = await head.promise;
+      return new Response(
+        (async function* () {
+          yield 'data: {"type":"response.created"}\n\n';
+          await tail.promise;
+          yield "data: " + json({ type: "response.completed", response: { usage: { input_tokens: 5, output_tokens: 2 } } }) + "\n\n";
+        })(),
+        { status, headers: { "x-cpa-trace-id": "00000000-0000-4000-8000-" + String(asked.length).padStart(12, "0") } },
+      );
+    },
+  });
+  const layer = start(d, 0, proxy.port!);
+  const counts = () => (existsSync(join(d, "usage.jsonl")) ? rows(d, "usage.jsonl").map((r) => [r.login, r.mission, r.input]) : []);
+  /** The operator gives the name to the mission second, on login b. */
+  const reuse = () => {
+    end(d, "one");
+    setRoute(d, "one", { ...route, mission: "second", login: "b" });
+  };
+  /** A pipe to put in the place of the route, or of the ticket. Whoever reads it gets the text of now, and only once
+   * `then` stands in its place. So the next reading always finds the next thing. */
+  const pipe = (then: string, more = "", at = path) => {
+    const scene = dir(),
+      now = join(scene, "now"),
+      fifo = join(scene, "fifo"),
+      own = join(scene, "own");
+    writeFileSync(now, readFileSync(at));
+    // The writer keeps a name of its own for the pipe, because the other one moves away.
+    execFileSync("mkfifo", [own]);
+    linkSync(own, fifo);
+    const child = Bun.spawn(["sh", "-c", 'exec 3>"$1"; mv "$2" "$3"; ' + more + ' cat "$4" >&3', "sh", own, then, at, now], { stdio: ["ignore", "ignore", "inherit"] });
+    children.push(child);
+    return { fifo, read: child.exited };
+  };
+  const children: Bun.Subprocess[] = [];
+  const stop = async () => {
+    for (const child of children) child.kill();
+    head.resolve(200);
+    tail.resolve();
+    await layer.stop(true);
+    await proxy.stop(true);
+  };
+  return { d, path, ticket, key, asked, arrived: arrived.promise, head, tail, layer, counts, reuse, pipe, stop };
+}
+
+test("one snapshot serves a request, also when its name is used again right after that reading", async () => {
+  const w = first();
+  try {
+    const next = join(dir(), "next");
+    writeFileSync(next, json({ ...JSON.parse(readFileSync(w.path, "utf8")), mission: "second", login: "b", id: "0".repeat(64) }));
+    // The first reading is for the stranger check, the second lets the request in. Any later one finds the mission second.
+    const admit = w.pipe(next, 'rm "$(dirname "$3")"/../tickets/*;'),
+      gate = w.pipe(admit.fifo);
+    renameSync(gate.fifo, w.path);
+    const request = await slowPost(w.d, w.layer.port!, w.key);
+    expect(await gate.read).toBe(0);
+    request.send();
+    await w.arrived;
+    expect(await admit.read).toBe(0);
+    expect(JSON.parse(readFileSync(w.path, "utf8")).mission).toBe("second");
+    expect(readdirSync(join(w.d, "tickets"))).toEqual([]);
+    w.head.resolve(200);
+    w.tail.resolve();
+    expect(await request.has("response.completed")).toBe(200);
+    request.close();
+    expect(w.asked).toEqual(["a/gpt-5.4"]);
+    expect(w.counts()).toEqual([["a", "first", 5]]);
+  } finally {
+    await w.stop();
+  }
+}, 30000);
+
+test("one snapshot is of the ticket's own assignment: the name is used again between the ticket and the route", async () => {
+  const w = first();
+  try {
+    const next = join(dir(), "next"),
+      at = join(w.d, "tickets", readdirSync(join(w.d, "tickets"))[0]!);
+    writeFileSync(next, json({ ...JSON.parse(readFileSync(w.path, "utf8")), mission: "second", login: "b", id: "0".repeat(64) }));
+    // The reading that lets the request in still finds the ticket, and then the route of the mission second.
+    const admit = w.pipe(next, 'mv "$3" ' + w.path + ";", at),
+      gate = w.pipe(admit.fifo, "", at);
+    renameSync(gate.fifo, at);
+    const request = await slowPost(w.d, w.layer.port!, w.key);
+    expect(await gate.read).toBe(0);
+    w.head.resolve(200);
+    w.tail.resolve();
+    request.send();
+    expect(await request.has("\r\n\r\n")).toBe(401);
+    expect(await admit.read).toBe(0);
+    request.close();
+    expect(JSON.parse(readFileSync(w.path, "utf8")).mission).toBe("second");
+    expect(w.asked).toEqual([]);
+    expect(w.counts()).toEqual([]);
+  } finally {
+    await w.stop();
+  }
+}, 30000);
+
+// The check for strangers has passed, and the body is still on its way.
+for (const [what, change, status, asked] of [
+  ["nothing changes", () => {}, 200, ["a/gpt-5.4"]],
+  ["the builder ends its grant", async (w) => {
+    const res = await fetch(w.layer.url + "builder/end", { tls: clientTLS(w.d), method: "POST", headers: { Authorization: "Bearer " + w.ticket } });
+    expect(res.status).toBe(204);
+  }, 401, []],
+  ["a new grant takes its place", (w) => void grant(w.d, "one"), 401, []],
+  ["the assignment ends and its name is used again", (w) => (w.reuse(), void grant(w.d, "one")), 401, []],
+] as [string, (w: ReturnType<typeof first>) => void | Promise<void>, number, string[]][])
+  test("one snapshot lets a request in once its body is there: " + what, async () => {
+    const w = first();
+    try {
+      const same = join(dir(), "same");
+      writeFileSync(same, readFileSync(w.path));
+      const gate = w.pipe(same);
+      renameSync(gate.fifo, w.path);
+      const request = await slowPost(w.d, w.layer.port!, w.key);
+      expect(await gate.read).toBe(0);
+      // A stranger is sent away before its body comes.
+      const stranger = await slowPost(w.d, w.layer.port!, "one." + "0".repeat(64));
+      expect(await stranger.has("unauthorized")).toBe(401);
+      stranger.close();
+      await change(w);
+      w.head.resolve(200);
+      w.tail.resolve();
+      request.send();
+      expect(await request.has(status === 200 ? "response.completed" : "unauthorized")).toBe(status);
+      request.close();
+      expect(w.asked).toEqual(asked);
+      expect(w.counts()).toEqual(status === 200 ? [["a", "first", 5]] : []);
+    } finally {
+      await w.stop();
+    }
+  }, 30000);
+
+for (const status of [200, 401])
+  test("one snapshot stays with a request at the proxy when its name is used again: answer " + status, async () => {
+    const w = first();
+    try {
+      const request = await slowPost(w.d, w.layer.port!, w.key);
+      request.send();
+      await w.arrived;
+      if (status === 200) {
+        // The stream has begun before the change, and goes on after it.
+        w.head.resolve(status);
+        await request.has("response.created");
+      }
+      w.reuse();
+      const key = session(w.d, "one");
+      w.head.resolve(status);
+      w.tail.resolve();
+      expect(await request.has("response.completed")).toBe(status);
+      request.close();
+      expect(w.counts()).toEqual(status === 200 ? [["a", "first", 5]] : []);
+      // The account that refused is blocked, not the one that has the name now.
+      expect(readdirSync(join(w.d, "blocked"))).toEqual(status === 200 ? [] : ["a"]);
+      if (status === 401) expect(rows(w.d, "alerts.jsonl")).toMatchObject([{ login: "a" }]);
+      // The old session is dead, and the new one has its own login.
+      for (const [k, is] of [[w.key, 401], [key, status]] as const) {
+        const later = await slowPost(w.d, w.layer.port!, k);
+        later.send();
+        expect(await later.has(is === 401 && k === w.key ? "unauthorized" : "response.completed")).toBe(is);
+        later.close();
+      }
+      expect(w.asked).toEqual(["a/gpt-5.4", "b/gpt-5.4"]);
+      expect(w.counts()).toEqual(status === 200 ? [["a", "first", 5], ["b", "second", 5]] : []);
+    } finally {
+      await w.stop();
+    }
+  }, 30000);
 
 test("a revocation says it is done only when the sessions are dead, and can be run again after a cut", async () => {
   const d = dir();

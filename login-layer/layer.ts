@@ -74,10 +74,13 @@ function found<T>(path: string) {
     throw error;
   }
 }
-/** Whether this ticket and its assignment are still there. Neither comes back once it is gone. */
+/** The assignment of this ticket, or null when either is gone: neither comes back. The route is read once, and what is
+ * returned is what was checked. A second read can find the next assignment of that name. */
 function live(d: string, g: Granted) {
   const saved = found<Granted>(ticketPath(d, g.ticket));
-  return !!g.id && saved?.agent === g.agent && saved.id === g.id && found<Granted>(routePath(d, g.agent))?.id === g.id;
+  if (!g.id || saved?.agent !== g.agent || saved.id !== g.id) return null;
+  const route = found<Route & { id: string }>(routePath(d, g.agent));
+  return route?.id === g.id ? route : null;
 }
 /** What a ticket opens, or null. A session key opens nothing. */
 export function verify(d: string, ticket: string | null): Granted | null {
@@ -161,8 +164,8 @@ function bearer(headers: Headers) {
 function lookup(d: string, key: string | null) {
   if (!key) return null;
   try {
-    const g = JSON.parse(read(keyPath(d, key))) as Granted;
-    return live(d, g) ? checked(d, JSON.parse(read(routePath(d, g.agent)))) : null;
+    const route = live(d, JSON.parse(read(keyPath(d, key))) as Granted);
+    return route && checked(d, route);
   } catch {
     return null;
   }
@@ -323,11 +326,9 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       if (call && req.method === "POST" && !url.search) return builderCall(d, call, bearer(req.headers));
       if (req.method !== "POST" || url.pathname !== "/v1/responses" || req.headers.has("upgrade") || url.search)
         return local(404, "http-responses-only");
-      const route = lookup(d, bearer(req.headers));
-      if (!route) return local(401, "unauthorized");
-      const { login, project, mission, role } = route;
-      if (!login) return local(503, "no-route");
-      const marker = block(d, login);
+      const key = bearer(req.headers);
+      // Read no body for a stranger.
+      if (!lookup(d, key)) return local(401, "unauthorized");
       let body;
       try {
         body = (await req.json()) as { model: string; stream: boolean; reasoning?: { effort?: string } };
@@ -335,6 +336,13 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         return local(400, "bad-request");
       }
       if (!body || body.stream !== true) return local(400, "stream-required");
+      // The body can take long, and the grant can end meanwhile. The request is let in here, on this one reading of its
+      // assignment: the login, the block and the counts all use it. Nothing waits between here and the proxy.
+      const route = lookup(d, key);
+      if (!route) return local(401, "unauthorized");
+      const { login, project, mission, role } = route;
+      if (!login) return local(503, "no-route");
+      const marker = block(d, login);
       const model = body.model;
       if (!route.models.includes(model)) return local(403, "model-denied");
       const level = body.reasoning?.effort;
