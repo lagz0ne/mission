@@ -10,7 +10,7 @@ import { preset } from "@tinkered/core/testing";
 import { ScopeProvider, useResource } from "@tinkered/react";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test, vi } from "vite-plus/test";
+import { expect, onTestFinished, test, vi } from "vite-plus/test";
 import { cdp } from "vite-plus/test/browser";
 import type {} from "vite-plus/test/browser-playwright";
 import { page as browser, userEvent } from "vite-plus/test/browser/context";
@@ -982,11 +982,50 @@ test("the workspace list shows ID pieces for twins but its terminal page keeps j
 const linkText = "https://example.org/approve?" + "a".repeat(51);
 const osc = (label: string, href = linkText) => "\x1b]8;;" + href + "\x07" + label + "\x1b]8;;\x07";
 
+type CapabilityState = {
+  hoverHover: boolean;
+  pointerFine: boolean;
+  pointerCoarse: boolean;
+  pointerNone: boolean;
+  maxTouchPoints: number;
+};
+
+const capabilities = (): CapabilityState => ({
+  hoverHover: matchMedia("(hover: hover)").matches,
+  pointerFine: matchMedia("(pointer: fine)").matches,
+  pointerCoarse: matchMedia("(pointer: coarse)").matches,
+  pointerNone: matchMedia("(pointer: none)").matches,
+  maxTouchPoints: navigator.maxTouchPoints,
+});
+
 async function linkView(width: number) {
-  await browser.viewport(width, width === 390 ? 844 : 900);
   const touch = width === 390;
   const device = cdp();
-  if (touch) await device.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await browser.viewport(width, width === 390 ? 844 : 900);
+  const before = capabilities();
+  let restored = false;
+  const restore = async () => {
+    if (restored) return;
+    restored = true;
+    try {
+      await browser.viewport(1280, 800);
+    } finally {
+      if (touch) {
+        try {
+          await device.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+        } finally {
+          await device.send("Emulation.setEmulatedMedia", { features: [] });
+        }
+      }
+    }
+  };
+  onTestFinished(restore);
+  if (touch) {
+    await device.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    expect(matchMedia("(pointer: coarse)").matches).toBe(true);
+    expect(matchMedia("(hover: hover)").matches).toBe(false);
+    expect(navigator.maxTouchPoints).toBeGreaterThan(0);
+  }
 
   const term = await setUp("/terminals/t1?space=w1", [], [], undefined, [], width);
   const open = vi.spyOn(window, "open").mockReturnValue(null);
@@ -1048,11 +1087,18 @@ async function linkView(width: number) {
     await device.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...left, ...to });
   };
   const close = async () => {
-    open.mockRestore();
-    ask.mockRestore();
-    await term.close();
-    if (touch) await device.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    await browser.viewport(1280, 800);
+    let closeError: unknown;
+    try {
+      open.mockRestore();
+      ask.mockRestore();
+      await term.close();
+    } catch (error) {
+      closeError = error;
+    } finally {
+      await restore();
+    }
+    expect(capabilities()).toEqual(before);
+    if (closeError) throw closeError;
   };
   const tap = (col: number, row = 0) => gesture(col, row, "tap");
   const select = () => gesture(4, 0, touch ? "hold" : "drag");
