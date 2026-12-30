@@ -915,7 +915,7 @@ console.log(String(start(${json(d)}, 0, ${server.port}).url));`,
     }
     return said;
   };
-  const states = () => ["a", "b"].map((l) => (existsSync(join(d, "block-" + l)) ? readFileSync(join(d, "block-" + l), "utf8").replace(/\d+$/, "") : null));
+  const states = () => ["a", "b"].map((l) => (existsSync(join(d, "block-" + l)) ? readFileSync(join(d, "block-" + l), "utf8").replace(/\d+-\d+$/, "") : null));
   /** The login refuses, and this happens while the request is at the proxy. */
   const refuse = async (login: "a" | "b", status = 401, meanwhile = () => {}) => {
     proxy.answer = () => (meanwhile(), status);
@@ -1600,6 +1600,13 @@ test("clear is final for what came before it: a request that still waits is in d
   }
 });
 
+/** The disk does not take the c of a clear. */
+const unsure = `{
+  const fs = require("node:fs"), { writeSync, fsyncSync } = fs;
+  let said = -1;
+  fs.writeSync = (fd, text, ...rest) => ((said = text === "c" ? fd : -1), writeSync(fd, text, ...rest));
+  fs.fsyncSync = (fd) => { if (fd === said) throw Object.assign(Error("EIO: made up"), { code: "EIO" }); return fsyncSync(fd); };
+}`;
 test("clear is final: a request whose note is written across one that fails does not go on", async () => {
   const w = accounts();
   try {
@@ -1609,8 +1616,7 @@ let notes = 0;
 fs.openSync = (path, ...rest) => {
   if (String(path).includes("/note-") && rest[0] === "wx+" && ++notes === 2) {
     const { exitCode } = Bun.spawnSync([process.execPath, "-e", ${json(
-      `const fs = require("node:fs"), rm = fs.rmSync;
-fs.rmSync = (path, ...rest) => { if (String(path).endsWith("/clearing-a")) throw Error("EIO"); return rm(path, ...rest); };
+      `${unsure}
 const { clearBlock } = await import(${json(join(import.meta.dir, "../login-layer/layer.ts"))});
 try { clearBlock(${json(w.d)}, "a"); } catch { process.exit(7); }`,
     )}]);
@@ -1625,11 +1631,11 @@ try { clearBlock(${json(w.d)}, "a"); } catch { process.exit(7); }`,
     while (!w.asked.length) await Bun.sleep(5);
     w.proxy.answer = () => 200;
     expect((await w.ask("a")).slice(0, 2)).toEqual([503, bad]);
-    expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c");
+    expect(w.states()[0]).toBe("b");
     expect([w.asked.length, w.notes()]).toEqual([1, ["a:w"]]);
     head.resolve(200);
     expect((await waits)[0]).toBe(200);
-    expect(await w.both()).toEqual({ a: bad, b: 200 });
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
     expect(await w.control("clear", "a")).toEqual(done);
     expect(await w.both()).toEqual(free);
   } finally {
@@ -1667,8 +1673,13 @@ process.exit(code);`;
 /** Whether the process came to this step. */
 const reached = (text: string, at: number) => Number(/steps (\d+)/.exec(text)![1]) >= at;
 
-for (const after of [false, true])
-  test("at every step of a clear a fault leaves the login stopped, or the clear done: a fault " + (after ? "after" : "before") + " the step", async () => {
+const fault = 'throw Object.assign(Error("EIO: made up"), { code: "EIO" });';
+for (const [what, act, after] of [
+  ["a fault before the step", fault, false],
+  ["a fault after the step", fault, true],
+  ["its death before the step", 'real.writeSync(1, "steps " + n + "\\n"); process.kill(process.pid, "SIGKILL");', false],
+] as const)
+  test("at every step of a clear a fault leaves the login stopped, or the clear done: " + what, async () => {
     const w = accounts();
     const ends = { failed: 0, done: 0 };
     try {
@@ -1676,22 +1687,24 @@ for (const after of [false, true])
         // All that a clear can find: a state, a marker, a refusal in a note, and a request that nobody has any more.
         await w.refuse("a", 403);
         for (const text of ["1", "w"]) writeFileSync(join(w.d, "pending-a.1-1." + (text === "w" ? "a" : "b").repeat(64)), text, { mode: 0o600 });
-        const child = clearing(w.d, at, 'throw Object.assign(Error("EIO: made up"), { code: "EIO" });', after),
+        const child = clearing(w.d, at, act, after),
           said = await new Response(child.stdout).text(),
           code = await child.exited;
         if (!reached(said, at)) {
           expect(code).toBe(0);
           break;
         }
-        ends[code ? "failed" : "done"]++;
+        // One that died says nothing. Once it wrote clear, all that it removed was on the disk.
+        const clear = !code || (what.includes("death") && w.states()[0] === "c");
+        ends[clear ? "done" : "failed"]++;
         for (const step of [() => {}, w.restart]) {
           await step();
           const now = await w.both();
           expect([at, now.b]).toEqual([at, 200]);
-          if (code) expect([at, now.a]).not.toEqual([at, 200]);
-          else expect([at, now.a]).toEqual([at, 200]);
+          if (clear) expect([at, now.a]).toEqual([at, 200]);
+          else expect([at, now.a]).not.toEqual([at, 200]);
         }
-        if (code) clearBlock(w.d, "a");
+        if (!clear) clearBlock(w.d, "a");
         expect([at, await w.both(), w.notes()]).toEqual([at, free, []]);
       }
       expect(ends.failed).toBeGreaterThan(20);
@@ -1772,7 +1785,7 @@ test("at every step of a clear the refusal of a request that waited stays, or th
       let said = new TextDecoder().decode((await out.read()).value);
       late.resolve(403);
       // Past its last step the clear holds no lock, and the refusal can be in the state by now.
-      while (!w.notes().includes("a:3") && w.states()[0] !== "b") await Bun.sleep(5);
+      while (w.notes().includes("a:w")) await Bun.sleep(5);
       // The layer closes the note right after that.
       await Bun.sleep(20);
       child.stdin.write("x");
@@ -1806,25 +1819,24 @@ for (const whole of [true, false])
     const ends = { away: 0, refused: 0 };
     try {
       // The clear runs at one step of the layer, from its first look until the answer is in the note.
-      const clear = `const fs = require("node:fs"), rm = fs.rmSync;
-fs.rmSync = (path, ...rest) => { if (${!whole} && String(path).endsWith("/clearing-a")) throw Error("EIO"); return rm(path, ...rest); };
+      const clear = `${whole ? "" : unsure}
 const { clearBlock } = await import(${json(layerPath)});
 clearBlock(${json(w.d)}, "a");`;
       await w.fresh(`${steps}
-const lstat = fs.lstatSync, write = fs.writeSync, arm = ${json(arm)};
+const list = fs.readdirSync, write = fs.writeSync, arm = ${json(arm)};
 act = () => {
   on = false;
   const { exitCode } = Bun.spawnSync([process.execPath, "-e", ${json(clear)}], { stderr: "ignore" });
   real.writeFileSync(arm, "exit " + exitCode);
 };
-fs.lstatSync = (path, ...rest) => {
-  if (String(path).endsWith("/clearing-a") && !on && real.existsSync(arm) && !real.readFileSync(arm, "utf8").startsWith("exit")) {
+fs.readdirSync = (path, ...rest) => {
+  if (path === ${json(w.d)} && !on && real.existsSync(arm) && !real.readFileSync(arm, "utf8").startsWith("exit")) {
     at = Number(real.readFileSync(arm, "utf8"));
     real.rmSync(arm);
     n = 0;
     on = true;
   }
-  return lstat(path, ...rest);
+  return list(path, ...rest);
 };
 fs.writeSync = (fd, text, ...rest) => {
   const out = write(fd, text, ...rest);
@@ -1846,12 +1858,12 @@ fs.writeSync = (fd, text, ...rest) => {
         expect([at, readFileSync(arm, "utf8")]).toEqual([at, whole ? "exit 0" : "exit 1"]);
         rmSync(arm);
         ends[sent ? "refused" : "away"]++;
-        expect([at, status, mark]).toEqual(sent ? [at, 403, "blocked"] : [at, 503, bad]);
+        if (sent) expect([at, status, mark]).toEqual([at, 403, "blocked"]);
+        else expect([[503, bad], [403, "blocked"]]).toContainEqual([status, String(mark)]);
         w.proxy.answer = () => 200;
         const now = await w.both();
         expect([at, now.b]).toEqual([at, 200]);
-        if (sent) expect([at, now.a]).toEqual([at, "blocked"]);
-        else expect([at, now.a]).toEqual([at, bad]);
+        expect([at, now.a]).toEqual([at, "blocked"]);
         clearBlock(w.d, "a");
         expect([at, await w.both(), w.notes()]).toEqual([at, free, ["a:w"]]);
       }
@@ -1908,31 +1920,121 @@ fs.fsyncSync = (fd) => { if (${json(call)} === "fsyncSync" && bad()) fail(); ret
       }
     });
 
-test("clear is final: one that loses its folder right after it wrote clear has not cleared", async () => {
+/** Takes real rights on the kit away right after this call. */
+function rights(name: string, when: string, mode: number) {
+  return `const call = fs.${name};
+fs.${name} = (...args) => { const out = call(...args); if (${when}) real.chmodSync(kit, ${mode}); return out; };`;
+}
+/** Runs the operator's clear of login a with this in front of it. */
+const cleared = (d: string, first: string) =>
+  Bun.spawn([process.execPath, "-e", `const fs = require("node:fs"), real = { ...fs };
+${first}
+const { clearBlock } = await import(${json(layerPath)});
+try { clearBlock(${json(d)}, "a"); } catch (e) { process.exit(["EACCES", "EIO"].includes(e.code) ? 7 : 8); }`], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+
+for (const [what, first, again] of [
+  ["the folder of the markers does not sync", 'failing((fd) => fd === "blocked");', true],
+  ["the kit does not sync", 'failing((fd) => fd === "kit");', true],
+  ["its clear does not sync", 'failing((fd, text) => fd === "state" && text[0] === "c");', true],
+  ["nothing syncs any more once it wrote clear", 'let said = false; failing((fd, text) => (said ||= fd === "state" && text[0] === "c"));', true],
+  ["the disk takes no letter any more once it wrote clear", `let said = false; failing((fd, text) => (said ||= fd === "state" && text[0] === "c"));
+fs.writeSync = (...args) => { if (said) throw eio(); return real.writeSync(...args); };`, true],
+  ["real rights: the kit cannot be opened once the marker is gone", rights("rmSync", 'String(args[0]).endsWith("/blocked/a")', 0o300), true],
+  ["real rights: the kit cannot be written once the marker is gone", rights("rmSync", 'String(args[0]).endsWith("/blocked/a")', 0o500), true],
+  ["real rights: the kit cannot be opened once it wrote clear", rights("writeSync", 'args[1] === "c"', 0o300), false],
+  ["real rights: the kit cannot be written once it wrote clear", rights("writeSync", 'args[1] === "c"', 0o500), false],
+] as [string, string, boolean][])
+  test("no clear until it is on the disk: " + what, async () => {
+    const w = accounts();
+    try {
+      await w.fresh();
+      await w.refuse("a", 403);
+      // The refusal is in a note too, so the clear has something to remove in both folders.
+      writeFileSync(join(w.d, "pending-a.1-1." + "b".repeat(64)), "3", { mode: 0o600 });
+      const before = w.asked.length;
+      const code = await cleared(w.d, `const eio = () => Object.assign(Error("EIO: made up"), { code: "EIO" });
+const failing = (when) => {
+  fs.fsyncSync = (fd) => {
+    const path = real.readlinkSync("/proc/self/fd/" + fd), kit = real.realpathSync(${json(w.d)});
+    const name = path === kit ? "kit" : path === kit + "/blocked" ? "blocked" : path === kit + "/block-a" ? "state" : "";
+    if (when(name, name === "state" ? real.readFileSync(path, "utf8") : "")) throw eio();
+    return real.fsyncSync(fd);
+  };
+};
+const kit = ${json(w.d)};
+${first}`).exited;
+      chmodSync(w.d, 0o700);
+      // Once it wrote clear, a folder has nothing left to fail.
+      expect(code).toBe(again ? 7 : 0);
+      for (const step of [() => {}, w.fresh]) {
+        await step();
+        const now = await w.both();
+        expect(now.b).toBe(200);
+        if (again) expect(["blocked", bad]).toContain(String(now.a));
+        else expect(now.a).toBe(200);
+      }
+      if (again) {
+        expect(w.asked.slice(before)).not.toContain("a/gpt-5.4");
+        expect(await w.control("clear", "a")).toEqual(done);
+      } else expect((await w.control("clear", "a")).err).toContain("No block for a.");
+      for (const step of [() => {}, w.fresh]) {
+        await step();
+        expect([await w.both(), w.notes(), readFileSync(join(w.d, "block-a"), "utf8")]).toEqual([free, [], "c"]);
+      }
+    } finally {
+      chmodSync(w.d, 0o700);
+      await w.stop();
+    }
+  }, 60000);
+
+for (const fails of [true, false])
+  test("no clear until it is on the disk: a request that comes between the letter and the disk is sent away, then the disk " + (fails ? "fails" : "takes it"), async () => {
+    const w = accounts();
+    try {
+      await w.fresh();
+      await w.refuse("a", 403);
+      const child = cleared(w.d, `let said = -1;
+fs.writeSync = (fd, text, ...rest) => { const n = real.writeSync(fd, text, ...rest); if (text === "c") said = fd; return n; };
+fs.fsyncSync = (fd) => {
+  if (fd === said) {
+    said = -1;
+    real.writeSync(1, "x");
+    real.readSync(0, new Uint8Array(1));
+    if (${fails}) throw Object.assign(Error("EIO: made up"), { code: "EIO" });
+  }
+  return real.fsyncSync(fd);
+};`);
+      await child.stdout.getReader().read();
+      expect(readFileSync(join(w.d, "block-a"), "utf8")).toMatch(/^c\d+-\d+$/);
+      for (const step of [() => {}, w.fresh]) {
+        await step();
+        expect(await w.both()).toEqual({ a: bad, b: 200 });
+      }
+      child.stdin.write("x");
+      child.stdin.end();
+      expect(await child.exited).toBe(fails ? 7 : 0);
+      for (const step of [() => {}, w.fresh]) {
+        await step();
+        expect(await w.both()).toEqual({ a: fails ? "blocked" : 200, b: 200 });
+      }
+    } finally {
+      await w.stop();
+    }
+  });
+
+test("no clear until it is on the disk: a power cut that takes its last step back leaves it clear", async () => {
   const w = accounts();
   try {
     await w.refuse("a", 403);
-    // Real rights this time. The state says clear, and the last step fails.
-    const child = clearing(w.d, 0, "");
-    child.stdin.end();
-    expect(await child.exited).toBe(0);
-    await w.refuse("a", 403);
-    const script = `const fs = require("node:fs"), write = fs.writeSync;
-fs.writeSync = (fd, text, ...rest) => { const n = write(fd, text, ...rest); if (/^c/.test(text)) fs.chmodSync(${json(w.d)}, 0o500); return n; };
-const { clearBlock } = await import(${json(layerPath)});
-try { clearBlock(${json(w.d)}, "a"); } catch (e) { process.exit(e.code === "EACCES" ? 7 : 8); }`;
-    expect(await Bun.spawn([process.execPath, "-e", script]).exited).toBe(7);
-    expect(w.states()).toEqual(["c", "c"]);
-    chmodSync(w.d, 0o700);
-    for (const step of [() => {}, w.fresh]) {
-      await step();
-      expect(await w.both()).toEqual({ a: bad, b: 200 });
-    }
-    expect(await w.control("clear", "a")).toEqual(done);
-    await w.fresh();
+    clearBlock(w.d, "a");
+    // Only the name behind the letter was not on the disk yet. No process has it any more.
+    writeFileSync(join(w.d, "block-a"), "c1-1");
     expect(await w.both()).toEqual(free);
+    expect(() => clearBlock(w.d, "a")).toThrow("No block for a.");
+    await w.refuse("a", 403);
+    await w.fresh();
+    expect([await w.both(), readFileSync(join(w.d, "block-a"), "utf8")]).toEqual([onlyA, "b"]);
   } finally {
-    chmodSync(w.d, 0o700);
     await w.stop();
   }
 });
