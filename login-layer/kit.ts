@@ -12,7 +12,7 @@ import {
   rmSync,
   writeSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import {
@@ -20,15 +20,13 @@ import {
   certificates,
   clearBlock,
   end,
-  expire,
   grant,
-  issue,
   loginsOf,
   setRoute,
   setup,
   start,
 } from "./layer.ts";
-import { childProcess, explain, LAYER, privateDir, PROXY, save, valid } from "./common.ts";
+import { childProcess, explain, privateDir, PROXY, save, valid } from "./common.ts";
 
 const binHash = "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572";
 const read = (f: string) => readFileSync(f, "utf8");
@@ -149,61 +147,6 @@ export async function signIn(d: string, login: string, binary = proxy(d), show: 
   }
   return ok;
 }
-export const profile = () => `model_provider = "mission_layer"
-check_for_update_on_startup = false
-[model_providers.mission_layer]
-name = "Mission layer"
-base_url = "https://127.0.0.1:${LAYER}/v1"
-env_key = "MISSION_ROUTE_KEY"
-wire_api = "responses"
-supports_websockets = false
-request_max_retries = 0
-stream_max_retries = 0
-stream_idle_timeout_ms = 1800000
-[shell_environment_policy]
-exclude = ["MISSION_ROUTE_KEY", "CODEX_CA_CERTIFICATE"]
-`;
-// What git, the mission command and Paseo's own tools need. No token, key or login of the daemon goes on.
-const kept = [
-  "HOME",
-  "USER",
-  "LOGNAME",
-  "SHELL",
-  "LANG",
-  "TMPDIR",
-  "XDG_RUNTIME_DIR",
-  "DBUS_SESSION_BUS_ADDRESS",
-  "PASEO_HOME",
-  "PASEO_AGENT_ID",
-  "PASEO_AGENT_CWD",
-  "PASEO_WORKSPACE_ID",
-  "PASEO_THREAD_STORAGE",
-  "BB_THREAD_STORAGE",
-];
-async function builder(d: string, agent: string, args: string[]) {
-  const home = join(d, "profiles", valid(agent)),
-    codex = read(join(d, "codex.path")).trim();
-  privateDir(join(d, "profiles"));
-  privateDir(home);
-  const env: Record<string, string> = {
-    CODEX_HOME: home,
-    CODEX_CA_CERTIFICATE: join(d, "layer-ca.pem"),
-    PATH: [dirname(codex), dirname(process.execPath), process.env.PATH ?? "/usr/bin:/bin"].join(":"),
-  };
-  for (const k of kept) {
-    const v = process.env[k];
-    if (v) env[k] = v;
-  }
-  save(join(home, "config.toml"), profile());
-  // A question for the version needs no key.
-  const key = args.includes("app-server") ? issue(d, agent) : "";
-  if (key) env.MISSION_ROUTE_KEY = key;
-  try {
-    process.exitCode = (await childProcess(codex, args, env, process.cwd())) ?? 0;
-  } finally {
-    if (key) expire(d, key);
-  }
-}
 
 async function main() {
   process.umask(0o077);
@@ -238,28 +181,6 @@ async function main() {
       break;
     case "clear":
       clearBlock(d, id);
-      break;
-    case "entry": {
-      const agent = valid(id);
-      console.log(
-        JSON.stringify(
-          {
-            ["layer-" + agent]: {
-              enabled: true,
-              extends: "codex",
-              label: "Mission builder " + agent,
-              command: [join(d, "control"), "builder", agent],
-              env: { CODEX_HOME: join(d, "profiles", agent) },
-            },
-          },
-          null,
-          2,
-        ),
-      );
-      break;
-    }
-    case "builder":
-      await builder(d, id, args);
       break;
     case "serve":
       try {

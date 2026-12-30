@@ -6,7 +6,6 @@ umask 077
 dest=$1
 archive=$2
 bun=$(command -v bun)
-codex=$(command -v codex)
 [[ $dest =~ ^/[a-zA-Z0-9_./-]+$ && $bun =~ ^/[a-zA-Z0-9_./-]+$ && ! -e $dest ]]
 [[ $("$bun" --version) == 1.5.0 ]]
 echo "12f37b25f34401284bb98c6848a96abd817fe54c2df86f698b80ba0e4e485d62  $archive" | sha256sum --check --status
@@ -14,7 +13,6 @@ mkdir -m 700 "$dest"
 tar -xOzf "$archive" cli-proxy-api > "$dest/cli-proxy-api"
 echo "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572  $dest/cli-proxy-api" | sha256sum --check --status
 chmod 700 "$dest/cli-proxy-api"
-printf '%s\n' "$codex" > "$dest/codex.path"
 src=$(dirname "$0")
 cp "$src/kit.ts" "$src/layer.ts" "$src/common.ts" "$src/control" "$src/certificates.sh" "$dest/"
 chmod 700 "$dest/control" "$dest/certificates.sh"

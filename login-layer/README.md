@@ -1,10 +1,19 @@
-# One Codex builder through the Mission login layer
+# Codex builders through the Mission login layer
 
-The lead runs the kit on the same machine and under the same user as Mission's Paseo. The account owner only needs a browser. Keep this private directory outside any checkout. **Before the owner signs in**, explain that the builder's shell runs as the kit owner. As with a native profile today, it can read the login. It can also read the service keys, change routes and clear a block. Use one trusted builder and one login only. Before adding a second login, move both services and their private files under a separate OS account, deny the builder access to that account and its control commands, and restrict clearing blocks and assigning routes to the operator. Login names must be unique ignoring case.
+The kit has two sides on one machine, each in its own OS account.
+
+| Side | OS account | Holds | Commands |
+| --- | --- | --- | --- |
+| Services | The operator's, for the services only | Logins, routes, blocks, service keys, counts | `control` |
+| Builder | The one that runs Mission's Paseo and its builders | One grant for each profile, and Codex's own folder for it | `launch` |
+
+A **grant** is what the operator hands over for one profile: a ticket (a secret that starts sessions of that profile), the layer's port and its CA. A builder cannot read the services' folder, assign a route or clear a block. That holds only while the builder's account has no way into the services' account: no `sudo` rule, no shared group, no SSH key. `launch` can start a session, close it, and give up its own grant.
+
+Builders share an account and trust each other: one can read another's grant. This kit prepares one login. Keep to one until routing over several logins is proven. The account owner only needs a browser. Keep both directories outside any checkout. Login names must be unique ignoring case.
 
 ## Prepare and start
 
-Use OpenSSL 3, Bun 1.5.0, Codex (tested with 0.180.0), user systemd and the Linux amd64 CLIProxyAPI 8.1.40 release. From the checkout, with the release archive in `$archive` and a new absolute path in `$kit` (parent exists, no spaces):
+**Services.** The services' account needs OpenSSL 3, Bun 1.5.0, the Linux amd64 CLIProxyAPI 8.1.40 release and a user systemd that runs without a login session. In that account, from a checkout, with the release archive in `$archive` and a new absolute path in `$kit` (parent exists, no spaces):
 
 ```sh
 login-layer/prepare.sh "$kit" "$archive" solo
@@ -16,31 +25,47 @@ systemd-analyze --user verify "$kit"/mission-login-*.service
 
 Preparation checks both archive and extracted binary hashes and writes files only. Start enables two independent user units. Each has 512 MiB MemoryMax, no swap and restart on failure. Neither belongs to the controller or Paseo. The layer listens on 127.0.0.1:18316 and the proxy on 127.0.0.1:18317. Keep both ports and both unit names exclusive to this kit. Running the proxy through the kit checks the binary again, validates the active logins and regenerates its private config.
 
-Both ports require HTTPS. Preparation makes two independent private CAs, each signing one server certificate for 127.0.0.1, then discards the signing keys. The two server keys stay in the private kit at mode 0600. The builder process gets only the layer CA through `CODEX_CA_CERTIFICATE`. This leaves system trust, other profiles and tool environments alone. The layer verifies the proxy CA and pins the exact server certificate for both Responses and management queue requests. Neither connection falls back to plaintext.
+Both ports require HTTPS. Preparation makes two independent private CAs, each signing one server certificate for 127.0.0.1, then discards the signing keys. The two server keys stay in the private kit at mode 0600. The builder's side gets only the layer CA, in its grant, and Codex reads it through `CODEX_CA_CERTIFICATE`. This leaves system trust, other profiles and tool environments alone. The layer verifies the proxy CA and pins the exact server certificate for both Responses and management queue requests. Neither connection falls back to plaintext.
 
 If a leaf or CA is not yet valid, startup stops with status 78 and `layer-certificate-not-yet-valid` or `proxy-certificate-not-yet-valid`. Check the machine clock and the certificate’s start date with `openssl x509 -noout -startdate -in "$kit/layer.pem"`. Repeat for `layer-ca.pem`, `proxy.pem` and `proxy-ca.pem`. A proxy handshake failure after a clock rollback returns 503 with the proxy mark and leaves the login unblocked.
 
-**Renew before 365 days.** On startup the proxy wrapper logs its certificate and CA expiry dates in UTC. The layer logs both pairs. An expired leaf or CA stops startup with status 78 and the fixed mark `layer-certificate-expired` or `proxy-certificate-expired`. Check each expiry with `openssl x509 -noout -enddate -in "$kit/layer.pem"` and the same command for `proxy.pem`. Expiry stops new TLS handshakes. Between turns, shut down the builder's app-servers, run `"$ctl" stop`, then `"$kit/certificates.sh"`, then `"$ctl" start` and relaunch the builder to load the new trust. The login stays in place. If renewal fails, leave the services stopped and repeat after fixing the cause.
+**Renew before 365 days.** On startup the proxy wrapper logs its certificate and CA expiry dates in UTC. The layer logs both pairs. An expired leaf or CA stops startup with status 78 and the fixed mark `layer-certificate-expired` or `proxy-certificate-expired`. Check each expiry with `openssl x509 -noout -enddate -in "$kit/layer.pem"` and the same command for `proxy.pem`. Expiry stops new TLS handshakes. Between turns, shut down the builders' app-servers, run `"$ctl" stop`, then `"$kit/certificates.sh"`, then `"$ctl" start`. The CA is new, so hand each profile a new grant (see below) and relaunch its builder. The login stays in place. If renewal fails, leave the services stopped and repeat after fixing the cause.
+
+**Builder.** The builder's account needs Bun 1.5.0 and Codex (tested with 0.180.0) on its PATH. In that account, with a new absolute path in `$side`:
+
+```sh
+login-layer/prepare-builder.sh "$side"
+```
+
+This writes files only. `$side` has no login, no service key and no path to `$kit`.
 
 ## Sign in once
 
-The owner or workspace administrator enables **Enable device code authentication for Codex CLI** under ChatGPT Settings → Security. Run `"$ctl" sign-in solo` in the lead's private session. Give only the displayed link and code directly to the owner in that chat. Keep the command running while the owner opens the link, enters the code and approves. Keep codes out of transcripts shared with others, issue trackers and the mission ledger.
+The owner or workspace administrator enables **Enable device code authentication for Codex CLI** under ChatGPT Settings → Security. Run `"$ctl" sign-in solo` in the operator's private session. Give only the displayed link and code directly to the owner in that chat. Keep the command running while the owner opens the link, enters the code and approves. Keep codes out of transcripts shared with others, issue trackers and the mission ledger.
 
 CLIProxyAPI's `sdk/auth/codex_device.go` polls for up to 15 minutes. The server can expire a code sooner. Its response struct gives no guaranteed validity period. There is no local callback to forward. The binary can exit zero on failure. Wait for the kit's **signed in** and exit zero, which require a single saved Codex record with access and refresh tokens. On **not signed in**, let the attempt end and run the same command for a fresh code. Protect the private attempt diagnostics under `stage/`. An existing staged or active login prevents another attempt.
 
 ```sh
 "$ctl" activate solo
 "$ctl" route trial mission mediator-2 doer solo gpt-6.3-astra codex-auto-review
-"$ctl" entry trial
 ```
 
 Activation moves the staged record into the watched `auth/` directory with prefix `solo`. A staged login alone cannot serve requests. Never copy a native profile's login. Use only the kit to add records.
 
-## Connect the one builder
+## Connect a builder
 
-Merge the object printed by `entry` into **agents.providers** in Mission's Paseo settings, preserving its other entries. It supplies `layer-trial`, enabled, extending `codex`, with command `["<kit>/control", "builder", "trial"]` and `CODEX_HOME=<kit>/profiles/trial`. The output fills in absolute paths. Reload daemon settings (`reloadDaemonConfig`), confirm the provider and choose **layer-trial/gpt-6.3-astra** for just the assigned doer in **auto-review** mode. The alias names the assignment. Anyone using that alias gets its route. The second allowed model is for Codex approval reviews. The scratch test verified the mode and ordinary turns, without triggering an actual guardian review. The client's model list can include models outside this route.
+Hand the grant over in one pipe, so that the ticket is never on a screen or in a transcript. Do it from an administrator's account, never from the builder's:
 
-The wrapper retains the real home, PATH, runtime and selected Paseo identifiers, drops inherited provider secrets, and writes a dedicated Codex config. The provider uses `https://127.0.0.1:18316/v1`, Responses, `supports_websockets = false` and zero request and stream retries. Each app-server gets a separate random MISSION_ROUTE_KEY in its environment. The shell policy excludes the key and CA setting from commands. Only its hash names the key file. A model listing can start another app-server without disturbing the first. The wrapper expires its key on normal cleanup. Always end the assignment even if a process was killed abruptly.
+```sh
+sudo -u "$services_account" "$ctl" grant trial | sudo -u "$builder_account" "$side/launch" accept trial
+sudo -u "$builder_account" "$side/launch" entry trial
+```
+
+`accept` refuses a grant from its own account: there a builder could read the logins. A new grant for the same profile replaces the ticket. Sessions that run stay open.
+
+Merge the object printed by `entry` into **agents.providers** in Mission's Paseo settings, preserving its other entries. It supplies `layer-trial`, enabled, extending `codex`, with command `["<side>/launch", "run", "trial"]` and `CODEX_HOME=<side>/profiles/trial`. The output fills in absolute paths. Reload daemon settings (`reloadDaemonConfig`), confirm the provider and choose **layer-trial/gpt-6.3-astra** for just the assigned doer in **auto-review** mode. The alias names the assignment. Anyone using that alias gets its route. The second allowed model is for Codex approval reviews. The scratch test verified the mode and ordinary turns, without triggering an actual guardian review. The client's model list can include models outside this route.
+
+`launch run` retains the real home, PATH, runtime and selected Paseo identifiers, drops inherited provider secrets, and writes a dedicated Codex config. The provider uses `https://127.0.0.1:18316/v1`, Responses, `supports_websockets = false` and zero request and stream retries. Each app-server is a session: the layer gives it a separate random MISSION_ROUTE_KEY for its environment. The shell policy excludes the key and CA setting from commands. The services keep only the hashes of keys and tickets. A model listing can start another app-server without disturbing the first. Codex does not start when the layer gives no session. The launcher closes its session on normal cleanup. After an abrupt kill the session stays open: run `"$side/launch" end trial`, which ends the grant and every session of it, then hand over a new grant.
 
 Keep `layer-trial` out of both `rotation.accounts` and `rotation.fallback`. In `server/rotation.ts` the doer filter excludes providers outside those lists before planning moves or resumes. The Codex watch excludes doers in `src/mission/codex-watch.ts`. A refusal or full login can therefore leave this builder stopped until the lead intervenes. Scratch Paseo 0.22.3 reported no separate usage for this entry. When there are multiple profiles, `server/profile-usage.ts` asks through open agents and can omit profiles with no reading. Do not infer free capacity or add the layer's counts to the shared account's usage.
 
@@ -61,4 +86,4 @@ Keep `layer-trial` out of both `rotation.accounts` and `rotation.fallback`. In `
 
 ## Way back
 
-Between turns, return the builder to its original native provider or retire it. Run `"$ctl" end trial` to invalidate every key for this assignment. Remove only `layer-trial` and reload Paseo settings. Use `"$ctl" stop` for a temporary stop or `"$ctl" remove` to stop and disable both services and remove their user-unit links. The kit directory, unit templates and private login remain. Deleting credentials requires a separate decision. Removing the services does not revoke the remote grant.
+Between turns, return the builder to its original native provider or retire it. Run `"$ctl" end trial` to end this assignment with its grant and every key, also when the name is used again. Run `"$side/launch" end trial` to remove the dead grant from the builder's side. Codex's history stays in `$side/profiles/trial`. Remove only `layer-trial` and reload Paseo settings. Use `"$ctl" stop` for a temporary stop or `"$ctl" remove` to stop and disable both services and remove their user-unit links. The kit directory, unit templates and private login remain. Deleting credentials requires a separate decision. Removing the services does not revoke the remote grant.

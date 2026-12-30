@@ -1,0 +1,5 @@
+#!/bin/bash
+# The layer listens on this machine: a proxy from the environment must not come between.
+unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY
+dir=$(cd "$(dirname "$0")" && pwd)
+exec "$dir/bun" --no-env-file "$dir/launch.ts" "$@"

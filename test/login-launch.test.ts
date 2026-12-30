@@ -1,0 +1,201 @@
+// The builder's side of the login layer: the real installer and launcher, under another uid, with the services' folder
+// shut to them. The codex here is a stand-in that says what it was given and what it can reach.
+import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { end, grant, setRoute, setup, start } from "../login-layer/layer.ts";
+
+const from = join(import.meta.dir, "../login-layer"),
+  json = JSON.stringify,
+  route = { project: "toy", mission: "one", role: "doer", login: "a", models: ["gpt-5.4"] };
+const undo: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const f of undo.splice(0).toReversed()) await f();
+});
+
+const files = (d: string) =>
+  readdirSync(d, { recursive: true, encoding: "utf8" })
+    .filter((f) => lstatSync(join(d, f)).isFile())
+    .toSorted()
+    .map((f) => [f, readFileSync(join(d, f), "utf8")] as const);
+
+function world() {
+  const top = mkdtempSync(join(tmpdir(), "launch-")),
+    services = join(top, "services"),
+    side = join(top, "builder"),
+    bin = join(top, "bin");
+  undo.push(() => rmSync(top, { recursive: true, force: true }));
+  mkdirSync(bin);
+  // the running Bun can have another file name
+  symlinkSync(process.execPath, join(bin, "bun"));
+  // The operator's folder as prepare.sh leaves it, without the proxy binary.
+  setup(services, [{ name: "a", provider: "codex" }]);
+  for (const f of ["kit.ts", "layer.ts", "common.ts", "control", "certificates.sh"]) copyFileSync(join(from, f), join(services, f));
+  symlinkSync(process.execPath, join(services, "bun"));
+  execFileSync("bash", [join(services, "certificates.sh")], { stdio: "pipe" });
+  writeFileSync(join(services, "auth", "a.json"), json({ type: "codex", access_token: "made-up", refresh_token: "made-up", prefix: "a" }), { mode: 0o600 });
+  writeFileSync(join(services, "blocked", "b"), "401", { mode: 0o600 });
+
+  writeFileSync(
+    join(bin, "codex"),
+    `#!${process.execPath}
+const { readFileSync, readdirSync } = require("node:fs"), { spawnSync } = require("node:child_process");
+const services = ${json(services)}, tried = (f) => { try { f(); return "open"; } catch (e) { return e.code; } };
+if (process.argv.includes("--wait")) { console.log("up"); await new Promise((r) => setTimeout(r, 60000)); }
+const { MISSION_ROUTE_KEY: key, CODEX_HOME: home, CODEX_CA_CERTIFICATE: ca } = process.env;
+const turn = async () => (await fetch(/base_url = "(.+)"/.exec(readFileSync(home + "/config.toml", "utf8"))[1] + "/responses", { method: "POST",
+  tls: { ca: readFileSync(ca, "utf8") }, headers: { authorization: "Bearer " + key }, body: JSON.stringify({ model: "gpt-5.4", stream: true }) })).status;
+console.log(JSON.stringify({ env: process.env, uid: process.getuid(), args: process.argv.slice(2), turn: key ? await turn() : 0,
+  reach: ["", "auth/a.json", "internal", "management", "agents/one", "keys", "tickets/one", "blocked/b", "layer.key"].map((f) => tried(() => f === "" || f === "keys" ? readdirSync(services + "/" + f) : readFileSync(services + "/" + f))),
+  operator: ["route", "clear", "grant", "end"].map((task) => spawnSync(services + "/control", [task, "one", "toy", "one", "doer", "a", "gpt-5.4"]).error?.code) }));
+`,
+    { mode: 0o700 },
+  );
+  const PATH = bin + ":/usr/bin:/bin";
+  execFileSync("bash", [join(from, "prepare-builder.sh"), side], { env: { PATH }, stdio: "pipe" });
+
+  const proxy = Bun.serve({
+    tls: { key: readFileSync(join(services, "proxy.key")), cert: readFileSync(join(services, "proxy.pem")) },
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => (req.url.includes("/usage-queue") ? Response.json([]) : new Response("data: {}\n\n")),
+  });
+  const layer = start(services, 0, proxy.port!);
+  const stop = () => layer.stop(true);
+  undo.push(() => proxy.stop(true), stop);
+
+  const done = async (cmd: string[], input: string, env: Record<string, string> = {}) => {
+    const child = Bun.spawn(cmd, { stdin: new Blob([input]), stdout: "pipe", stderr: "pipe", env: { PATH, ...env } });
+    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    return { code, out, err: err.trim() };
+  };
+  // Another uid. The services' folder is there and shut, as a 0700 folder of another account is.
+  const box = ["bwrap", "--die-with-parent", "--unshare-user", "--uid", "4242", "--gid", "4242", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+    "--bind", side, side, "--perms", "0000", "--tmpfs", services, "--"];
+  const launch = (args: string[], input = "", env = {}) => done([...box, join(side, "launch"), ...args], input, env);
+  const control = (...args: string[]) => done([join(services, "control"), ...args], "");
+  const give = (agent: string) => launch(["accept", agent], json(grant(services, agent, layer.port)));
+  return { services, side, bin, layer, stop, launch, control, give, done };
+}
+
+test("a builder starts, works and stops with the services' folder shut to it", async () => {
+  const w = world();
+  setRoute(w.services, "one", route);
+  const said = await w.control("grant", "one");
+  expect(said).toMatchObject({ code: 0, err: "" });
+  const given = JSON.parse(said.out);
+  expect(given).toMatchObject({ agent: "one", port: 18316, owner: process.getuid!() });
+  expect(await w.launch(["accept", "one"], json({ ...given, port: w.layer.port }))).toEqual({ code: 0, out: "", err: "" });
+  expect(JSON.parse((await w.launch(["entry", "one"])).out)).toEqual({
+    "layer-one": {
+      enabled: true,
+      extends: "codex",
+      label: "Mission builder one",
+      command: [join(w.side, "launch"), "run", "one"],
+      env: { CODEX_HOME: join(w.side, "profiles", "one") },
+    },
+  });
+
+  const before = files(w.services);
+  const ran = await w.launch(["run", "one", "app-server", "--flag"], "", {
+    HOME: "/home/person",
+    PASEO_HOME: "/paseo",
+    PASEO_AGENT_ID: "agent",
+    CLAUDE_CODE_OAUTH_TOKEN: "secret",
+    OPENAI_API_KEY: "secret",
+    CODEX_HOME: "/other",
+    HTTPS_PROXY: "http://127.0.0.1:1",
+  });
+  expect(ran).toMatchObject({ code: 0, err: "" });
+  const codex = JSON.parse(ran.out);
+  expect(codex).toMatchObject({ uid: 4242, args: ["app-server", "--flag"], turn: 200 });
+  expect(codex.reach).toEqual(Array(9).fill("EACCES"));
+  expect(codex.operator).toEqual(Array(4).fill("EACCES"));
+  expect(codex.env).toMatchObject({
+    HOME: "/home/person",
+    PASEO_HOME: "/paseo",
+    PASEO_AGENT_ID: "agent",
+    CODEX_HOME: join(w.side, "profiles", "one"),
+    CODEX_CA_CERTIFICATE: join(w.side, "profiles", "one", "layer-ca.pem"),
+  });
+  expect(codex.env.MISSION_ROUTE_KEY).toMatch(/^one\.[0-9a-f]{64}$/);
+  for (const hidden of ["secret", "HTTPS_PROXY", given.ticket]) expect(json(codex.env)).not.toContain(hidden);
+  // The session is over and left nothing with the services but the layer's own note on limits.
+  expect(readdirSync(join(w.services, "keys"))).toEqual([]);
+  expect(files(w.services).filter(([f]) => f !== "limits.jsonl")).toEqual(before);
+
+  const config = readFileSync(join(w.side, "profiles", "one", "config.toml"), "utf8");
+  for (const line of ["supports_websockets = false", 'exclude = ["MISSION_ROUTE_KEY", "CODEX_CA_CERTIFICATE"]']) expect(config).toContain(line);
+  for (const [f] of files(w.side).filter(([f]) => /^(grants|profiles)/.test(f))) expect(statSync(join(w.side, f)).mode & 0o777).toBe(0o600);
+}, 30000);
+
+test("the launcher has no operator command, and refuses the account that owns the services", async () => {
+  const w = world();
+  setRoute(w.services, "one", route);
+  for (const task of ["route", "clear", "grant", "sign-in", "activate", "init", "serve", "proxy", ""])
+    expect(await w.launch([task, "one"])).toEqual({ code: 1, out: "", err: "Unknown launcher operation. Use accept, entry, run or end." });
+  const same = await w.done([join(w.side, "launch"), "accept", "one"], json(grant(w.services, "one", w.layer.port)));
+  expect(same).toMatchObject({ code: 1, err: "The services run in this account, so a builder can read the logins. Move them to a separate OS account." });
+  expect(existsSync(join(w.side, "grants"))).toBe(false);
+  for (const text of ["", "{}", json({ ...grant(w.services, "one"), ca: "none" })])
+    expect(await w.launch(["accept", "one"], text)).toMatchObject({ code: 1, err: "Expected a grant from the operator." });
+  expect(await w.launch(["accept", "two"], json(grant(w.services, "one")))).toMatchObject({ code: 1, err: "This grant is for another profile." });
+  expect((await w.launch(["accept", "../one"], "{}")).err).toBe("Invalid name.");
+}, 30000);
+
+test("one profile comes and goes, and the other keeps its files, its grant and its turns", async () => {
+  const w = world(),
+    turn = async (agent: string) => JSON.parse((await w.launch(["run", agent, "app-server"])).out).turn;
+  setRoute(w.services, "one", route);
+  setRoute(w.services, "two", route);
+  await w.give("two");
+  expect(await turn("two")).toBe(200);
+  const two = () => [...files(w.side), ...files(w.services)].filter(([f]) => /(^|\/)two(\/|$)/.test(f)),
+    before = two();
+  expect(before.map(([f]) => f)).toEqual(["grants/two", "profiles/two/config.toml", "profiles/two/layer-ca.pem", "agents/two", "tickets/two"]);
+
+  await w.give("one");
+  expect(await turn("one")).toBe(200);
+  expect(await w.launch(["end", "one"])).toEqual({ code: 0, out: "", err: "" });
+  // The builder gave up its grant. The assignment is the operator's to end.
+  expect(existsSync(join(w.services, "agents", "one"))).toBe(true);
+  expect(await w.launch(["run", "one", "app-server"])).toEqual({ code: 1, out: "", err: "No grant for one. Ask the operator for one." });
+  await w.give("one");
+  expect(await turn("one")).toBe(200);
+  expect((await w.control("end", "one")).code).toBe(0);
+  setRoute(w.services, "one", route);
+  expect(await w.launch(["run", "one", "app-server"])).toEqual({ code: 1, out: "", err: "The grant for one has ended. Ask the operator for a new one." });
+  expect((await w.launch(["end", "one"])).code).toBe(0);
+
+  expect(two()).toEqual(before);
+  expect(await turn("two")).toBe(200);
+}, 30000);
+
+test("a stop from Paseo closes the session", async () => {
+  const w = world();
+  setRoute(w.services, "one", route);
+  await w.give("one");
+  const child = Bun.spawn([join(w.side, "launch"), "run", "one", "app-server", "--wait"], { stdout: "pipe", stderr: "pipe", env: { PATH: "/usr/bin:/bin" } });
+  expect(new TextDecoder().decode((await child.stdout.getReader().read()).value)).toBe("up\n");
+  expect(readdirSync(join(w.services, "keys"))).toHaveLength(1);
+  child.kill("SIGTERM");
+  expect(await child.exited).toBe(0);
+  expect(await new Response(child.stderr).text()).toBe("");
+  expect(readdirSync(join(w.services, "keys"))).toEqual([]);
+}, 30000);
+
+test("codex does not start without a session, and a version needs none", async () => {
+  const w = world();
+  setRoute(w.services, "one", route);
+  expect(await w.launch(["run", "one", "app-server"])).toEqual({ code: 1, out: "", err: "No grant for one. Ask the operator for one." });
+  expect(JSON.parse((await w.launch(["run", "one", "--version"])).out).env.MISSION_ROUTE_KEY).toBeUndefined();
+  await w.give("one");
+  await w.stop();
+  const down = "Cannot reach the login layer. Ask the operator to check the service and its certificate.";
+  expect(await w.launch(["run", "one", "app-server"])).toEqual({ code: 1, out: "", err: down });
+  // A grant that could not be ended stays, so the end can be tried again.
+  expect(await w.launch(["end", "one"])).toEqual({ code: 1, out: "", err: down });
+  expect(existsSync(join(w.side, "grants", "one"))).toBe(true);
+}, 30000);

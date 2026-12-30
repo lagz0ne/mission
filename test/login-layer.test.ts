@@ -180,8 +180,8 @@ test("login layer authenticates locally, streams a fixed route, blocks once and 
   }
 }, 30000);
 
-test("the kit pins Codex to HTTPS, separates staging, and guards the login and proxy settings", async () => {
-  const { settings, profile, activate, validateAuth } = await import("../login-layer/kit.ts");
+test("the kit separates staging, and guards the login and proxy settings", async () => {
+  const { settings, activate, validateAuth } = await import("../login-layer/kit.ts");
   const d = dir();
   setup(d, [{ name: "solo", provider: "codex" }]);
   const config = settings(d);
@@ -197,8 +197,6 @@ test("the kit pins Codex to HTTPS, separates staging, and guards the login and p
   expect(config.upstream.codex["disable-codex-cloaking"]).toBe(true);
   expect(config.plugins.enabled).toBe(false);
   expect(config.management["disable-control-panel"]).toBe(true);
-  expect(profile()).toContain("supports_websockets = false");
-  expect(profile()).toContain("https://127.0.0.1:");
   const staged = join(d, "stage", "solo.json");
   writeFileSync(staged, json({ type: "claude", access_token: "made-up" }));
   expect(() => activate(d, "solo")).toThrow("Codex only");
@@ -481,50 +479,6 @@ test("a refusal by the proxy itself blocks no login, and an answer that stopped 
     await layer.stop(true);
     await proxy.stop(true);
   }
-});
-
-test("a builder gets its key and its folders, none of the daemon's secrets, and its key ends with it", async () => {
-  const d = dir();
-  for (const f of ["kit.ts", "layer.ts", "common.ts"]) copyFileSync(join(import.meta.dir, "../login-layer", f), join(d, f));
-  setup(d, [{ name: "a", provider: "codex" }]);
-  setRoute(d, "builder", route);
-  const codex = join(d, "codex");
-  writeFileSync(
-    codex,
-    `#!${process.execPath}\nconsole.log(JSON.stringify({env:process.env,keys:require("node:fs").readdirSync(${json(join(d, "keys"))}).length}))\n`,
-    { mode: 0o700 },
-  );
-  writeFileSync(join(d, "codex.path"), codex + "\n");
-  const run = async (...args: string[]) => {
-    const child = Bun.spawn([process.execPath, join(d, "kit.ts"), "builder", "builder", ...args], {
-      stderr: "inherit",
-      env: {
-        HOME: "/home/person",
-        PATH: process.env.PATH!,
-        PASEO_HOME: "/paseo",
-        PASEO_AGENT_ID: "one",
-        CLAUDE_CODE_OAUTH_TOKEN: "secret",
-        OPENAI_API_KEY: "secret",
-        CODEX_HOME: "/other",
-      },
-    });
-    const out = JSON.parse(await new Response(child.stdout).text());
-    expect(await child.exited).toBe(0);
-    return out;
-  };
-  const { env, keys } = await run("app-server");
-  expect(keys).toBe(1);
-  expect(readdirSync(join(d, "keys"))).toEqual([]);
-  expect(env).toMatchObject({
-    HOME: "/home/person",
-    PASEO_HOME: "/paseo",
-    PASEO_AGENT_ID: "one",
-    CODEX_HOME: join(d, "profiles", "builder"),
-    CODEX_CA_CERTIFICATE: join(d, "layer-ca.pem"),
-  });
-  expect(env.MISSION_ROUTE_KEY).toMatch(/^builder\.[0-9a-f]{64}$/);
-  expect(json(env)).not.toContain("secret");
-  expect((await run("--version")).env.MISSION_ROUTE_KEY).toBeUndefined();
 });
 
 test("case-folded Codex prefixes must be unique, including when loading an edited file", async () => {
