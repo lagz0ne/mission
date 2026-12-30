@@ -2,10 +2,10 @@
 // shut to them. The codex here is a stand-in that says what it was given and what it can reach.
 import { afterEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { end, grant, setRoute, setup, start } from "../login-layer/layer.ts";
+import { end, grant, release, setRoute, setup, start, verify } from "../login-layer/layer.ts";
 
 const from = join(import.meta.dir, "../login-layer"),
   json = JSON.stringify,
@@ -43,7 +43,7 @@ function world() {
     `#!${process.execPath}
 const { readFileSync, readdirSync } = require("node:fs"), { spawnSync } = require("node:child_process");
 const services = ${json(services)}, tried = (f) => { try { f(); return "open"; } catch (e) { return e.code; } };
-if (process.argv.includes("--wait")) { console.log("up"); await new Promise((r) => setTimeout(r, 60000)); }
+if (process.argv.includes("--wait")) { console.log(process.env.MISSION_ROUTE_KEY); await new Promise((r) => setTimeout(r, 60000)); }
 const { MISSION_ROUTE_KEY: key, CODEX_HOME: home, CODEX_CA_CERTIFICATE: ca } = process.env;
 const turn = async () => (await fetch(/base_url = "(.+)"/.exec(readFileSync(home + "/config.toml", "utf8"))[1] + "/responses", { method: "POST",
   tls: { ca: readFileSync(ca, "utf8") }, headers: { authorization: "Bearer " + key }, body: JSON.stringify({ model: "gpt-5.4", stream: true }) })).status;
@@ -77,7 +77,27 @@ console.log(JSON.stringify({ env: process.env, uid: process.getuid(), args: proc
   const launch = (args: string[], input = "", env = {}) => done([...box, join(side, "launch"), ...args], input, env);
   const control = (...args: string[]) => done([join(services, "control"), ...args], "");
   const give = (agent: string) => launch(["accept", agent], json(grant(services, agent, layer.port)));
-  return { services, side, bin, layer, stop, launch, control, give, done };
+  /** A session that stays: its key, and the stop that Paseo sends. */
+  const open = async (agent: string) => {
+    const child = Bun.spawn([join(side, "launch"), "run", agent, "app-server", "--wait"], { stdout: "pipe", stderr: "pipe", env: { PATH: "/usr/bin:/bin" } });
+    undo.push(() => child.kill("SIGKILL"));
+    const key = new TextDecoder().decode((await child.stdout.getReader().read()).value).trim();
+    const stop = async () => {
+      child.kill("SIGTERM");
+      return { code: await child.exited, err: await new Response(child.stderr).text() };
+    };
+    return { key, stop };
+  };
+  const turn = async (key: string) =>
+    (
+      await fetch(layer.url + "v1/responses", {
+        method: "POST",
+        tls: { ca: readFileSync(join(services, "layer-ca.pem"), "utf8") },
+        headers: { authorization: "Bearer " + key },
+        body: json({ model: "gpt-5.4", stream: true }),
+      })
+    ).status;
+  return { services, side, bin, layer, stop, launch, control, give, done, open, turn };
 }
 
 test("a builder starts, works and stops with the services' folder shut to it", async () => {
@@ -178,13 +198,35 @@ test("a stop from Paseo closes the session", async () => {
   const w = world();
   setRoute(w.services, "one", route);
   await w.give("one");
-  const child = Bun.spawn([join(w.side, "launch"), "run", "one", "app-server", "--wait"], { stdout: "pipe", stderr: "pipe", env: { PATH: "/usr/bin:/bin" } });
-  expect(new TextDecoder().decode((await child.stdout.getReader().read()).value)).toBe("up\n");
+  const s = await w.open("one");
+  expect(await w.turn(s.key)).toBe(200);
   expect(readdirSync(join(w.services, "keys"))).toHaveLength(1);
-  child.kill("SIGTERM");
-  expect(await child.exited).toBe(0);
-  expect(await new Response(child.stderr).text()).toBe("");
+  expect(await s.stop()).toEqual({ code: 0, err: "" });
+  expect(await w.turn(s.key)).toBe(401);
   expect(readdirSync(join(w.services, "keys"))).toEqual([]);
+}, 30000);
+
+test("a revocation that the services could not make keeps the grant, and the next end makes it", async () => {
+  const w = world(),
+    local = join(w.side, "grants", "one"),
+    tickets = join(w.services, "tickets");
+  setRoute(w.services, "one", route);
+  await w.give("one");
+  const s = await w.open("one");
+  for (const mode of [0o500, 0]) {
+    chmodSync(tickets, mode);
+    const said = await w.launch(["end", "one"]);
+    chmodSync(tickets, 0o700);
+    expect(said).toEqual({ code: 1, out: "", err: "The login layer could not end the grant. It still works: run end again." });
+    expect([existsSync(local), await w.turn(s.key)]).toEqual([true, 200]);
+  }
+  // The services made the end and the answer was lost: the local grant is still there, and end says the truth.
+  const { ticket } = JSON.parse(readFileSync(local, "utf8"));
+  release(w.services, verify(w.services, ticket)!);
+  expect(await w.turn(s.key)).toBe(401);
+  expect(await w.launch(["end", "one"])).toEqual({ code: 0, out: "", err: "" });
+  expect([existsSync(local), await w.turn(s.key)]).toEqual([false, 401]);
+  expect((await s.stop()).err).toBe("");
 }, 30000);
 
 test("codex does not start without a session, and a version needs none", async () => {

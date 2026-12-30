@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { start, setRoute, issue, end, clearBlock, grant, release, setup, verify } from "../login-layer/layer.ts";
 
@@ -504,6 +504,71 @@ for (const how of ["the assignment ended and its name was used again", "a new gr
       await w.stop();
     }
   });
+
+test("a revocation says it is done only when the sessions are dead, and can be run again after a cut", async () => {
+  const d = dir();
+  setup(d, [{ name: "a", provider: "codex" }]);
+  for (const agent of ["one", "two"]) setRoute(d, agent, route);
+  certificates(d);
+  const w = running(d);
+  const fresh = async (agent = "one") => {
+    const { ticket } = grant(d, agent);
+    return { ticket, key: await w.launch(ticket) };
+  };
+  /** One folder of the services as a full disk, a wrong mode or a lost mount leaves it, for one step. */
+  const broken = async <T>(folder: string, mode: number, step: () => T | Promise<T>) => {
+    chmodSync(join(d, folder), mode);
+    try {
+      return await step();
+    } finally {
+      chmodSync(join(d, folder), 0o700);
+    }
+  };
+  try {
+    const peer = await fresh("two");
+    // Not ended, and not said to be: the ticket cannot be removed, or nobody can tell whether it is there.
+    for (const [folder, mode] of [["tickets", 0o500], ["tickets", 0], ["agents", 0]] as const) {
+      const { ticket, key } = await fresh();
+      expect([folder, mode, await broken(folder, mode, () => w.call("end", ticket))]).toEqual([folder, mode, 500]);
+      expect(await w.turn(key)).toBe(200);
+      expect(await w.call("end", ticket)).toBe(204);
+      expect([await w.turn(key), await w.call("launch", ticket), await w.call("end", ticket)]).toEqual([401, 401, 401]);
+    }
+    // Ended, although the session files could not be cleaned up. They stay dead when they are back.
+    for (const mode of [0o500, 0]) {
+      const { ticket, key } = await fresh();
+      expect(await broken("keys", mode, () => w.call("end", ticket))).toBe(204);
+      expect(readdirSync(join(d, "keys"))).toHaveLength(2);
+      expect([await w.turn(key), await w.call("launch", ticket), await w.call("end", ticket)]).toEqual([401, 401, 401]);
+      await fresh();
+      expect(readdirSync(join(d, "keys"))).toHaveLength(2);
+    }
+    // A close that could not remove the session.
+    {
+      const { key } = await fresh();
+      for (const mode of [0o500, 0]) expect(await broken("keys", mode, () => w.call("close", key))).toBe(500);
+      expect(await w.turn(key)).toBe(200);
+      expect([await w.call("close", key), await w.turn(key), await w.call("close", key)]).toEqual([204, 401, 401]);
+    }
+    // The operator's end: first with the route still there, then cut after the route went.
+    const { ticket, key } = await fresh();
+    await expect(broken("agents", 0o500, () => end(d, "one"))).rejects.toThrow();
+    expect(await w.turn(key)).toBe(200);
+    await expect(broken("tickets", 0o500, () => end(d, "one"))).rejects.toThrow();
+    expect(await w.turn(key)).toBe(401);
+    end(d, "one");
+    expect(() => end(d, "one")).toThrow("No assignment one.");
+    setRoute(d, "one", route);
+    expect([await w.turn(key), await w.call("launch", ticket)]).toEqual([401, 401]);
+    // A grant that cannot end the one before is not given.
+    const last = await fresh();
+    await expect(broken("tickets", 0, () => grant(d, "one"))).rejects.toThrow();
+    expect(await w.turn(last.key)).toBe(200);
+    expect(await w.turn(peer.key)).toBe(200);
+  } finally {
+    await w.stop();
+  }
+});
 
 test("a refusal by the proxy itself blocks no login, and an answer that stopped early is counted", async () => {
   const d = dir();

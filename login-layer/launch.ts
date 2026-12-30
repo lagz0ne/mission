@@ -59,7 +59,7 @@ async function session(g: Grant) {
 export async function end(d: string, agent: string) {
   const g = granted(d, agent),
     { status } = await call(g, "end", g.ticket);
-  if (status !== 204 && status !== 401) throw Error("The login layer did not end the grant.");
+  if (status !== 204 && status !== 401) throw Error("The login layer could not end the grant. It still works: run end again.");
   rmSync(grantPath(d, agent));
 }
 

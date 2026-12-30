@@ -113,8 +113,9 @@ function sweep(d: string) {
   }
 }
 function revoke(d: string, agent: string) {
-  for (const ticket of readdirSync(join(d, "tickets")).filter((f) => hashed.test(f)))
-    if (found<Granted>(ticketPath(d, ticket))?.agent === agent) rmSync(ticketPath(d, ticket), { force: true });
+  const own = readdirSync(join(d, "tickets")).filter((f) => hashed.test(f) && found<Granted>(ticketPath(d, f))?.agent === agent);
+  for (const ticket of own) rmSync(ticketPath(d, ticket), { force: true });
+  return own.length > 0;
 }
 // What the builder's launcher holds for one assignment. The operator hands it over once. Only its hash stays here,
 // in a file of its own: a builder that gives it up never writes a route. It takes the place of the one before, whose
@@ -123,16 +124,22 @@ export function grant(d: string, agent: string, port = LAYER) {
   const { id } = JSON.parse(read(routePath(d, agent)));
   const ticket = agent + "." + random(),
     ca = read(join(d, "layer-ca.pem"));
-  privateDir(join(d, "tickets"));
   revoke(d, agent);
   save(ticketPath(d, digest(ticket)), JSON.stringify({ agent, id }));
   sweep(d);
   return { agent, owner: statSync(d).uid, port, ca, ticket };
 }
 // Without its route no key or ticket works, also when the same name gets a route again: that one has a new id.
+// One that was cut short after the route went is run again: it ends what is left.
 export function end(d: string, agent: string) {
-  rmSync(routePath(d, agent));
-  revoke(d, agent);
+  let known = true;
+  try {
+    rmSync(routePath(d, agent));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    known = false;
+  }
+  if (!revoke(d, agent) && !known) throw Error("No assignment " + agent + ".");
   sweep(d);
 }
 function bearer(headers: Headers) {
@@ -164,7 +171,7 @@ function lookup(d: string, key: string | null) {
 function builderCall(d: string, call: string, token: string | null) {
   const done = () => new Response(null, { status: 204 });
   if (call === "close") {
-    if (!token || !lookup(d, token)) return local(401, "unauthorized");
+    if (!token || !found(keyPath(d, token))) return local(401, "unauthorized");
     expire(d, token);
     return done();
   }
