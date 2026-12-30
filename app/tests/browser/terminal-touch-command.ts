@@ -65,6 +65,17 @@ const cellAt = async (session: Session, col: number, row: number) => {
   return at;
 };
 
+const checkTouchEvidence = (evidence: TerminalTouchEvents) => {
+  if (
+    evidence.touchstart < 1 ||
+    evidence.touchend < 1 ||
+    evidence.pointerdown < 1 ||
+    evidence.pointerType !== "touch"
+  ) {
+    throw new Error("real terminal touch events not observed: " + JSON.stringify(evidence));
+  }
+};
+
 const touchGesture = async (
   session: Session,
   col: number,
@@ -88,11 +99,7 @@ const touchGesture = async (
 
   await session.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 
-  const evidence = await readTouch(session.page);
-
-  if (evidence.touchstart < 1 || evidence.pointerdown < 1 || evidence.pointerType !== "touch") {
-    throw new Error("real terminal touch events not observed: " + JSON.stringify(evidence));
-  }
+  checkTouchEvidence(await readTouch(session.page));
 };
 
 const originOf = (context: any) => {
@@ -158,6 +165,16 @@ const serveFixture = async (
 
   await session.page.evaluate(
     async (input: { moduleUrl: string; refreshUrl: string }) => {
+      // Vitest's browser client transforms dynamic imports in app modules to
+      // globalThis.__vitest_browser_runner__.wrapDynamicImport(...). This raw fixture page does not
+      // load that client; install the pass-through its worker transform uses only when absent, so
+      // real module errors still propagate.
+      if (!(window as any).__vitest_browser_runner__) {
+        (window as any).__vitest_browser_runner__ = {
+          wrapDynamicImport: (factory: () => Promise<unknown>) => factory(),
+        };
+      }
+
       const refresh = await import(input.refreshUrl);
 
       refresh.injectIntoGlobalHook(window);
