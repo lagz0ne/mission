@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { start, setRoute, issue, end, clearBlock, grant, setup } from "../login-layer/layer.ts";
+import { start, setRoute, issue, end, clearBlock, grant, release, setup, verify } from "../login-layer/layer.ts";
 
 const scratch: string[] = [];
 function dir() {
@@ -33,6 +33,8 @@ const rows = (d: string, f: string) =>
     .split("\n")
     .map((s) => JSON.parse(s));
 const text = "no-prompt-in-layer-logs";
+/** A session of the agent, on a new grant. Needs the certificates. */
+const session = (d: string, agent: string) => issue(d, verify(d, grant(d, agent).ticket)!);
 test("login layer refuses Claude before writing configuration", () => {
   const d = dir();
   expect(() => setup(d, [{ name: "a", provider: "claude" }])).toThrow("Codex only");
@@ -96,7 +98,7 @@ test("login layer authenticates locally, streams a fixed route, blocks once and 
     },
   });
   setRoute(d, "builder", route);
-  const key = issue(d, "builder"),
+  const key = session(d, "builder"),
     layer = start(d, 0, proxy.port!);
   const post = (token = key, model = "gpt-5.4", more = {}) =>
     fetch(layer.url + "v1/responses", {
@@ -216,14 +218,14 @@ test("one drain can see a concurrent request's limits before its stream ends", a
   const d = dir();
   setup(d, [{ name: "a", provider: "codex" }]);
   setRoute(d, "builder", route);
-  const key = issue(d, "builder");
+  certificates(d);
+  const key = session(d, "builder");
   const queue: unknown[] = [];
   let seq = 0,
     release = () => {};
   const hold = new Promise<void>((resolve) => {
     release = resolve;
   });
-  certificates(d);
   const proxy = Bun.serve({
     tls: serverTLS(d),
     hostname: "127.0.0.1",
@@ -338,9 +340,10 @@ test("each process of an agent has its own key, and no key outlives the agent's 
       })
     ).status;
   try {
-    const running = issue(d, "builder"),
-      listing = issue(d, "builder"),
-      other = issue(d, "build");
+    const granted = verify(d, grant(d, "builder").ticket)!,
+      running = issue(d, granted),
+      listing = issue(d, granted),
+      other = session(d, "build");
     expect([await status(running), await status(listing)]).toEqual([200, 200]);
     expire(d, listing);
     expect([await status(running), await status(listing)]).toEqual([200, 401]);
@@ -348,7 +351,6 @@ test("each process of an agent has its own key, and no key outlives the agent's 
     expect([await status(running), await status(other)]).toEqual([401, 200]);
     setRoute(d, "builder", route);
     expect(await status(running)).toBe(401);
-    expect(() => issue(d, "nobody")).toThrow();
   } finally {
     await layer.stop(true);
     await proxy.stop(true);
@@ -413,8 +415,8 @@ test("a ticket starts and ends sessions of its own assignment only, and reaches 
     expect([await turn(second), await turn(peer)]).toEqual([401, 200]);
     expect((await post("builder/launch", one.ticket)).status).toBe(401);
     // Back to where it was: the route stays, the peer keeps its ticket and session.
-    const own = (f: string) => f !== join("tickets", "one") && !f.startsWith("keys");
-    expect(state().filter(([f]) => own(f))).toEqual(before.filter(([f]) => own(f)));
+    const rest = ([f, text]: readonly [string, string]) => !f.startsWith("keys") && !(f.startsWith("tickets") && text.includes('"one"'));
+    expect(state().filter(rest)).toEqual(before.filter(rest));
 
     const again = grant(d, "one"),
       newest = grant(d, "one");
@@ -439,13 +441,77 @@ test("a ticket starts and ends sessions of its own assignment only, and reaches 
   }
 });
 
+/** A layer on a stand-in proxy, and what a builder can ask of it. */
+function running(d: string) {
+  const proxy = Bun.serve({
+    tls: serverTLS(d),
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => (req.url.includes("/usage-queue") ? Response.json([]) : new Response("data: {}\n\n")),
+  });
+  const layer = start(d, 0, proxy.port!);
+  const ask = async (path: string, token: string) => {
+    const res = await fetch(layer.url + path, {
+      tls: clientTLS(d),
+      method: "POST",
+      headers: { Authorization: "Bearer " + token },
+      ...(path === "v1/responses" ? { body: json({ model: "gpt-5.4", stream: true }) } : {}),
+    });
+    return { status: res.status, text: await res.text() };
+  };
+  return {
+    turn: async (key: string) => (await ask("v1/responses", key)).status,
+    call: async (what: string, token: string) => (await ask("builder/" + what, token)).status,
+    launch: async (ticket: string) => (JSON.parse((await ask("builder/launch", ticket)).text) as { key: string }).key,
+    stop: async () => {
+      await layer.stop(true);
+      await proxy.stop(true);
+    },
+  };
+}
+
+// What a slow launch or end does after its check, once the operator has moved on.
+for (const how of ["the assignment ended and its name was used again", "a new grant took its place"])
+  test("an obsolete launch or end leaves the replacement alone: " + how, async () => {
+    const d = dir();
+    setup(d, [{ name: "a", provider: "codex" }]);
+    setRoute(d, "one", route);
+    certificates(d);
+    const w = running(d);
+    try {
+      const old = grant(d, "one").ticket,
+        checked = verify(d, old)!,
+        before = await w.launch(old);
+      if (how.startsWith("the")) {
+        end(d, "one");
+        setRoute(d, "one", { ...route, mission: "next" });
+        // No grant for the new assignment yet, so nothing may open a session of it.
+        expect(await w.turn(issue(d, checked))).toBe(401);
+      }
+      const ticket = grant(d, "one").ticket,
+        key = await w.launch(ticket),
+        files = () => ["agents", "tickets"].flatMap((s) => readdirSync(join(d, s)).map((f) => readFileSync(join(d, s, f), "utf8"))),
+        now = files();
+      const late = issue(d, checked);
+      expect([await w.turn(before), await w.turn(late), await w.turn(key)]).toEqual([401, 401, 200]);
+      release(d, checked);
+      expect(await w.turn(key)).toBe(200);
+      expect(await w.turn(await w.launch(ticket))).toBe(200);
+      for (const what of ["launch", "end"]) expect(await w.call(what, old)).toBe(401);
+      expect(await w.turn(key)).toBe(200);
+      expect(files()).toEqual(now);
+    } finally {
+      await w.stop();
+    }
+  });
+
 test("a refusal by the proxy itself blocks no login, and an answer that stopped early is counted", async () => {
   const d = dir();
   setup(d, [{ name: "a", provider: "codex" }]);
   setRoute(d, "builder", route);
-  const key = issue(d, "builder");
-  let refuse = true;
   certificates(d);
+  const key = session(d, "builder");
+  let refuse = true;
   const proxy = Bun.serve({
     tls: serverTLS(d),
     hostname: "127.0.0.1",
@@ -497,7 +563,7 @@ function trial() {
   setup(d, [{ name: "a", provider: "codex" }]);
   certificates(d);
   setRoute(d, "builder", route);
-  const key = issue(d, "builder");
+  const key = session(d, "builder");
   const post = (url: URL) =>
     fetch(url + "v1/responses", {
       tls: clientTLS(d),

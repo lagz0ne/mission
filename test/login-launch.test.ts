@@ -152,9 +152,10 @@ test("one profile comes and goes, and the other keeps its files, its grant and i
   setRoute(w.services, "two", route);
   await w.give("two");
   expect(await turn("two")).toBe(200);
-  const two = () => [...files(w.side), ...files(w.services)].filter(([f]) => /(^|\/)two(\/|$)/.test(f)),
+  const two = () =>
+      [...files(w.side), ...files(w.services)].filter(([f, text]) => /(^|\/)two(\/|$)/.test(f) || (f.startsWith("tickets") && text.includes('"two"'))),
     before = two();
-  expect(before.map(([f]) => f)).toEqual(["grants/two", "profiles/two/config.toml", "profiles/two/layer-ca.pem", "agents/two", "tickets/two"]);
+  expect(before.map(([f]) => f)).toEqual(["grants/two", "profiles/two/config.toml", "profiles/two/layer-ca.pem", "agents/two", expect.stringMatching(/^tickets\//)]);
 
   await w.give("one");
   expect(await turn("one")).toBe(200);

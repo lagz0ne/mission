@@ -23,7 +23,9 @@ const block = (d: string, login: string) => join(d, "blocked", valid(login).toLo
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
 export const clearBlock = (d: string, login: string) => rmSync(block(d, login));
 const keyPath = (d: string, key: string) => join(d, "keys", digest(key));
-const ticketPath = (d: string, agent: string) => join(d, "tickets", valid(agent));
+// Named by the hash of the ticket, not by the agent: what acts on one ticket can never touch the next one of that name.
+const ticketPath = (d: string, hash: string) => join(d, "tickets", hash);
+const hashed = /^[a-f0-9]{64}$/;
 function checkLogins(logins: Login[]) {
   if (!Array.isArray(logins) || !logins.length || logins.some((l) => l.provider !== "codex"))
     throw Error("Codex only. Claude logins are refused.");
@@ -61,42 +63,77 @@ export function setRoute(d: string, agent: string, route: Route) {
     throw Error("End the old agent key before changing its assignment.");
   save(path, JSON.stringify({ ...current, id: prior?.id ?? random() }));
 }
+/** One ticket of one assignment, as it was when it was checked. Nothing below looks the agent's name up again. */
+type Granted = { agent: string; id: string; ticket: string };
+/** A file of ours, or null when there is none. One that cannot be read is an error: it may still be there. */
+function found<T>(path: string) {
+  try {
+    return JSON.parse(read(path)) as T;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+/** Whether this ticket and its assignment are still there. Neither comes back once it is gone. */
+function live(d: string, g: Granted) {
+  const saved = found<Granted>(ticketPath(d, g.ticket));
+  return !!g.id && saved?.agent === g.agent && saved.id === g.id && found<Granted>(routePath(d, g.agent))?.id === g.id;
+}
+/** What a ticket opens, or null. A session key opens nothing. */
+export function verify(d: string, ticket: string | null): Granted | null {
+  const hash = digest(ticket ?? ""),
+    saved = found<Granted>(ticketPath(d, hash));
+  if (!saved) return null;
+  const g = { agent: saved.agent, id: saved.id, ticket: hash };
+  return live(d, g) ? g : null;
+}
 // Only the caller receives the plaintext. Each process of an agent has a key of its own: Paseo starts a second
 // app-server to list the models, and that one must not end the key of the turn that runs.
-export function issue(d: string, agent: string) {
-  const { id } = JSON.parse(read(routePath(d, agent)));
-  const key = agent + "." + random();
-  save(keyPath(d, key), JSON.stringify({ agent, id }));
+export function issue(d: string, g: Granted) {
+  const key = g.agent + "." + random();
+  save(keyPath(d, key), JSON.stringify(g));
   return key;
 }
 export const expire = (d: string, key: string) => rmSync(keyPath(d, key), { force: true });
+/** Ends a ticket. That one step ends its sessions too: a session works only while its ticket is there. */
+export function release(d: string, { ticket }: Pick<Granted, "ticket">) {
+  rmSync(ticketPath(d, ticket), { force: true });
+  sweep(d);
+}
+/** Removes the files of sessions whose ticket is gone. They are dead already, so a failure here changes nothing. */
+function sweep(d: string) {
+  try {
+    for (const f of readdirSync(join(d, "keys")).filter((f) => hashed.test(f))) {
+      // A concurrent builder can close its own session while we walk the directory.
+      const g = found<Granted>(join(d, "keys", f));
+      if (g && !found(ticketPath(d, String(g.ticket)))) rmSync(join(d, "keys", f), { force: true });
+    }
+  } catch {
+    console.error("old-sessions-not-removed");
+  }
+}
+function revoke(d: string, agent: string) {
+  for (const ticket of readdirSync(join(d, "tickets")).filter((f) => hashed.test(f)))
+    if (found<Granted>(ticketPath(d, ticket))?.agent === agent) rmSync(ticketPath(d, ticket), { force: true });
+}
 // What the builder's launcher holds for one assignment. The operator hands it over once. Only its hash stays here,
-// in a file of its own: a builder that gives it up never writes a route.
+// in a file of its own: a builder that gives it up never writes a route. It takes the place of the one before, whose
+// sessions end.
 export function grant(d: string, agent: string, port = LAYER) {
   const { id } = JSON.parse(read(routePath(d, agent)));
-  const ticket = agent + "." + random();
+  const ticket = agent + "." + random(),
+    ca = read(join(d, "layer-ca.pem"));
   privateDir(join(d, "tickets"));
-  save(ticketPath(d, agent), JSON.stringify({ id, ticket: digest(ticket) }));
-  return { agent, owner: statSync(d).uid, port, ca: read(join(d, "layer-ca.pem")), ticket };
+  revoke(d, agent);
+  save(ticketPath(d, digest(ticket)), JSON.stringify({ agent, id }));
+  sweep(d);
+  return { agent, owner: statSync(d).uid, port, ca, ticket };
 }
 // Without its route no key or ticket works, also when the same name gets a route again: that one has a new id.
 export function end(d: string, agent: string) {
   rmSync(routePath(d, agent));
-  release(d, agent);
-}
-/** Ends the ticket and every session of an assignment. The route stays the operator's. */
-function release(d: string, agent: string) {
-  rmSync(ticketPath(d, agent), { force: true });
-  for (const f of readdirSync(join(d, "keys"))) {
-    const path = join(d, "keys", f);
-    // A concurrent builder can expire its own key while we walk the directory.
-    if (!/^[a-f0-9]{64}$/.test(f)) continue;
-    try {
-      if (JSON.parse(read(path)).agent === agent) rmSync(path, { force: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-  }
+  revoke(d, agent);
+  sweep(d);
 }
 function bearer(headers: Headers) {
   if (
@@ -117,22 +154,10 @@ function bearer(headers: Headers) {
 function lookup(d: string, key: string | null) {
   if (!key) return null;
   try {
-    const { agent, id } = JSON.parse(read(keyPath(d, key)));
-    const saved = JSON.parse(read(routePath(d, agent)));
-    return id && saved.id === id ? checked(d, saved) : null;
+    const g = JSON.parse(read(keyPath(d, key))) as Granted;
+    return live(d, g) ? checked(d, JSON.parse(read(routePath(d, g.agent)))) : null;
   } catch {
     return null;
-  }
-}
-/** The assignment that a ticket opens, or "". A session key opens none. */
-function ticketed(d: string, ticket: string | null) {
-  const agent = ticket?.split(".")[0] ?? "";
-  if (!ticket || !agent) return "";
-  try {
-    const saved = JSON.parse(read(ticketPath(d, agent)));
-    return saved.ticket === digest(ticket) && saved.id && saved.id === JSON.parse(read(routePath(d, agent))).id ? agent : "";
-  } catch {
-    return "";
   }
 }
 // All that a builder can ask of the services. Routes, blocks, logins and counts have no call here.
@@ -143,11 +168,17 @@ function builderCall(d: string, call: string, token: string | null) {
     expire(d, token);
     return done();
   }
-  const agent = ticketed(d, token);
-  if (!agent) return local(401, "unauthorized");
-  if (call === "launch") return Response.json({ key: issue(d, agent) }, { headers: { "cache-control": "no-store" } });
-  release(d, agent);
-  return done();
+  const g = verify(d, token);
+  if (!g) return local(401, "unauthorized");
+  if (call === "end") {
+    release(d, g);
+    return done();
+  }
+  const key = issue(d, g);
+  // The operator can end or replace the grant while the key is written. The key is dead then: say so.
+  if (live(d, g)) return Response.json({ key }, { headers: { "cache-control": "no-store" } });
+  expire(d, key);
+  return local(401, "unauthorized");
 }
 const local = (code: number, mark: string) =>
   Response.json({ error: { type: mark, message: "Mission " + mark } }, { status: code, headers: { "x-mission": mark } });
