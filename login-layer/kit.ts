@@ -26,7 +26,7 @@ import {
   setup,
   start,
 } from "./layer.ts";
-import { childProcess, explain, privateDir, PROXY, save, valid } from "./common.ts";
+import { childProcess, explain, locked, privateDir, PROXY, save, valid } from "./common.ts";
 
 const binHash = "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572";
 const read = (f: string) => readFileSync(f, "utf8");
@@ -168,16 +168,16 @@ async function main() {
     case "route": {
       const [project, mission, role, login, ...models] = args;
       if (!project || !mission || !role || !login) throw Error("Expected agent, project, mission, role, login and models.");
-      setRoute(d, id, { project, mission, role, login: login === "-" ? "" : login, models });
+      await locked(d, () => setRoute(d, id, { project, mission, role, login: login === "-" ? "" : login, models }));
       break;
     }
     case "grant":
       // It holds the ticket. Keep it off screens and out of transcripts.
       if (process.stdout.isTTY) throw Error("Pipe the grant into the builder's launcher.");
-      console.log(JSON.stringify(grant(d, id)));
+      console.log(JSON.stringify(await locked(d, () => grant(d, id))));
       break;
     case "end":
-      end(d, id);
+      await locked(d, () => end(d, id));
       break;
     case "clear":
       clearBlock(d, id);

@@ -127,7 +127,7 @@ export function grant(d: string, agent: string, port = LAYER) {
   revoke(d, agent);
   save(ticketPath(d, digest(ticket)), JSON.stringify({ agent, id }));
   sweep(d);
-  return { agent, owner: statSync(d).uid, port, ca, ticket };
+  return { agent, owner: statSync(d).uid, port, ca, ticket, made: Date.now() };
 }
 // Without its route no key or ticket works, also when the same name gets a route again: that one has a new id.
 // One that was cut short after the route went is run again: it ends what is left.

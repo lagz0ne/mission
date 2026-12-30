@@ -3,12 +3,12 @@
 import { X509Certificate } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { childProcess, explain, privateDir, save, valid } from "./common.ts";
+import { childProcess, explain, locked, privateDir, save, valid } from "./common.ts";
 
 // As in layer.ts: React Native's types would give another signal.
 declare const AbortSignal: { timeout(ms: number): Request["signal"] };
 
-type Grant = { agent: string; owner: number; port: number; ca: string; ticket: string };
+type Grant = { agent: string; owner: number; port: number; ca: string; ticket: string; made: number };
 const read = (f: string) => readFileSync(f, "utf8");
 const grantPath = (d: string, agent: string) => join(d, "grants", valid(agent));
 
@@ -16,7 +16,7 @@ function checked(agent: string, text: string): Grant {
   let g;
   try {
     g = JSON.parse(text) as Grant;
-    if (!Number.isInteger(g.port) || !Number.isInteger(g.owner) || !new X509Certificate(g.ca).ca) throw Error();
+    if (!Number.isInteger(g.port) || !Number.isInteger(g.owner) || !Number.isInteger(g.made) || !new X509Certificate(g.ca).ca) throw Error();
   } catch {
     throw Error("Expected a grant from the operator.");
   }
@@ -27,12 +27,16 @@ function granted(d: string, agent: string) {
   if (!existsSync(grantPath(d, agent))) throw Error("No grant for " + agent + ". Ask the operator for one.");
   return checked(agent, read(grantPath(d, agent)));
 }
-export function accept(d: string, agent: string, text: string) {
+export async function accept(d: string, agent: string, text: string) {
   const path = grantPath(d, agent),
     g = checked(agent, text);
   if (g.owner === process.getuid?.()) throw Error("The services run in this account, so a builder can read the logins. Move them to a separate OS account.");
-  privateDir(join(d, "grants"));
-  save(path, JSON.stringify(g));
+  await locked(d, () => {
+    privateDir(join(d, "grants"));
+    // The operator's newest grant ended the ones before it. An older one that comes in late is dead.
+    if (existsSync(path) && granted(d, agent).made > g.made) throw Error("A newer grant for " + agent + " is here already. It stays.");
+    save(path, JSON.stringify(g));
+  });
 }
 
 async function call(g: Grant, what: "launch" | "close" | "end", token: string) {
@@ -60,7 +64,10 @@ export async function end(d: string, agent: string) {
   const g = granted(d, agent),
     { status } = await call(g, "end", g.ticket);
   if (status !== 204 && status !== 401) throw Error("The login layer could not end the grant. It still works: run end again.");
-  rmSync(grantPath(d, agent));
+  // A newer grant can have come in while the layer answered. It is not the one that ended.
+  await locked(d, () => {
+    if (existsSync(grantPath(d, agent)) && granted(d, agent).ticket === g.ticket) rmSync(grantPath(d, agent));
+  });
 }
 
 export const profile = (port: number) => `model_provider = "mission_layer"
@@ -141,7 +148,7 @@ async function main() {
   const [task, id = "", ...args] = process.argv.slice(2);
   switch (task) {
     case "accept":
-      accept(d, valid(id), await Bun.stdin.text());
+      await accept(d, valid(id), await Bun.stdin.text());
       break;
     case "entry":
       granted(d, id);

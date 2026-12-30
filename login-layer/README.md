@@ -61,7 +61,7 @@ sudo -u "$services_account" "$ctl" grant trial | sudo -u "$builder_account" "$si
 sudo -u "$builder_account" "$side/launch" entry trial
 ```
 
-`accept` refuses a grant from its own account: there a builder could read the logins. A new grant for the same profile takes the place of the old one and ends its sessions, so give it between turns.
+`accept` refuses a grant from its own account: there a builder could read the logins. A new grant for the same profile takes the place of the old one and ends its sessions, so give it between turns. `accept` and `end` can run at the same time: the newest grant stays. `accept` refuses a grant that is older than the one it has. If the services' clock was set back, run `"$side/launch" end trial` first, then hand over a new grant.
 
 Merge the object printed by `entry` into **agents.providers** in Mission's Paseo settings, preserving its other entries. It supplies `layer-trial`, enabled, extending `codex`, with command `["<side>/launch", "run", "trial"]` and `CODEX_HOME=<side>/profiles/trial`. The output fills in absolute paths. Reload daemon settings (`reloadDaemonConfig`), confirm the provider and choose **layer-trial/gpt-6.3-astra** for just the assigned doer in **auto-review** mode. The alias names the assignment. Anyone using that alias gets its route. The second allowed model is for Codex approval reviews. The scratch test verified the mode and ordinary turns, without triggering an actual guardian review. The client's model list can include models outside this route.
 

@@ -387,7 +387,7 @@ test("a ticket starts and ends sessions of its own assignment only, and reaches 
   try {
     const one = grant(d, "one"),
       two = grant(d, "two");
-    expect(one).toEqual({ agent: "one", owner: process.getuid!(), port: 18316, ca: clientTLS(d).ca.toString(), ticket: expect.any(String) });
+    expect(one).toEqual({ agent: "one", owner: process.getuid!(), port: 18316, ca: clientTLS(d).ca.toString(), ticket: expect.any(String), made: expect.any(Number) });
     for (const [, text] of state()) for (const g of [one, two]) expect(text).not.toContain(g.ticket.split(".")[1]!);
 
     const before = state(),

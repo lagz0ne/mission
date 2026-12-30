@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { locked } from "../login-layer/common.ts";
 import { end, grant, release, setRoute, setup, start, verify } from "../login-layer/layer.ts";
 
 const from = join(import.meta.dir, "../login-layer"),
@@ -227,6 +228,119 @@ test("a revocation that the services could not make keeps the grant, and the nex
   expect(await w.launch(["end", "one"])).toEqual({ code: 0, out: "", err: "" });
   expect([existsSync(local), await w.turn(s.key)]).toEqual([false, 401]);
   expect((await s.stop()).err).toBe("");
+}, 30000);
+
+// The layer answers an end late. Meanwhile the operator hands over the next grant.
+for (const when of ["before", "after"] as const)
+  test("a newer grant that comes in while the old one ends stays and works: " + when + " the layer ends it", async () => {
+    const w = world(),
+      local = () => JSON.parse(readFileSync(join(w.side, "grants", "one"), "utf8")).ticket;
+    setRoute(w.services, "one", route);
+    let newer = "";
+    const replace = async () => {
+      const g = grant(w.services, "one", w.layer.port);
+      newer = g.ticket;
+      expect((await w.launch(["accept", "one"], json(g))).code).toBe(0);
+    };
+    const slow = Bun.serve({
+      tls: { key: readFileSync(join(w.services, "layer.key")), cert: readFileSync(join(w.services, "layer.pem")) },
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        if (when === "before") await replace();
+        const { status } = await fetch(w.layer.url + "builder/end", {
+          method: "POST",
+          tls: { ca: readFileSync(join(w.services, "layer-ca.pem"), "utf8") },
+          headers: { authorization: req.headers.get("authorization")! },
+        });
+        if (when === "after") await replace();
+        return new Response(null, { status });
+      },
+    });
+    undo.push(() => slow.stop(true));
+    const old = grant(w.services, "one", slow.port!);
+    await w.launch(["accept", "one"], json(old));
+    expect(await w.launch(["end", "one"])).toEqual({ code: 0, out: "", err: "" });
+    expect(newer).not.toBe("");
+    expect(local()).toBe(newer);
+    expect(JSON.parse((await w.launch(["run", "one", "app-server"])).out).turn).toBe(200);
+  }, 30000);
+
+test("a newer grant stays when an older one comes in after it", async () => {
+  const w = world();
+  setRoute(w.services, "one", route);
+  const older = { ...grant(w.services, "one", w.layer.port), made: 1000 },
+    newer = { ...grant(w.services, "one", w.layer.port), made: 1001 };
+  expect((await w.launch(["accept", "one"], json(newer))).code).toBe(0);
+  expect(await w.launch(["accept", "one"], json(older))).toEqual({ code: 1, out: "", err: "A newer grant for one is here already. It stays." });
+  expect(JSON.parse((await w.launch(["run", "one", "app-server"])).out).turn).toBe(200);
+}, 30000);
+
+test("a newer grant and an end take turns at the file, and neither waits for the other's network or input", async () => {
+  const w = world(),
+    file = join(w.side, "grants", "one"),
+    next = () => json(grant(w.services, "one", w.layer.port));
+  setRoute(w.services, "one", route);
+  const old = JSON.parse(next());
+  await w.launch(["accept", "one"], json(old));
+  // This test holds the lock, as a launch that is in the middle of its accept does.
+  const holder = Bun.spawn(["flock", join(w.side, "lock"), "sh", "-c", "echo held; read x"], { stdin: "pipe", stdout: "pipe" });
+  undo.push(() => holder.kill("SIGKILL"));
+  await holder.stdout.getReader().read();
+  const ending = w.launch(["end", "one"]);
+  while (verify(w.services, old.ticket)) await Bun.sleep(10);
+  // The layer has ended the old grant, and end waits at the file. The holder writes the newer one.
+  await Bun.sleep(300);
+  expect(JSON.parse(readFileSync(file, "utf8")).ticket).toBe(old.ticket);
+  const newer = next();
+  writeFileSync(file, newer);
+  const accepting = w.launch(["accept", "one"], next());
+  await Bun.sleep(300);
+  expect(readFileSync(file, "utf8")).toBe(newer);
+  holder.stdin.end();
+  expect((await ending).code).toBe(0);
+  expect((await accepting).code).toBe(0);
+  expect(JSON.parse((await w.launch(["run", "one", "app-server"])).out).turn).toBe(200);
+
+  // An accept that still waits for its input holds nobody up.
+  const waiting = Bun.spawn([join(w.side, "launch"), "accept", "one"], { stdin: "pipe", stdout: "ignore", stderr: "ignore", env: { PATH: "/usr/bin:/bin" } });
+  undo.push(() => waiting.kill("SIGKILL"));
+  expect(await w.launch(["end", "one"])).toEqual({ code: 0, out: "", err: "" });
+  expect(existsSync(file)).toBe(false);
+}, 30000);
+
+test("the operator's commands take turns, so a newer grant leaves one live ticket", async () => {
+  const w = world();
+  setRoute(w.services, "one", route);
+  const old = grant(w.services, "one", w.layer.port),
+    before = files(w.services);
+  for (const command of [["grant", "one"], ["end", "one"], ["route", "two", "toy", "two", "doer", "a", "gpt-5.4"]]) {
+    const holder = Bun.spawn(["flock", join(w.services, "lock"), "sh", "-c", "echo held; read x"], { stdin: "pipe", stdout: "pipe" });
+    undo.push(() => holder.kill("SIGKILL"));
+    await holder.stdout.getReader().read();
+    let over = false;
+    const asked = w.control(...command).then((r) => ((over = true), r));
+    await Bun.sleep(500);
+    expect(over).toBe(false);
+    if (command[0] === "grant") {
+      expect(files(w.services).filter(([f]) => f !== "lock")).toEqual(before);
+      expect(verify(w.services, old.ticket)).toBeTruthy();
+    }
+    holder.stdin.end();
+    expect((await asked).code).toBe(0);
+    if (command[0] === "grant") {
+      expect(verify(w.services, old.ticket)).toBeFalsy();
+      expect(readdirSync(join(w.services, "tickets")).length).toBe(1);
+    }
+  }
+
+  // Without its turn a command does nothing.
+  const holder = Bun.spawn(["flock", join(w.services, "lock"), "sh", "-c", "echo held; read x"], { stdin: "pipe", stdout: "pipe" });
+  undo.push(() => holder.kill("SIGKILL"));
+  await holder.stdout.getReader().read();
+  let ran = false;
+  await expect(locked(w.services, () => (ran = true), 0)).rejects.toThrow("Another command is still at work here.");
+  expect(ran).toBe(false);
 }, 30000);
 
 test("codex does not start without a session, and a version needs none", async () => {

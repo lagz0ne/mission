@@ -1,6 +1,7 @@
 // Used by the operator's services and by the builder's launcher. Each side installs its own copy.
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 export const LAYER = 18316,
   PROXY = 18317;
@@ -18,6 +19,18 @@ export function save(path: string, value: string) {
   const tmp = path + "." + random();
   writeFileSync(tmp, value, { mode: 0o600, flag: "wx" });
   renameSync(tmp, path);
+}
+/** One command at a time changes the files of this folder. The work is short and never waits: no network, no input. */
+export async function locked<T>(d: string, work: () => T, seconds = 10): Promise<T> {
+  const file = openSync(join(d, "lock"), "a", 0o600);
+  try {
+    // flock locks the open file, so the lock stays ours after it exits, until we close the file or die.
+    const child = Bun.spawn(["flock", "-w", String(seconds), "3"], { stdio: ["ignore", "ignore", "ignore", file] });
+    if ((await child.exited) !== 0) throw Error("Another command is still at work here. Try again.");
+    return work();
+  } finally {
+    closeSync(file);
+  }
 }
 export async function childProcess(binary: string, args: string[], env: Record<string, string>, cwd: string, quiet = false) {
   const io = quiet ? "ignore" : "inherit";
