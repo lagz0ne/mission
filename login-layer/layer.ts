@@ -38,27 +38,72 @@ const append = (d: string, file: string, row: object) =>
 const read = (path: string) => readFileSync(path, "utf8");
 const block = (d: string, login: string) => join(d, "blocked", valid(login).toLowerCase());
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
-// What counts is one letter for each login, outside that folder: b is blocked, c is clear. Nothing else means clear, also
-// no file at all. It is written over in place, so a cut never leaves half of it, and a full disk does not stop it.
+/* Whether a login may be used is kept beside that folder, in the kit itself:
+ *   block-<login>               b or c, blocked or clear, and the number of its last clear. Nothing else means clear.
+ *   pending-<login>.<number>.<id>   one request at the proxy, noted before it goes: w while it waits, then d for done, or
+ *                               1 or 3 for a refusal with 401 or 403.
+ * A refusal is written into the note that is open since then, so no other write is needed to keep it. A w that no running
+ * request owns had an end that nobody saw. A clear covers each w with a lower number, and removes the refusals. */
 const statePath = (d: string, login: string) => join(d, "block-" + valid(login).toLowerCase());
-function put(fd: number, state: "b" | "c") {
-  writeSync(fd, state, 0);
-  ftruncateSync(fd, 1);
-  fsyncSync(fd);
+type State = { blocked: boolean; clears: number };
+type Note = { file: string; clears: number; text: string };
+/** Over what is there, in one short write: a cut leaves the old text or the new one. */
+function put(fd: number, text: string) {
+  writeSync(fd, text, 0);
+  ftruncateSync(fd, text.length);
+  // A done that a power cut takes back leaves a doubt, never a use.
+  if (text !== "d") fsyncSync(fd);
 }
-/** What it says, whole: more than one letter is no state. */
-function letter(fd: number) {
-  const bytes = new Uint8Array(2);
-  return new TextDecoder().decode(bytes.subarray(0, readSync(fd, bytes, 0, 2, 0)));
-}
-function setState(d: string, login: string, state: "b" | "c") {
-  const fd = openSync(statePath(d, login), constants.O_RDWR | constants.O_CREAT, 0o600);
+/** New and removed names are on the disk too. */
+function syncFolder(d: string) {
+  const fd = openSync(d, "r");
   try {
-    put(fd, state);
+    fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
 }
+/** The state, or null when it says nothing sure. It must be writable too, or nobody could block the login. */
+function stateOf(d: string, login: string): State | null {
+  let fd;
+  try {
+    fd = openSync(statePath(d, login), "r+");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+  try {
+    const [, letter, clears] = /^([bc])(\d{0,15})$/.exec(readFileSync(fd, "utf8")) ?? [];
+    return letter ? { blocked: letter === "b", clears: Number(clears) } : null;
+  } finally {
+    closeSync(fd);
+  }
+}
+function setState(d: string, login: string, { blocked, clears }: State) {
+  const fd = openSync(statePath(d, login), constants.O_RDWR | constants.O_CREAT, 0o600);
+  try {
+    put(fd, (blocked ? "b" : "c") + (clears || ""));
+  } finally {
+    closeSync(fd);
+  }
+  syncFolder(d);
+}
+function notesOf(d: string, login: string) {
+  const start = "pending-" + valid(login).toLowerCase() + ".";
+  return readdirSync(d).flatMap((file): Note[] => {
+    const clears = file.startsWith(start) && /^(\d{1,15})\.[0-9a-f]{64}$/.exec(file.slice(start.length))?.[1];
+    if (!clears) return [];
+    try {
+      return [{ file, clears: Number(clears), text: read(join(d, file)) }];
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+      throw error;
+    }
+  });
+}
+const refusal = (n: Note) => n.text === "1" || n.text === "3";
+/** Whether this note still leaves the login in doubt. */
+const open = (n: Note, state: State | null) => n.text !== "d" && !(n.text === "w" && state && n.clears < state.clears);
 /** Whether this login has a marker in the folder. An error means that nobody knows: the folder is gone, or this account
  * cannot list it or look inside. A plain check of the marker would call that absent. */
 function marked(d: string, login: string) {
@@ -66,30 +111,66 @@ function marked(d: string, login: string) {
   lstatSync(marker, { throwIfNoEntry: false });
   return readdirSync(dirname(marker)).includes(basename(marker));
 }
-/** Null for a blocked login. For a clear one its state, open for writing: so a refusal can be noted, whatever happens to
- * the folders until then. An error means that nobody knows, or that a refusal could not be noted. */
-function openClear(d: string, login: string) {
-  if (marked(d, login)) return null;
-  const fd = openSync(statePath(d, login), "r+");
-  let state = "";
+/** Lets one request of a clear login go on: its note, open for writing. Null for a blocked login. An error means that
+ * nobody knows, or that the request could not be noted. `mine` are the notes of requests that this layer still has. */
+function admit(d: string, login: string, mine: Set<string>) {
+  const notes = notesOf(d, login);
+  if (notes.some(refusal) || marked(d, login)) return null;
+  const state = stateOf(d, login);
+  if (state?.blocked) return null;
+  if (!state || notes.some((n) => !mine.has(n.file) && open(n, state))) throw Error("Unknown block state.");
+  const file = "pending-" + valid(login).toLowerCase() + "." + state.clears + "." + random(),
+    fd = openSync(join(d, file), "wx+", 0o600);
   try {
-    state = letter(fd);
-    if (state === "c") return fd;
-  } finally {
-    if (state !== "c") closeSync(fd);
+    put(fd, "w");
+    syncFolder(d);
+    // The operator can clear or block in between. Then this note has the wrong number.
+    const now = stateOf(d, login);
+    if (now?.blocked !== false || now.clears !== state.clears) throw Error("The block state changed.");
+  } catch (error) {
+    closeSync(fd);
+    rmSync(join(d, file), { force: true });
+    throw error;
   }
-  if (state === "b") return null;
-  throw Error("Unknown block state.");
+  return { file, fd };
 }
-/** Only the operator clears. A cut at any step leaves the login blocked, and the same command finishes the work. */
+/** Whether a refusal of this login is the first since the last clear. In doubt it is. */
+function isNews(d: string, login: string) {
+  try {
+    return !notesOf(d, login).some(refusal) && !stateOf(d, login)?.blocked;
+  } catch {
+    return true;
+  }
+}
+/** Moves what a note or a marker says into the state. Under the operator's lock, and from what is on the disk by then:
+ * so it never undoes a clear. */
+function settle(d: string, login: string) {
+  const refused = notesOf(d, login).filter(refusal);
+  if (!refused.length && !marked(d, login)) return;
+  setState(d, login, { blocked: true, clears: stateOf(d, login)?.clears ?? 0 });
+  try {
+    if (refused[0]) writeFileSync(block(d, login), "40" + refused[0].text, { mode: 0o600, flag: "wx" });
+  } catch {
+    /* It is there already, or the folder is not in order. The state says it. */
+  }
+  for (const { file } of refused) rmSync(join(d, file), { force: true });
+}
+/** Only the operator clears, under the lock. A cut or an error at any step leaves the login blocked, and the same command
+ * finishes the work. After the last step nothing from before it is left that could block the login again. */
 export function clearBlock(d: string, login: string) {
   const known = [...loginsOf(d)].some((l) => l.toLowerCase() === valid(login).toLowerCase());
-  const marker = marked(d, login);
+  const marker = marked(d, login),
+    notes = notesOf(d, login),
+    state = stateOf(d, login);
   if (!known && !marker) throw Error("No login " + login + ".");
-  if (!marker && existsSync(statePath(d, login)) && read(statePath(d, login)) === "c") throw Error("No block for " + login + ".");
-  setState(d, login, "b");
+  if (!marker && state?.blocked === false && !notes.some((n) => open(n, state))) throw Error("No block for " + login + ".");
+  const clears = 1 + Math.max(state?.clears ?? 0, ...notes.map((n) => n.clears));
+  setState(d, login, { blocked: true, clears });
   rmSync(block(d, login), { force: true });
-  setState(d, login, "c");
+  // A request that still waits keeps its note, so that a later refusal has its place.
+  for (const { file, text } of notes) if (text !== "w") rmSync(join(d, file), { force: true });
+  syncFolder(d);
+  setState(d, login, { blocked: false, clears });
 }
 const keyPath = (d: string, key: string) => join(d, "keys", digest(key));
 // Named by the hash of the ticket, not by the agent: what acts on one ticket can never touch the next one of that name.
@@ -114,7 +195,7 @@ export function setup(d: string, logins: Login[]) {
     if (!existsSync(file)) writeFileSync(file, random(), { mode: 0o600, flag: "wx" });
   }
   for (const { name } of logins)
-    if (!before.includes(name.toLowerCase()) && !existsSync(statePath(d, name))) setState(d, name, "c");
+    if (!before.includes(name.toLowerCase()) && !existsSync(statePath(d, name))) setState(d, name, { blocked: false, clears: 0 });
   save(join(d, "logins.json"), JSON.stringify(logins));
 }
 function checked(d: string, r: Route) {
@@ -402,43 +483,17 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       proxy.pinned.equals(peer.raw) ? undefined : Error("Unexpected proxy certificate."),
   };
   const limits = queueReader(d, base, tls);
-  // Logins that refused while their state could not be written. The next request tries again.
-  const unsaved = new Map<string, number>();
-  /** Blocks a login, and says whether that is news. The state counts. The marker says which refusal it was, and holds the
-   * block if the state cannot be written. */
-  const saveBlock = (login: string, status: number, fd?: number) => {
-    let news = !unsaved.has(login);
-    unsaved.set(login, status);
+  // Notes of requests that have no answer yet. A new layer has none: what it finds then belongs to nobody.
+  const mine = new Set<string>();
+  const settled = async (login: string) => {
     try {
-      writeFileSync(block(d, login), String(status), { mode: 0o600, flag: "wx" });
-    } catch {
-      /* It is there already, or the folder is not in order. */
-    }
-    try {
-      if (fd !== undefined) {
-        news &&= letter(fd) !== "b";
-        put(fd, "b");
-      }
-      const [now, held] = [statSync(statePath(d, login), { throwIfNoEntry: false }), fd !== undefined && fstatSync(fd)];
-      // Without the file that was open, the one that has its name now must say it too.
-      if (!held || now?.ino !== held.ino || now.dev !== held.dev) setState(d, login, "b");
-      unsaved.delete(login);
-    } catch {
-      console.error("block-not-saved");
-    }
-    return news;
-  };
-  /** A marker without the state, as an older kit or a cut leaves it: the state must say it too, before the folder can get
-   * lost. Under the operator's lock, so that it never undoes a clear. */
-  const adopt = async (login: string) => {
-    try {
-      if (existsSync(statePath(d, login)) && read(statePath(d, login)) === "b") return;
-      await locked(d, () => marked(d, login) && setState(d, login, "b"), 2);
+      if (!isNews(d, login) && !notesOf(d, login).some(refusal)) return;
+      await locked(d, () => settle(d, login), 2);
     } catch {
       console.error("block-not-saved");
     }
   };
-  return Bun.serve({
+  const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
     tls: { key: read(join(d, "layer.key")), cert: layer.leaf },
@@ -489,22 +544,32 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         const value = req.headers.get(k);
         if (value) headers.set(k, value);
       }
-      const refused = unsaved.get(login);
-      if (refused) {
-        saveBlock(login, refused);
-        return local(403, "blocked");
-      }
-      let state: number | null;
+      let note: ReturnType<typeof admit>;
       try {
-        state = openClear(d, login);
+        note = admit(d, login, mine);
       } catch {
         console.error("block-state-unknown");
         return local(503, "block-state-unknown");
       }
-      if (state === null) {
-        await adopt(login);
+      if (!note) {
+        await settled(login);
         return local(403, "blocked");
       }
+      const { file, fd } = note;
+      mine.add(file);
+      /** The request has its answer. This goes into the open note, so it needs no right on any folder. */
+      const answered = (text: "d" | "1" | "3") => {
+        try {
+          put(fd, text);
+          mine.delete(file);
+          if (text === "d") rmSync(join(d, file), { force: true });
+        } catch {
+          // A w or a d that stays is in doubt after a restart at most. A refusal that cannot be noted is in doubt now.
+          if (text !== "d") mine.delete(file);
+        } finally {
+          closeSync(fd);
+        }
+      };
       server.timeout(req, 0);
       const timeout = new AbortController();
       const abort = () => timeout.abort();
@@ -531,16 +596,20 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
           body: JSON.stringify({ ...body, model: login + "/" + model }),
         });
       } catch {
-        closeSync(state);
+        answered("d");
         clearTimeout(firstTimer);
         return failedStart();
       }
       const { status } = response;
       const id = trace.exec(response.headers.get("x-cpa-trace-id") ?? "")?.[1];
       // The proxy names a trace once it has picked a login. Without one it refused the layer itself, and no login is to blame.
-      const refusal = (status === 401 || status === 403) && !!id;
-      const news = refusal && saveBlock(login, status, state);
-      closeSync(state);
+      const refused = (status === 401 || status === 403) && !!id;
+      let news = false;
+      if (refused) {
+        news = isNews(d, login);
+        answered(status === 401 ? "1" : "3");
+        await settled(login);
+      } else answered("d");
       const out = new Headers();
       for (const [k, v] of response.headers)
         if (limitField.test(k) || k === "content-type" || k === "x-cpa-trace-id") out.set(k, v);
@@ -649,4 +718,13 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       );
     },
   });
+  // The port is ours, so no other layer has requests. Notes that no longer say anything can go.
+  for (const login of loginsOf(d))
+    try {
+      const state = stateOf(d, login);
+      for (const n of notesOf(d, login)) if (state && !open(n, state)) rmSync(join(d, n.file), { force: true });
+    } catch {
+      /* They do no harm. */
+    }
+  return server;
 }
