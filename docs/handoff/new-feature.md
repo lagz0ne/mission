@@ -35,10 +35,11 @@ The human chose Astra high as lead, Opus high as doer and Astra high as reviewer
 - Baseline routing and profile selection at `4bcfeafa935c59708ce962e8a227eec8e10b8471`. 125 tests passed with stand-ins.
 
 ## In flight
-Check `mission ledger mission/new-feature --verify` for isolate first. The launcher split is local at `bdfce742`.
+Check `mission ledger mission/new-feature --verify` for block-state first. Clear must survive restart and preserve live requests.
+Isolate passed Astra review at `e5f4a90f`. The human's three fixes cover reassignment, grant order and flock on both sides.
 
 ## Next steps
-1. Check the clean commit and Astra verdict before accepting isolate. A real OS account and systemd remain untested.
+1. Check Astra’s verdict at the ready SHA for block-state. Ship with isolate and verify both on main before route.
 2. For route, see the archive evidence on that leg. Verify both CLIProxyAPI 8.1.40 hashes in `login-layer/prepare.sh`.
 3. Capture outcomes in route, enforce profile selection in profiles, expose counts in stats and verify before ship.
 
@@ -46,6 +47,7 @@ Check `mission ledger mission/new-feature --verify` for isolate first. The launc
 - None.
 
 ## Traps
+- A real second OS account and systemd remain untested. Run clear in the same service context as the layer.
 - The old trial ended Dec 30 at 07:08 UTC per mission/mediator-2 login-layer-live. Its permission does not transfer.
 - Live host, service owner and sign-in procedure are unknown. Confirm with the operator before proposing a live rollout.
 
