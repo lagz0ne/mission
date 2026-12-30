@@ -563,20 +563,39 @@ function first() {
     end(d, "one");
     setRoute(d, "one", { ...route, mission: "second", login: "b" });
   };
-  /** A pipe to put in the place of the route, or of the ticket. Whoever reads it gets the text of now, and only once
-   * `then` stands in its place. So the next reading always finds the next thing. */
-  const pipe = (then: string, more = "", at = path) => {
+  /** Runs these calls of the layer, as the operator's own process, at the moment that the layer next reads this file.
+   * A pipe takes the place of the file. Its reader waits until the calls are done, and still gets the text of before.
+   * "cut" is an end that stopped after the route went. With `swept` false the operator has not removed dead sessions yet. */
+  const during = (at: string, calls: [keyof typeof import("../login-layer/layer.ts") | "cut", ...unknown[]][], swept = true) => {
     const scene = dir(),
       now = join(scene, "now"),
+      own = join(scene, "own"),
       fifo = join(scene, "fifo"),
-      own = join(scene, "own");
-    writeFileSync(now, readFileSync(at));
-    // The writer keeps a name of its own for the pipe, because the other one moves away.
+      script = join(scene, "operator.ts");
+    writeFileSync(now, readFileSync(at), { mode: 0o600 });
+    // The writer keeps a name of its own for the pipe, because the other one takes the file's place.
     execFileSync("mkfifo", [own]);
     linkSync(own, fifo);
-    const child = Bun.spawn(["sh", "-c", 'exec 3>"$1"; mv "$2" "$3"; ' + more + ' cat "$4" >&3', "sh", own, then, at, now], { stdio: ["ignore", "ignore", "inherit"] });
+    writeFileSync(
+      script,
+      `import { closeSync, copyFileSync, cpSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
+const [own, now, at, layer, d, calls, swept] = process.argv.slice(2), text = readFileSync(now), pipe = openSync(own, "w");
+try {
+  copyFileSync(now, now + "-back");
+  renameSync(now + "-back", at);
+  cpSync(d + "/keys", now + "-keys", { recursive: true });
+  const operator = { ...(await import(layer)), cut: (d, agent) => rmSync(d + "/agents/" + agent) };
+  for (const [name, ...args] of JSON.parse(calls)) operator[name](d, ...args);
+  if (swept === "false") cpSync(now + "-keys", d + "/keys", { recursive: true });
+  writeSync(pipe, text);
+} finally {
+  closeSync(pipe);
+}`,
+    );
+    const child = Bun.spawn([process.execPath, script, own, now, at, join(import.meta.dir, "../login-layer/layer.ts"), d, json(calls), String(swept)], { stdio: ["ignore", "ignore", "inherit"] });
     children.push(child);
-    return { fifo, read: child.exited };
+    renameSync(fifo, at);
+    return child.exited;
   };
   const children: Bun.Subprocess[] = [];
   const stop = async () => {
@@ -586,57 +605,101 @@ function first() {
     await layer.stop(true);
     await proxy.stop(true);
   };
-  return { d, path, ticket, key, asked, arrived: arrived.promise, head, tail, layer, counts, reuse, pipe, stop };
+  return { d, path, ticket, key, asked, arrived: arrived.promise, head, tail, layer, counts, reuse, during, stop };
 }
 
-test("one snapshot serves a request, also when its name is used again right after that reading", async () => {
-  const w = first();
-  try {
-    const next = join(dir(), "next");
-    writeFileSync(next, json({ ...JSON.parse(readFileSync(w.path, "utf8")), mission: "second", login: "b", id: "0".repeat(64) }));
-    // The first reading is for the stranger check, the second lets the request in. Any later one finds the mission second.
-    const admit = w.pipe(next, 'rm "$(dirname "$3")"/../tickets/*;'),
-      gate = w.pipe(admit.fifo);
-    renameSync(gate.fifo, w.path);
-    const request = await slowPost(w.d, w.layer.port!, w.key);
-    expect(await gate.read).toBe(0);
-    request.send();
-    await w.arrived;
-    expect(await admit.read).toBe(0);
-    expect(JSON.parse(readFileSync(w.path, "utf8")).mission).toBe("second");
-    expect(readdirSync(join(w.d, "tickets"))).toEqual([]);
-    w.head.resolve(200);
-    w.tail.resolve();
-    expect(await request.has("response.completed")).toBe(200);
-    request.close();
-    expect(w.asked).toEqual(["a/gpt-5.4"]);
-    expect(w.counts()).toEqual([["a", "first", 5]]);
-  } finally {
-    await w.stop();
-  }
-}, 30000);
+// The last check before the proxy reads the session, the route and the ticket, and the operator works in between. What
+// goes on must have been valid together: nothing of before joined to something of after.
+const a = { ...route, mission: "first" },
+  b = { ...a, login: "b" },
+  paused = { ...a, login: "" },
+  second = { ...b, mission: "second" };
+type Change = Parameters<ReturnType<typeof first>["during"]>[1];
+const again: Change[number] = ["grant", "one"],
+  ends: Change[number] = ["end", "one"],
+  to = (r: typeof route): Change[number] => ["setRoute", "one", r];
+for (const [what, before, file, calls, status, login, swept] of [
+  // The ticket ends first, and then the route changes. The old ticket and the new login never were valid together.
+  ...(["key", "ticket", "route"] as const).flatMap((file) => [
+    ["active, new grant, then login b", a, file, [again, to(b)], 401],
+    ["active, new grant, then paused", a, file, [again, to(paused)], 401],
+    ["paused, new grant, then login b", paused, file, [again, to(b)], 401],
+    ["paused, new grant", paused, file, [again], 401],
+    ["active, new grant", a, file, [again], 401],
+    ["active, the name is used again", a, file, [ends, to(second)], 401],
+    ["active, the name is used again with a grant", a, file, [ends, to(second), again], 401],
+    ["paused, the name is used again with a grant", paused, file, [ends, to(second), again], 401],
+    ["active, the assignment ends", a, file, [ends], 401],
+  ]),
+  // The same with the dead session still there. Then the ticket itself must be missed, and it is: also a ticket that was
+  // read just before it ended goes on only with the route from before that.
+  ...(["key", "route", "ticket"] as const).flatMap((file) =>
+    ([
+      ["active, new grant, then login b, session not removed yet", a, [again, to(b)]],
+      ["paused, new grant, then login b, session not removed yet", paused, [again, to(b)]],
+      ["active, the name is used again, session not removed yet", a, [ends, to(second), again]],
+    ] as [string, typeof route, Change][]).map(([what, before, calls]) =>
+      file !== "ticket" ? [what, before, file, calls, 401, "", false] : before === a ? [what, before, file, calls, 200, "a", false] : [what, before, file, calls, 503, "", false],
+    ),
+  ),
+  ["active, an end that was cut short, then the name is used again", a, "key", [["cut", "one"], to(second)], 401, "", false],
+  // The ticket stays, so the request may go on, with the route as it was at the one moment that it was read.
+  ["active, login b after the route is read", a, "route", [to(b)], 200, "a"],
+  ["active, paused after the route is read", a, "route", [to(paused)], 200, "a"],
+  ["paused, login b after the route is read", paused, "route", [to(b)], 503],
+  ["active, login b before the route is read", a, "key", [to(b)], 200, "b"],
+  ["active, paused before the route is read", a, "key", [to(paused)], 503],
+  ["paused, login b before the route is read", paused, "key", [to(b)], 200, "b"],
+  // By now the route has been read: only the ticket's end counts.
+  ["active, login b while the ticket is read", a, "ticket", [to(b)], 200, "a"],
+] as [string, typeof route, "key" | "ticket" | "route", Change, number, string?, boolean?][])
+  test("one snapshot of what is valid together, at the reading of the " + file + ": " + what, async () => {
+    const w = first();
+    try {
+      setRoute(w.d, "one", before);
+      const at = { key: join(w.d, "keys", readdirSync(join(w.d, "keys"))[0]!), ticket: join(w.d, "tickets", readdirSync(join(w.d, "tickets"))[0]!), route: w.path }[file];
+      // The check for strangers comes first. It is over when its reading is.
+      const gate = w.during(w.path, []),
+        request = await slowPost(w.d, w.layer.port!, w.key);
+      expect(await gate).toBe(0);
+      const change = w.during(at, calls, swept);
+      w.head.resolve(200);
+      w.tail.resolve();
+      request.send();
+      expect(await request.has(status === 200 ? "response.completed" : "\r\n\r\n")).toBe(status);
+      expect(await change).toBe(0);
+      request.close();
+      expect(w.asked).toEqual(login ? [login + "/gpt-5.4"] : []);
+      expect(w.counts()).toEqual(login ? [[login, "first", 5]] : []);
+      expect(readdirSync(join(w.d, "blocked"))).toEqual([]);
+      for (const f of ["alerts.jsonl", "limits.jsonl"]) if (!login) expect(existsSync(join(w.d, f))).toBe(false);
+    } finally {
+      await w.stop();
+    }
+  }, 30000);
 
-test("one snapshot is of the ticket's own assignment: the name is used again between the ticket and the route", async () => {
+test("one snapshot of what is valid together: a session that closes, or a file that cannot be read, lets nothing in", async () => {
   const w = first();
   try {
-    const next = join(dir(), "next"),
-      at = join(w.d, "tickets", readdirSync(join(w.d, "tickets"))[0]!);
-    writeFileSync(next, json({ ...JSON.parse(readFileSync(w.path, "utf8")), mission: "second", login: "b", id: "0".repeat(64) }));
-    // The reading that lets the request in still finds the ticket, and then the route of the mission second.
-    const admit = w.pipe(next, 'mv "$3" ' + w.path + ";", at),
-      gate = w.pipe(admit.fifo, "", at);
-    renameSync(gate.fifo, at);
-    const request = await slowPost(w.d, w.layer.port!, w.key);
-    expect(await gate.read).toBe(0);
-    w.head.resolve(200);
-    w.tail.resolve();
-    request.send();
-    expect(await request.has("\r\n\r\n")).toBe(401);
-    expect(await admit.read).toBe(0);
-    request.close();
-    expect(JSON.parse(readFileSync(w.path, "utf8")).mission).toBe("second");
+    const ask = async (change: () => Promise<number>) => {
+      const gate = w.during(w.path, []),
+        request = await slowPost(w.d, w.layer.port!, w.key);
+      expect(await gate).toBe(0);
+      const changed = change();
+      request.send();
+      const status = await request.has("\r\n\r\n");
+      expect(await changed).toBe(0);
+      request.close();
+      return status;
+    };
+    for (const folder of ["agents", "tickets", "keys"]) {
+      expect(await ask(async () => (chmodSync(join(w.d, folder), 0), 0))).toBe(401);
+      chmodSync(join(w.d, folder), 0o700);
+    }
+    expect(await ask(() => w.during(w.path, [["expire", w.key]]))).toBe(401);
     expect(w.asked).toEqual([]);
     expect(w.counts()).toEqual([]);
+    expect(readdirSync(join(w.d, "blocked"))).toEqual([]);
   } finally {
     await w.stop();
   }
@@ -655,12 +718,9 @@ for (const [what, change, status, asked] of [
   test("one snapshot lets a request in once its body is there: " + what, async () => {
     const w = first();
     try {
-      const same = join(dir(), "same");
-      writeFileSync(same, readFileSync(w.path));
-      const gate = w.pipe(same);
-      renameSync(gate.fifo, w.path);
-      const request = await slowPost(w.d, w.layer.port!, w.key);
-      expect(await gate.read).toBe(0);
+      const gate = w.during(w.path, []),
+        request = await slowPost(w.d, w.layer.port!, w.key);
+      expect(await gate).toBe(0);
       // A stranger is sent away before its body comes.
       const stranger = await slowPost(w.d, w.layer.port!, "one." + "0".repeat(64));
       expect(await stranger.has("unauthorized")).toBe(401);

@@ -74,13 +74,15 @@ function found<T>(path: string) {
     throw error;
   }
 }
-/** The assignment of this ticket, or null when either is gone: neither comes back. The route is read once, and what is
- * returned is what was checked. A second read can find the next assignment of that name. */
+/** The assignment of this ticket, or null when they are not valid together. The route is read once, and what is returned is
+ * what was checked. The ticket is looked for after that. It was made before `g` was read, and it never comes back once
+ * it is gone. So a ticket that is there now was also there at the moment of the route: that is the moment they share.
+ * The other way round, the operator could end the ticket and then change the login in between. */
 function live(d: string, g: Granted) {
-  const saved = found<Granted>(ticketPath(d, g.ticket));
-  if (!g.id || saved?.agent !== g.agent || saved.id !== g.id) return null;
   const route = found<Route & { id: string }>(routePath(d, g.agent));
-  return route?.id === g.id ? route : null;
+  if (!g.id || route?.id !== g.id) return null;
+  const saved = found<Granted>(ticketPath(d, g.ticket));
+  return saved?.agent === g.agent && saved.id === g.id ? route : null;
 }
 /** What a ticket opens, or null. A session key opens nothing. */
 export function verify(d: string, ticket: string | null): Granted | null {
@@ -172,11 +174,14 @@ function bearer(headers: Headers) {
     return null;
   return /^Bearer ([a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-f0-9]{64})$/i.exec(headers.get("authorization") ?? "")?.[1] ?? null;
 }
+/** The route of this session, at one moment when the session, its ticket and the assignment were all valid. Whatever
+ * cannot be read or does not agree gives null. */
 function lookup(d: string, key: string | null) {
   if (!key) return null;
   try {
     const route = live(d, JSON.parse(read(keyPath(d, key))) as Granted);
-    return route && checked(d, route);
+    // As with the ticket: a session that is still there was there at the moment of the route.
+    return route && found(keyPath(d, key)) ? checked(d, route) : null;
   } catch {
     return null;
   }
@@ -347,8 +352,9 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         return local(400, "bad-request");
       }
       if (!body || body.stream !== true) return local(400, "stream-required");
-      // The body can take long, and the grant can end meanwhile. The request is let in here, on this one reading of its
-      // assignment: the login, the block and the counts all use it. Nothing waits between here and the proxy.
+      // The body can take long, and the operator can change things meanwhile. The request is let in here, at the moment
+      // that lookup finds. The login, the block and the counts all use the route of that moment, and nothing waits
+      // between here and the proxy. What the operator does later is for the next request.
       const route = lookup(d, key);
       if (!route) return local(401, "unauthorized");
       const { login, project, mission, role } = route;
