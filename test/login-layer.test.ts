@@ -1238,7 +1238,7 @@ test("block kept: the layer notes a marker without undoing a clear that comes fi
     } finally {
       operator.kill();
     }
-    expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c1");
+    expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c");
     expect(w.asked).toEqual([]);
   } finally {
     await w.stop();
@@ -1498,7 +1498,7 @@ for (const late of [200, 401])
     }
   }, 30000);
 
-test("clear is final for a request that still waits, also when the layer dies before the answer", async () => {
+test("clear is final for what came before it: a request that still waits is in doubt when the layer dies before the answer", async () => {
   const w = accounts();
   try {
     await w.fresh();
@@ -1506,43 +1506,355 @@ test("clear is final for a request that still waits, also when the layer dies be
     await answer(0, 401);
     expect(await w.control("clear", "a")).toEqual(done);
     expect(w.notes()).toEqual(["a:w"]);
-    // It dies without an answer. The note is older than the clear, so the new layer drops it.
+    expect(await w.both()).toEqual(free);
+    // It dies without an answer. Nobody saw how the request ended, and the clear did not know either.
     await w.fresh();
     await answer(1, 200).catch(() => "cut");
-    expect(w.notes()).toEqual([]);
-    expect(await w.both()).toEqual(free);
+    for (const step of [() => {}, w.fresh]) {
+      await step();
+      expect(await w.both()).toEqual({ a: bad, b: 200 });
+    }
+    expect(await w.control("clear", "a")).toEqual(done);
+    await w.fresh();
+    expect([await w.both(), w.notes()]).toEqual([free, []]);
   } finally {
     await w.stop();
   }
 });
 
-test("clear is final: a request whose note is written across it does not go on", async () => {
+test("clear is final: a request whose note is written across one that fails does not go on", async () => {
   const w = accounts();
   try {
     // The clear comes after the layer has read the state and just before it makes the second note.
     await w.fresh(`const fs = require("node:fs"), real = fs.openSync;
 let notes = 0;
 fs.openSync = (path, ...rest) => {
-  if (String(path).includes("/pending-") && rest[0] === "wx+" && ++notes === 2) {
+  if (String(path).includes("/note-") && rest[0] === "wx+" && ++notes === 2) {
     const { exitCode } = Bun.spawnSync([process.execPath, "-e", ${json(
-      `const { clearBlock } = await import(${json(join(import.meta.dir, "../login-layer/layer.ts"))}); clearBlock(${json(w.d)}, "a");`,
+      `const fs = require("node:fs"), rm = fs.rmSync;
+fs.rmSync = (path, ...rest) => { if (String(path).endsWith("/clearing-a")) throw Error("EIO"); return rm(path, ...rest); };
+const { clearBlock } = await import(${json(join(import.meta.dir, "../login-layer/layer.ts"))});
+try { clearBlock(${json(w.d)}, "a"); } catch { process.exit(7); }`,
     )}]);
-    if (exitCode !== 0) process.exit(9);
+    if (exitCode !== 7) process.exit(9);
   }
   return real(path, ...rest);
 };`);
     const head = Promise.withResolvers<number>();
     w.proxy.answer = () => head.promise;
     const waits = w.ask("a");
+    waits.catch(() => {});
     while (!w.asked.length) await Bun.sleep(5);
     w.proxy.answer = () => 200;
     expect((await w.ask("a")).slice(0, 2)).toEqual([503, bad]);
-    expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c1");
+    expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c");
     expect([w.asked.length, w.notes()]).toEqual([1, ["a:w"]]);
     head.resolve(200);
     expect((await waits)[0]).toBe(200);
+    expect(await w.both()).toEqual({ a: bad, b: 200 });
+    expect(await w.control("clear", "a")).toEqual(done);
     expect(await w.both()).toEqual(free);
   } finally {
+    await w.stop();
+  }
+});
+
+const layerPath = join(import.meta.dir, "../login-layer/layer.ts"),
+  commonPath = join(import.meta.dir, "../login-layer/common.ts");
+/** Counts what this process asks of the disk while `on`, and does `act` at step number `at`: before that step, or after it. */
+const steps = `const fs = require("node:fs"), real = { ...fs };
+let on = false, n = 0, at = 0, after = false, listed = false, seen = false, act = () => {};
+for (const name of ["openSync", "closeSync", "writeSync", "ftruncateSync", "fsyncSync", "readFileSync", "readdirSync", "renameSync", "rmSync", "lstatSync", "statSync", "existsSync"])
+  fs[name] = (...args) => {
+    const hit = on && ++n === at;
+    if (hit && !after) act();
+    const out = real[name](...args);
+    if (on && name === "readdirSync" && out.includes("logins.json")) listed = true;
+    if (on && name === "readFileSync" && String(args[0]).includes("/pending-")) seen = true;
+    if (hit && after) act();
+    return out;
+  };
+`;
+/** The operator's clear of login a in a process of its own, with this done at one step. It says at the end which step was the last. */
+function clearing(d: string, at: number, act: string, after = false) {
+  const script = `${steps}
+const { clearBlock } = await import(${json(layerPath)}), { locked } = await import(${json(commonPath)});
+at = ${at}; after = ${after}; act = () => { ${act} };
+let code = 0;
+await locked(${json(d)}, () => { on = true; try { clearBlock(${json(d)}, "a"); } catch (e) { code = 1; } finally { on = false; } });
+real.writeSync(1, "steps " + n + "\\n");
+process.exit(code);`;
+  return Bun.spawn([process.execPath, "-e", script], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+}
+/** Whether the process came to this step. */
+const reached = (text: string, at: number) => Number(/steps (\d+)/.exec(text)![1]) >= at;
+
+for (const after of [false, true])
+  test("at every step of a clear a fault leaves the login stopped, or the clear done: a fault " + (after ? "after" : "before") + " the step", async () => {
+    const w = accounts();
+    const ends = { failed: 0, done: 0 };
+    try {
+      for (let at = 1; ; at++) {
+        // All that a clear can find: a state, a marker, a refusal in a note, and a request that nobody has any more.
+        await w.refuse("a", 403);
+        for (const text of ["1", "w"]) writeFileSync(join(w.d, "pending-a.1-1." + (text === "w" ? "a" : "b").repeat(64)), text, { mode: 0o600 });
+        const child = clearing(w.d, at, 'throw Object.assign(Error("EIO: made up"), { code: "EIO" });', after),
+          said = await new Response(child.stdout).text(),
+          code = await child.exited;
+        if (!reached(said, at)) {
+          expect(code).toBe(0);
+          break;
+        }
+        ends[code ? "failed" : "done"]++;
+        for (const step of [() => {}, w.restart]) {
+          await step();
+          const now = await w.both();
+          expect([at, now.b]).toEqual([at, 200]);
+          if (code) expect([at, now.a]).not.toEqual([at, 200]);
+          else expect([at, now.a]).toEqual([at, 200]);
+        }
+        if (code) clearBlock(w.d, "a");
+        expect([at, await w.both(), w.notes()]).toEqual([at, free, []]);
+      }
+      expect(ends.failed).toBeGreaterThan(20);
+      expect(ends.done).toBeGreaterThan(0);
+    } finally {
+      await w.stop();
+    }
+  }, 240000);
+
+test("at every step of a clear a new request is sent away, or its refusal stays", async () => {
+  const w = accounts();
+  const ends = { away: 0, refused: 0, stay: 0 };
+  try {
+    await w.fresh();
+    // One request waits all the time, so the clear has a note to look at.
+    const long = Promise.withResolvers<number>();
+    w.proxy.answer = () => long.promise;
+    const waits = w.ask("a");
+    waits.catch(() => {});
+    while (!w.asked.length) await Bun.sleep(5);
+    w.proxy.answer = () => 403;
+    for (let at = 1; ; at++) {
+      const child = clearing(w.d, at, 'real.writeSync(1, listed ? "read\\n" : "not read\\n"); real.readSync(0, new Uint8Array(1));'),
+        out = child.stdout.getReader();
+      let said = new TextDecoder().decode((await out.read()).value);
+      const before = w.asked.length;
+      let over = false;
+      const asked = w.ask("a").finally(() => (over = true));
+      // Its answer is written into its note by now. The rest waits for the operator's lock.
+      while (!over && !w.notes().includes("a:3")) await Bun.sleep(5);
+      child.stdin.write("x");
+      child.stdin.end();
+      for (let part; !(part = await out.read()).done; ) said += new TextDecoder().decode(part.value);
+      expect([at, await child.exited]).toEqual([at, 0]);
+      const [status, mark] = await asked,
+        sent = w.asked.length > before;
+      ends[sent ? "refused" : "away"]++;
+      if (!reached(said, at)) {
+        expect(sent).toBe(true);
+        break;
+      }
+      // Once the clear has read the notes, it knows nothing of this refusal, and leaves it.
+      const stays = sent && !said.startsWith("not");
+      if (sent) expect([at, status, mark]).toEqual([at, 403, "blocked"]);
+      else expect([[503, bad], [403, "blocked"]]).toContainEqual([status, String(mark)]);
+      w.proxy.answer = () => 200;
+      if (stays) {
+        expect([at, await w.both(), w.states()[0]]).toEqual([at, onlyA, "b"]);
+        clearBlock(w.d, "a");
+        ends.stay++;
+      }
+      expect([at, await w.both(), w.notes()]).toEqual([at, free, ["a:w"]]);
+      w.proxy.answer = () => 403;
+    }
+    expect(ends.away).toBeGreaterThan(10);
+    expect(ends.stay).toBeGreaterThan(5);
+    long.resolve(200);
+    expect((await waits)[0]).toBe(200);
+    expect(w.notes()).toEqual([]);
+  } finally {
+    await w.stop();
+  }
+}, 240000);
+
+test("at every step of a clear the refusal of a request that waited stays, or the clear has read it", async () => {
+  const w = accounts();
+  const ends = { read: 0, stay: 0 };
+  try {
+    await w.fresh();
+    for (let at = 1; ; at++) {
+      const late = Promise.withResolvers<number>(),
+        before = w.asked.length;
+      w.proxy.answer = () => late.promise;
+      const asked = w.ask("a");
+      while (w.asked.length === before) await Bun.sleep(5);
+      const child = clearing(w.d, at, 'real.writeSync(1, seen ? "seen\\n" : "not seen\\n"); real.readSync(0, new Uint8Array(1));'),
+        out = child.stdout.getReader();
+      let said = new TextDecoder().decode((await out.read()).value);
+      late.resolve(403);
+      // Past its last step the clear holds no lock, and the refusal can be in the state by now.
+      while (!w.notes().includes("a:3") && w.states()[0] !== "b") await Bun.sleep(5);
+      // The layer closes the note right after that.
+      await Bun.sleep(20);
+      child.stdin.write("x");
+      child.stdin.end();
+      for (let part; !(part = await out.read()).done; ) said += new TextDecoder().decode(part.value);
+      const code = await child.exited;
+      expect([at, (await asked)[0]]).toEqual([at, 403]);
+      w.proxy.answer = () => 200;
+      const last = !reached(said, at),
+        stays = last || !said.startsWith("not");
+      ends[stays ? "stay" : "read"]++;
+      for (const step of [() => {}, w.restart]) {
+        await step();
+        expect([at, code, await w.both()]).toEqual([at, 0, stays ? onlyA : free]);
+      }
+      if (stays) clearBlock(w.d, "a");
+      expect([at, await w.both(), w.notes()]).toEqual([at, free, []]);
+      if (last) break;
+    }
+    expect(ends.read).toBeGreaterThan(5);
+    expect(ends.stay).toBeGreaterThan(10);
+  } finally {
+    await w.stop();
+  }
+}, 240000);
+
+for (const whole of [true, false])
+  test("at every step of an admission " + (whole ? "a clear leaves the refusal of the request alone" : "a clear that fails is seen, or the refusal of the request stays"), async () => {
+    const w = accounts(),
+      arm = join(w.d, "arm");
+    const ends = { away: 0, refused: 0 };
+    try {
+      // The clear runs at one step of the layer, from its first look until the answer is in the note.
+      const clear = `const fs = require("node:fs"), rm = fs.rmSync;
+fs.rmSync = (path, ...rest) => { if (${!whole} && String(path).endsWith("/clearing-a")) throw Error("EIO"); return rm(path, ...rest); };
+const { clearBlock } = await import(${json(layerPath)});
+clearBlock(${json(w.d)}, "a");`;
+      await w.fresh(`${steps}
+const lstat = fs.lstatSync, write = fs.writeSync, arm = ${json(arm)};
+act = () => {
+  on = false;
+  const { exitCode } = Bun.spawnSync([process.execPath, "-e", ${json(clear)}], { stderr: "ignore" });
+  real.writeFileSync(arm, "exit " + exitCode);
+};
+fs.lstatSync = (path, ...rest) => {
+  if (String(path).endsWith("/clearing-a") && !on && real.existsSync(arm) && !real.readFileSync(arm, "utf8").startsWith("exit")) {
+    at = Number(real.readFileSync(arm, "utf8"));
+    real.rmSync(arm);
+    n = 0;
+    on = true;
+  }
+  return lstat(path, ...rest);
+};
+fs.writeSync = (fd, text, ...rest) => {
+  const out = write(fd, text, ...rest);
+  if (text === "3") on = false;
+  return out;
+};`);
+      const long = Promise.withResolvers<number>();
+      w.proxy.answer = () => long.promise;
+      const waits = w.ask("a");
+      waits.catch(() => {});
+      while (!w.asked.length) await Bun.sleep(5);
+      for (let at = 1; ; at++) {
+        w.proxy.answer = () => 403;
+        writeFileSync(arm, String(at));
+        const before = w.asked.length,
+          [status, mark] = await w.ask("a"),
+          sent = w.asked.length > before;
+        if (!existsSync(arm)) break;
+        expect([at, readFileSync(arm, "utf8")]).toEqual([at, whole ? "exit 0" : "exit 1"]);
+        rmSync(arm);
+        ends[sent ? "refused" : "away"]++;
+        expect([at, status, mark]).toEqual(sent ? [at, 403, "blocked"] : [at, 503, bad]);
+        w.proxy.answer = () => 200;
+        const now = await w.both();
+        expect([at, now.b]).toEqual([at, 200]);
+        if (sent) expect([at, now.a]).toEqual([at, "blocked"]);
+        else expect([at, now.a]).toEqual([at, bad]);
+        clearBlock(w.d, "a");
+        expect([at, await w.both(), w.notes()]).toEqual([at, free, ["a:w"]]);
+      }
+      expect(ends.refused).toBeGreaterThan(whole ? 20 : 0);
+      if (whole) expect(ends.away).toBe(0);
+      else expect(ends.away).toBeGreaterThan(10);
+      long.resolve(200);
+      expect((await waits)[0]).toBe(200);
+    } finally {
+      await w.stop();
+    }
+  }, 240000);
+
+for (const status of [401, 403])
+  for (const call of ["writeSync", "fsyncSync"])
+    test(`block noted: a ${status} after a clear stops the login although its note cannot take it: ${call} fails`, async () => {
+      const w = accounts(),
+        broken = join(w.d, "broken");
+      try {
+        // The disk fails for what the layer writes into an open note, as long as this file is there.
+        await w.fresh(`const fs = require("node:fs"), write = fs.writeSync, sync = fs.fsyncSync;
+let last = "";
+const fail = () => { throw Object.assign(Error("EIO: made up"), { code: "EIO" }); };
+const bad = () => (last === "1" || last === "3") && fs.existsSync(${json(broken)});
+fs.writeSync = (fd, text, ...rest) => { last = text; if (${json(call)} === "writeSync" && bad()) fail(); return write(fd, text, ...rest); };
+fs.fsyncSync = (fd) => { if (${json(call)} === "fsyncSync" && bad()) fail(); return sync(fd); };`);
+        for (const restart of [false, true]) {
+          const answer = await pair(w);
+          await answer(0, 403);
+          expect(await w.control("clear", "a")).toEqual(done);
+          expect([await w.both(), w.notes()]).toEqual([free, ["a:w"]]);
+          writeFileSync(broken, "");
+          const before = w.asked.length;
+          await answer(1, status);
+          const stopped = async () => {
+            const now = await w.both();
+            expect([now.a === 200, now.b]).toEqual([false, 200]);
+          };
+          await stopped();
+          rmSync(broken);
+          if (restart) {
+            await w.fresh();
+            await stopped();
+          }
+          expect(w.asked.slice(before)).not.toContain("a/gpt-5.4");
+          // The operator can clear at once, with or without the restart.
+          expect(await w.control("clear", "a")).toEqual(done);
+          expect([await w.both(), w.notes()]).toEqual([free, []]);
+        }
+        await w.fresh();
+        expect(await w.both()).toEqual(free);
+      } finally {
+        await w.stop();
+      }
+    });
+
+test("clear is final: one that loses its folder right after it wrote clear has not cleared", async () => {
+  const w = accounts();
+  try {
+    await w.refuse("a", 403);
+    // Real rights this time. The state says clear, and the last step fails.
+    const child = clearing(w.d, 0, "");
+    child.stdin.end();
+    expect(await child.exited).toBe(0);
+    await w.refuse("a", 403);
+    const script = `const fs = require("node:fs"), write = fs.writeSync;
+fs.writeSync = (fd, text, ...rest) => { const n = write(fd, text, ...rest); if (/^c/.test(text)) fs.chmodSync(${json(w.d)}, 0o500); return n; };
+const { clearBlock } = await import(${json(layerPath)});
+try { clearBlock(${json(w.d)}, "a"); } catch (e) { process.exit(e.code === "EACCES" ? 7 : 8); }`;
+    expect(await Bun.spawn([process.execPath, "-e", script]).exited).toBe(7);
+    expect(w.states()).toEqual(["c", "c"]);
+    chmodSync(w.d, 0o700);
+    for (const step of [() => {}, w.fresh]) {
+      await step();
+      expect(await w.both()).toEqual({ a: bad, b: 200 });
+    }
+    expect(await w.control("clear", "a")).toEqual(done);
+    await w.fresh();
+    expect(await w.both()).toEqual(free);
+  } finally {
+    chmodSync(w.d, 0o700);
     await w.stop();
   }
 });
