@@ -107,14 +107,24 @@ const born = (pid: number | string) =>
       fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     return ["Z", "X"].includes(fields[0]!) ? "" : fields[19]!;
   });
-/** Whether the layer that made this note still has it open. It closes it only after the answer is written or lost. */
+/** Whether the layer that made this note still has it open for writing. It closes it only after the answer is written or
+ * lost. The same layer also reads notes, and one that is only read says nothing of a request. */
 function waiting(d: string, file: string) {
   const [, pid, began] = /\.(\d+)-(\d+)\.[0-9a-f]{64}$/.exec(file) ?? [];
   if (!pid || born(pid) !== began) return false;
   return orElse(false, () => {
     const note = statSync(join(d, file)),
-      fds = "/proc/" + pid + "/fd/";
-    return readdirSync(fds).some((n) => orElse(false, () => (({ ino, dev }) => ino === note.ino && dev === note.dev)(statSync(fds + n))));
+      fds = "/proc/" + pid + "/fd";
+    return readdirSync(fds).some((n) =>
+      orElse(false, () => {
+        const { ino, dev } = statSync(join(fds, n));
+        if (ino !== note.ino || dev !== note.dev) return false;
+        // The number can be another file by now, so its rights and its file come from one reading.
+        const info = read("/proc/" + pid + "/fdinfo/" + n),
+          of = /^ino:\s*(\d+)/m.exec(info)?.[1];
+        return (parseInt(/^flags:\s*(\d+)/m.exec(info)![1]!, 8) & 3) !== constants.O_RDONLY && (!of || Number(of) === ino);
+      }),
+    );
   });
 }
 /** The notes of this login. The text is read after the look at the request, so a request that is over has its last one. */

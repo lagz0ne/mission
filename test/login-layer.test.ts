@@ -1415,6 +1415,84 @@ test("block noted: an answer that blames no login leaves nothing in doubt, also 
   }
 }, 30000);
 
+test("clear and an open note: the layer reads a past doubt meanwhile, and one clear is enough", async () => {
+  const w = accounts(),
+    [arm, reading, go] = ["arm", "reading", "go"].map((f) => join(w.d, f)) as [string, string, string];
+  try {
+    // The refusal cannot be written down. Later the layer stands still in the middle of a read of that note.
+    await w.fresh(`const fs = require("node:fs"), real = { ...fs };
+fs.writeSync = (fd, text, ...rest) => {
+  if (text === "3") throw Object.assign(Error("EIO: made up"), { code: "EIO" });
+  return real.writeSync(fd, text, ...rest);
+};
+fs.readFileSync = (path, ...rest) => {
+  if (!String(path).includes("/pending-a.") || !real.existsSync(${json(arm)})) return real.readFileSync(path, ...rest);
+  real.rmSync(${json(arm)});
+  const fd = real.openSync(path, "r");
+  try {
+    real.writeFileSync(${json(reading)}, "");
+    while (!real.existsSync(${json(go)})) Bun.sleepSync(5);
+    return real.readFileSync(fd, ...rest);
+  } finally {
+    real.closeSync(fd);
+  }
+};`);
+    await w.refuse("a", 403);
+    expect([await w.both(), w.notes()]).toEqual([{ a: bad, b: 200 }, ["a:w"]]);
+    writeFileSync(arm, "");
+    const asked = w.ask("a");
+    asked.catch(() => {});
+    while (!existsSync(reading)) await Bun.sleep(5);
+    expect(await w.control("clear", "a")).toEqual(done);
+    expect(w.notes()).toEqual([]);
+    writeFileSync(go, "");
+    await asked;
+    for (const step of [() => {}, w.fresh]) {
+      await step();
+      expect([await w.both(), w.notes()]).toEqual([free, []]);
+    }
+    expect((await w.control("clear", "a")).err).toContain("No block for a.");
+  } finally {
+    await w.stop();
+  }
+});
+
+for (const written of [true, false])
+  test("clear and an open note: a request still waits and its note is read too, then its refusal " + (written ? "is written down" : "cannot be written down"), async () => {
+    const w = accounts(),
+      late = Promise.withResolvers<number>();
+    try {
+      await w.fresh(`const fs = require("node:fs"), real = { ...fs }, held = [];
+fs.writeSync = (fd, text, ...rest) => {
+  if (text === "3" && ${!written}) throw Object.assign(Error("EIO: made up"), { code: "EIO" });
+  return real.writeSync(fd, text, ...rest);
+};
+fs.renameSync = (from, to) => {
+  real.renameSync(from, to);
+  if (String(to).includes("/pending-a.")) held.push(real.openSync(to, "r"));
+};`);
+      w.proxy.answer = () => late.promise;
+      const waits = w.ask("a");
+      waits.catch(() => {});
+      while (!w.asked.length) await Bun.sleep(5);
+      w.proxy.answer = () => 401;
+      expect((await w.ask("a"))[0]).toBe(401);
+      w.proxy.answer = () => 200;
+      expect(await w.control("clear", "a")).toEqual(done);
+      expect([await w.both(), w.notes()]).toEqual([free, ["a:w"]]);
+      late.resolve(403);
+      expect((await waits).slice(0, 2)).toEqual([403, "blocked"]);
+      for (const step of [() => {}, w.fresh]) {
+        await step();
+        expect(await w.both()).toEqual({ a: written ? "blocked" : bad, b: 200 });
+      }
+      expect(await w.control("clear", "a")).toEqual(done);
+      expect([await w.both(), w.notes()]).toEqual([free, []]);
+    } finally {
+      await w.stop();
+    }
+  });
+
 for (const status of [401, 403])
   for (const folder of [false, true])
     test(`clear is final: a ${status} that the state ${folder ? "and the marker" : ""} could not take, then repair and clear at once`, async () => {
