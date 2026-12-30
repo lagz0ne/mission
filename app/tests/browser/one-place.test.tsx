@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { expect, test } from "vite-plus/test";
 
 import type { Login } from "@/paseo/account-contract";
+import { bridge } from "@/paseo/bridge";
 import { githubNow } from "@/paseo/github";
 import { examples, work } from "@/paseo/one-fixtures";
 import { OnePlace } from "@/paseo/one-place";
@@ -20,7 +21,9 @@ import { ReadAccounts } from "@/paseo/one-read";
 import { Rail } from "@/shell/rail";
 
 async function open(state: string) {
-  const scope = await createScope({ capsules: [exits({ store: localStorage })] }).ready;
+  const scope = await createScope({
+    capsules: [exits({ store: localStorage }), bridge.live({ serve: true })],
+  }).ready;
   function Screen() {
     const snapshot = examples[state];
     if (!snapshot) throw Error("missing example");

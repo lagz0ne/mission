@@ -17,6 +17,7 @@ import { page as browser, userEvent } from "vite-plus/test/browser/context";
 
 import { board } from "@/board";
 import { missions, type Mission } from "@/board/contract";
+import { bridge } from "@/paseo/bridge";
 import { routeTree } from "@/routes";
 import { shell } from "@/shell";
 import { Rail } from "@/shell/rail";
@@ -41,7 +42,11 @@ const mission = (slug: string, retired = ""): Mission => ({
 /** A tab on a server with missions a to g, the menu folded (its data-fold), the Rail beside it, on `path`. */
 const open = async (path: string) => {
   const server = await createScope({
-    capsules: [board.live({ serve: true }), memory.server({ services: [board.live] })],
+    capsules: [
+      board.live({ serve: true }),
+      bridge.live({ serve: true }),
+      memory.server({ services: [board.live, bridge.live] }),
+    ],
   }).ready;
   const write = server.controller(missions);
   for (const slug of ["a", "b", "c", "d", "e", "f", "g"]) write.set(mission(slug));
@@ -52,6 +57,7 @@ const open = async (path: string) => {
       exits({ store: localStorage }),
       memory.client({ peer: server }),
       board.live({ read: memory.client }),
+      bridge.live({ read: memory.client }),
       frame,
     ],
   }).ready;
@@ -102,6 +108,7 @@ test("the tab keeps the missions opened last, the latest first, no twice, six at
   await browser.viewport(1440, 900);
 
   const first = await open("/m/demo/a");
+  expect(first.element.querySelector("a[href='/harnesses']")).not.toBeNull();
   const keep = (slug: string) =>
     first.tab.run(first.frame.keepRecent, { input: { project: "demo", slug } });
   expect(await keep("a")).toEqual([{ project: "demo", slug: "a" }]);
