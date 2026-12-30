@@ -1,0 +1,60 @@
+# Mission: new-feature
+
+## Goal
+Give operators one place in Mission to assign accounts to Paseo profiles and check how requests fare.
+Keep agents as the human’s helpers under the existing Paseo model. Extend the login layer and CLIProxyAPI.
+
+## Approved first release
+After both reviews the human approved Q2 A on `mission/new-feature.build` at 2026-12-30 13:00 UTC.
+- An operator explicitly maps each dedicated Codex doer profile to an account for its mission and role.
+- Automatic balancing needs reliable capacity data. Claude, leads and reviewers stay on their current routes.
+- Builders share one OS user and must trust each other. Profile selection does not isolate mutually untrusted builders.
+- Approval covers code, isolated tests and shipping reviewed code. It excludes live setup, sign-ins and login moves.
+
+## Done when
+- The launcher works without access to private service files. Builders cannot read account data, assign routes or clear blocks.
+- Two test profiles reach distinct test destinations through real CLIProxyAPI. Verify the receiving side, not just a prefix.
+- Missing, denied or blocked routes send nothing upstream. A missing or full assigned profile refuses to start without fallback.
+- Adding and removing a profile preserves unrelated Paseo entries. Ending an assignment invalidates it even after name reuse.
+- Reassignment preserves the current stream and its original attribution. It changes the next request and leaves peers alone.
+- Capture profile and account at admission. Count one request across internal retries. Separate local rejections from failures.
+- A success, a rate limit, a failed stream and a local denial yield three forwarded, two failed and one rejected.
+- Kit operators use `control stats` for the past 24 hours or seven days. Retain new counts for seven days.
+- Show cancellations, incomplete and unknown outcomes separately. Exclude credentials, bodies and headers. Never infer capacity.
+- Behavioral evidence, Astra high review and the shipped revision are recorded. Live use needs a separate decision.
+
+# Handoff: mission/new-feature
+
+Written 2026-12-30 by d3919e12-e786-4ed8-908d-e845f65e29ea. Repo: `.` on `m-new-feature`.
+Mission page: `docs/handoff/new-feature.md` above. Leads so far: none before this lead. Do not resume prior leads.
+Doer: 6c4a2cb1-76ce-4622-8ea0-9812544d04df (2026-12-30).
+Reviewer: a89e00b7-c093-474d-8541-1d04e4eb1797 (2026-12-30).
+The human chose Astra high as lead, Opus high as doer and Astra high as reviewer.
+
+## Done
+- Baseline routing and profile selection at `4bcfeafa935c59708ce962e8a227eec8e10b8471`. 125 tests passed with stand-ins.
+
+## In flight
+Check `mission ledger mission/new-feature --verify` for isolate first. The launcher split is local at `bdfce742`.
+
+## Next steps
+1. Check the clean commit and Astra verdict before accepting isolate. A real OS account and systemd remain untested.
+2. For route, see the archive evidence on that leg. Verify both CLIProxyAPI 8.1.40 hashes in `login-layer/prepare.sh`.
+3. Capture outcomes in route, enforce profile selection in profiles, expose counts in stats and verify before ship.
+
+## Waiting on the human
+- None.
+
+## Traps
+- The old trial ended Dec 30 at 07:08 UTC per mission/mediator-2 login-layer-live. Its permission does not transfer.
+- Live host, service owner and sign-in procedure are unknown. Confirm with the operator before proposing a live rollout.
+
+## How
+Use this mission worktree only. Use `bun test` and `bun scripts/build.ts`.
+Follow `CLAUDE.md`. Before each ship run `git fetch` then `git rebase origin/main`. Review the resulting SHA.
+
+## Start here
+1. Read this page, the human notes and `mission road mission/new-feature --all`.
+2. Run `mission ledger mission/new-feature --verify`. Address FAIL or DO first within approved scope.
+3. Run `git log --oneline -10` and `git status --short`.
+4. Confirm approval and the registered doer before assigning build work.
