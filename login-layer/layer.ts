@@ -1,7 +1,7 @@
 // Standalone loopback bridge. One process owns the queue and the per-login block markers.
 import { createHash, X509Certificate } from "node:crypto";
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { LAYER, privateDir, PROXY, random, save, valid } from "./common.ts";
 
 // React Native contributes a different signal type to Request and fetch in the
@@ -22,6 +22,13 @@ const read = (path: string) => readFileSync(path, "utf8");
 const block = (d: string, login: string) => join(d, "blocked", valid(login).toLowerCase());
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
 export const clearBlock = (d: string, login: string) => rmSync(block(d, login));
+/** Whether this login has a marker, from one listing of the folder. An error means that nobody knows: the folder is gone,
+ * or this account cannot list it or look inside. A plain check of the marker would call that absent. */
+function blocked(d: string, login: string) {
+  const marker = block(d, login);
+  lstatSync(marker, { throwIfNoEntry: false });
+  return readdirSync(dirname(marker)).includes(basename(marker));
+}
 const keyPath = (d: string, key: string) => join(d, "keys", digest(key));
 // Named by the hash of the ticket, not by the agent: what acts on one ticket can never touch the next one of that name.
 const ticketPath = (d: string, hash: string) => join(d, "tickets", hash);
@@ -329,6 +336,17 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       proxy.pinned.equals(peer.raw) ? undefined : Error("Unexpected proxy certificate."),
   };
   const limits = queueReader(d, base, tls);
+  // Logins that refused while their marker could not be saved. They are blocked too, and the next request tries again.
+  const unsaved = new Map<string, number>();
+  const saveBlock = (login: string, status: number) => {
+    unsaved.set(login, status);
+    try {
+      if (!blocked(d, login)) writeFileSync(block(d, login), String(status), { mode: 0o600, flag: "wx" });
+      unsaved.delete(login);
+    } catch {
+      console.error("block-not-saved");
+    }
+  };
   return Bun.serve({
     hostname: "127.0.0.1",
     port,
@@ -359,7 +377,6 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       if (!route) return local(401, "unauthorized");
       const { login, project, mission, role } = route;
       if (!login) return local(503, "no-route");
-      const marker = block(d, login);
       const model = body.model;
       if (!route.models.includes(model)) return local(403, "model-denied");
       const level = body.reasoning?.effort;
@@ -381,7 +398,17 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         const value = req.headers.get(k);
         if (value) headers.set(k, value);
       }
-      if (existsSync(marker)) return local(403, "blocked");
+      const refused = unsaved.get(login);
+      if (refused) {
+        saveBlock(login, refused);
+        return local(403, "blocked");
+      }
+      try {
+        if (blocked(d, login)) return local(403, "blocked");
+      } catch {
+        console.error("block-state-unknown");
+        return local(503, "block-state-unknown");
+      }
       server.timeout(req, 0);
       const timeout = new AbortController();
       const abort = () => timeout.abort();
@@ -423,10 +450,14 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
           await response.body?.cancel();
           return local(502, "proxy-refused");
         }
-        if (!existsSync(marker)) {
-          writeFileSync(marker, String(status), { mode: 0o600, flag: "wx" });
-          append(d, "alerts", { login, status, event: "blocked" });
+        let known = unsaved.has(login);
+        try {
+          known ||= blocked(d, login);
+        } catch {
+          /* Not known, so say it. */
         }
+        saveBlock(login, status);
+        if (!known) append(d, "alerts", { login, status, event: "blocked" });
         out.set("x-mission", "blocked");
       }
       if (status === 429) out.set("x-mission", "full");

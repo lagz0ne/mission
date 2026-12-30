@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, linkSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, linkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { connect } from "node:tls";
@@ -838,6 +838,175 @@ test("a revocation says it is done only when the sessions are dead, and can be r
     await w.stop();
   }
 });
+
+/** Logins a and b with a session each, on a proxy that answers with this status and counts what it was asked. */
+function accounts() {
+  const d = dir(),
+    folder = join(d, "blocked"),
+    asked: string[] = [],
+    proxy = { answer: (): number | Promise<number> => 200 };
+  setup(d, ["a", "b"].map((name) => ({ name, provider: "codex" })));
+  setRoute(d, "one", route);
+  setRoute(d, "two", { ...route, login: "b" });
+  certificates(d);
+  const keys = { a: session(d, "one"), b: session(d, "two") };
+  const server = Bun.serve({
+    tls: serverTLS(d),
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      if (req.url.includes("/usage-queue")) return Response.json([]);
+      asked.push(((await req.json()) as { model: string }).model);
+      const answer = "data: " + json({ type: "response.completed", response: { usage: { input_tokens: 5, output_tokens: 2 } } }) + "\n\n";
+      return new Response(answer, { status: await proxy.answer(), headers: { "x-cpa-trace-id": "00000000-0000-4000-8000-" + String(asked.length).padStart(12, "0") } });
+    },
+  });
+  const layer = start(d, 0, server.port!);
+  const ask = async (login: "a" | "b") => {
+    const res = await fetch(layer.url + "v1/responses", {
+      tls: clientTLS(d),
+      method: "POST",
+      headers: { Authorization: "Bearer " + keys[login] },
+      body: json({ model: "gpt-5.4", stream: true }),
+    });
+    return [res.status, res.headers.get("x-mission"), await res.text()] as const;
+  };
+  const written = () => ["usage", "alerts", "limits"].map((f) => (existsSync(join(d, f + ".jsonl")) ? readFileSync(join(d, f + ".jsonl"), "utf8") : ""));
+  const stop = async () => {
+    if (existsSync(folder)) chmodSync(folder, 0o700);
+    await layer.stop(true);
+    await server.stop(true);
+  };
+  return { d, folder, asked, proxy, keys, layer, ask, written, stop };
+}
+const unknown = [503, "block-state-unknown", json({ error: { type: "block-state-unknown", message: "Mission block-state-unknown" } })] as const;
+
+for (const [what, lose, code] of [
+  ["not readable", (f) => chmodSync(f, 0), "EACCES"],
+  ["not listable", (f) => chmodSync(f, 0o300), "EACCES"],
+  ["listable only", (f) => chmodSync(f, 0o600), "EACCES"],
+  ["missing", () => {}, "ENOENT"],
+  ["a file", (f) => writeFileSync(f, ""), "ENOTDIR"],
+] as [string, (folder: string) => void, string][])
+  test("block state that nobody can tell sends nothing on, and comes back as it was: the folder is " + what, async () => {
+    const w = accounts(),
+      away = w.folder + "-away",
+      gone = code !== "EACCES";
+    try {
+      writeFileSync(join(w.folder, "a"), "401", { mode: 0o600 });
+      expect((await w.ask("a"))[1]).toBe("blocked");
+      expect((await w.ask("b"))[0]).toBe(200);
+      const asked = [...w.asked],
+        written = w.written();
+      expect(asked).toEqual(["b/gpt-5.4"]);
+      if (gone) renameSync(w.folder, away);
+      lose(w.folder);
+      // The fixture is real: this account has no way in, as a root account would have.
+      expect(() => (readdirSync(w.folder), statSync(join(w.folder, "a")))).toThrow(code);
+      // The blocked login, and the one that has no block, for as long as it lasts.
+      for (const login of ["a", "b", "a", "b"] as const) expect(await w.ask(login)).toEqual(unknown);
+      expect(w.asked).toEqual(asked);
+      expect(w.written()).toEqual(written);
+      if (gone) {
+        rmSync(w.folder, { force: true });
+        renameSync(away, w.folder);
+      } else chmodSync(w.folder, 0o700);
+      expect((await w.ask("a")).slice(0, 2)).toEqual([403, "blocked"]);
+      expect((await w.ask("b"))[0]).toBe(200);
+      clearBlock(w.d, "a");
+      expect((await w.ask("a"))[0]).toBe(200);
+      expect(w.asked).toEqual([...asked, "b/gpt-5.4", "a/gpt-5.4"]);
+    } finally {
+      await w.stop();
+    }
+  });
+
+test("block state counts any marker of that name, and an empty folder that works lets both logins through", async () => {
+  const w = accounts();
+  try {
+    for (const login of ["a", "b"] as const) expect((await w.ask(login))[0]).toBe(200);
+    // A link to nowhere looks absent to a plain check.
+    symlinkSync(join(w.d, "nowhere"), join(w.folder, "a"));
+    expect((await w.ask("a")).slice(0, 2)).toEqual([403, "blocked"]);
+    expect((await w.ask("b"))[0]).toBe(200);
+    expect(w.asked).toEqual(["a/gpt-5.4", "b/gpt-5.4", "b/gpt-5.4"]);
+  } finally {
+    await w.stop();
+  }
+});
+
+test("block state is asked for once the body is there, and a stream that has begun does not need it", async () => {
+  const w = first(),
+    folder = join(w.d, "blocked");
+  try {
+    const running = await slowPost(w.d, w.layer.port!, w.key);
+    running.send();
+    w.head.resolve(200);
+    await running.has("response.created");
+    const gate = w.during(w.path, []),
+      waiting = await slowPost(w.d, w.layer.port!, w.key);
+    expect(await gate).toBe(0);
+    chmodSync(folder, 0);
+    waiting.send();
+    expect(await waiting.has("block-state-unknown")).toBe(503);
+    expect(w.asked).toEqual(["a/gpt-5.4"]);
+    w.tail.resolve();
+    expect(await running.has("response.completed")).toBe(200);
+    expect(w.counts()).toEqual([["a", "first", 5]]);
+    for (const r of [running, waiting]) r.close();
+  } finally {
+    chmodSync(folder, 0o700);
+    await w.stop();
+  }
+}, 30000);
+
+for (const mode of [0o700, 0])
+  test("block state gives one alert when two requests are refused at once: the folder has mode " + mode.toString(8), async () => {
+    const w = accounts(),
+      both = Promise.withResolvers<number>();
+    try {
+      w.proxy.answer = () => {
+        if (w.asked.length === 2) {
+          chmodSync(w.folder, mode);
+          both.resolve(403);
+        }
+        return both.promise;
+      };
+      const said = await Promise.all([w.ask("a"), w.ask("a")]);
+      expect(said.map((s) => s.slice(0, 2))).toEqual([[403, "blocked"], [403, "blocked"]]);
+      expect(w.asked).toHaveLength(2);
+      expect(rows(w.d, "alerts.jsonl")).toHaveLength(1);
+    } finally {
+      await w.stop();
+    }
+  });
+
+for (const [what, mode] of [["cannot be written", 0o500], ["cannot be read", 0]] as const)
+  test("block state is kept when a login refuses and its marker cannot be saved: the folder " + what, async () => {
+    const w = accounts(),
+      marker = join(w.folder, "a");
+    try {
+      // The folder goes away while the request is at the proxy, and the login refuses.
+      w.proxy.answer = () => (chmodSync(w.folder, mode), 401);
+      expect((await w.ask("a")).slice(0, 2)).toEqual([401, "blocked"]);
+      w.proxy.answer = () => 200;
+      expect(rows(w.d, "alerts.jsonl")).toMatchObject([{ login: "a", status: 401, event: "blocked" }]);
+      // Nothing is on disk, and still it is blocked.
+      for (let i = 0; i < 2; i++) expect((await w.ask("a")).slice(0, 2)).toEqual([403, "blocked"]);
+      expect((await w.ask("b"))[0]).toBe(mode ? 200 : 503);
+      chmodSync(w.folder, 0o700);
+      expect(existsSync(marker)).toBe(false);
+      expect((await w.ask("a")).slice(0, 2)).toEqual([403, "blocked"]);
+      expect([readFileSync(marker, "utf8"), statSync(marker).mode & 0o777]).toEqual(["401", 0o600]);
+      expect(rows(w.d, "alerts.jsonl")).toHaveLength(1);
+      expect(w.asked.filter((m) => m.startsWith("a/"))).toHaveLength(1);
+      clearBlock(w.d, "a");
+      expect((await w.ask("a"))[0]).toBe(200);
+      expect((await w.ask("b"))[0]).toBe(200);
+    } finally {
+      await w.stop();
+    }
+  });
 
 test("a refusal by the proxy itself blocks no login, and an answer that stopped early is counted", async () => {
   const d = dir();
