@@ -1,8 +1,25 @@
 // Standalone loopback bridge. One process owns the queue and the per-login block markers.
 import { createHash, X509Certificate } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  fsyncSync,
+  ftruncateSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { LAYER, privateDir, PROXY, random, save, valid } from "./common.ts";
+import { LAYER, locked, privateDir, PROXY, random, save, valid } from "./common.ts";
 
 // React Native contributes a different signal type to Request and fetch in the
 // full project. This file runs in Bun, where both factories produce request signals.
@@ -21,13 +38,58 @@ const append = (d: string, file: string, row: object) =>
 const read = (path: string) => readFileSync(path, "utf8");
 const block = (d: string, login: string) => join(d, "blocked", valid(login).toLowerCase());
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
-export const clearBlock = (d: string, login: string) => rmSync(block(d, login));
-/** Whether this login has a marker, from one listing of the folder. An error means that nobody knows: the folder is gone,
- * or this account cannot list it or look inside. A plain check of the marker would call that absent. */
-function blocked(d: string, login: string) {
+// What counts is one letter for each login, outside that folder: b is blocked, c is clear. Nothing else means clear, also
+// no file at all. It is written over in place, so a cut never leaves half of it, and a full disk does not stop it.
+const statePath = (d: string, login: string) => join(d, "block-" + valid(login).toLowerCase());
+function put(fd: number, state: "b" | "c") {
+  writeSync(fd, state, 0);
+  ftruncateSync(fd, 1);
+  fsyncSync(fd);
+}
+/** What it says, whole: more than one letter is no state. */
+function letter(fd: number) {
+  const bytes = new Uint8Array(2);
+  return new TextDecoder().decode(bytes.subarray(0, readSync(fd, bytes, 0, 2, 0)));
+}
+function setState(d: string, login: string, state: "b" | "c") {
+  const fd = openSync(statePath(d, login), constants.O_RDWR | constants.O_CREAT, 0o600);
+  try {
+    put(fd, state);
+  } finally {
+    closeSync(fd);
+  }
+}
+/** Whether this login has a marker in the folder. An error means that nobody knows: the folder is gone, or this account
+ * cannot list it or look inside. A plain check of the marker would call that absent. */
+function marked(d: string, login: string) {
   const marker = block(d, login);
   lstatSync(marker, { throwIfNoEntry: false });
   return readdirSync(dirname(marker)).includes(basename(marker));
+}
+/** Null for a blocked login. For a clear one its state, open for writing: so a refusal can be noted, whatever happens to
+ * the folders until then. An error means that nobody knows, or that a refusal could not be noted. */
+function openClear(d: string, login: string) {
+  if (marked(d, login)) return null;
+  const fd = openSync(statePath(d, login), "r+");
+  let state = "";
+  try {
+    state = letter(fd);
+    if (state === "c") return fd;
+  } finally {
+    if (state !== "c") closeSync(fd);
+  }
+  if (state === "b") return null;
+  throw Error("Unknown block state.");
+}
+/** Only the operator clears. A cut at any step leaves the login blocked, and the same command finishes the work. */
+export function clearBlock(d: string, login: string) {
+  const known = [...loginsOf(d)].some((l) => l.toLowerCase() === valid(login).toLowerCase());
+  const marker = marked(d, login);
+  if (!known && !marker) throw Error("No login " + login + ".");
+  if (!marker && existsSync(statePath(d, login)) && read(statePath(d, login)) === "c") throw Error("No block for " + login + ".");
+  setState(d, login, "b");
+  rmSync(block(d, login), { force: true });
+  setState(d, login, "c");
 }
 const keyPath = (d: string, key: string) => join(d, "keys", digest(key));
 // Named by the hash of the ticket, not by the agent: what acts on one ticket can never touch the next one of that name.
@@ -44,11 +106,15 @@ export const loginsOf = (d: string) => checkLogins(JSON.parse(read(join(d, "logi
 export function setup(d: string, logins: Login[]) {
   checkLogins(logins);
   privateDir(d);
+  // Only a login that is new here starts clear. For one that was here before, a lost state stays unknown.
+  const before = existsSync(join(d, "logins.json")) ? [...loginsOf(d)].map((l) => l.toLowerCase()) : [];
   for (const sub of ["agents", "keys", "tickets", "blocked", "auth", "stage"]) privateDir(join(d, sub));
   for (const key of ["internal", "management"]) {
     const file = join(d, key);
     if (!existsSync(file)) writeFileSync(file, random(), { mode: 0o600, flag: "wx" });
   }
+  for (const { name } of logins)
+    if (!before.includes(name.toLowerCase()) && !existsSync(statePath(d, name))) setState(d, name, "c");
   save(join(d, "logins.json"), JSON.stringify(logins));
 }
 function checked(d: string, r: Route) {
@@ -336,13 +402,38 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       proxy.pinned.equals(peer.raw) ? undefined : Error("Unexpected proxy certificate."),
   };
   const limits = queueReader(d, base, tls);
-  // Logins that refused while their marker could not be saved. They are blocked too, and the next request tries again.
+  // Logins that refused while their state could not be written. The next request tries again.
   const unsaved = new Map<string, number>();
-  const saveBlock = (login: string, status: number) => {
+  /** Blocks a login, and says whether that is news. The state counts. The marker says which refusal it was, and holds the
+   * block if the state cannot be written. */
+  const saveBlock = (login: string, status: number, fd?: number) => {
+    let news = !unsaved.has(login);
     unsaved.set(login, status);
     try {
-      if (!blocked(d, login)) writeFileSync(block(d, login), String(status), { mode: 0o600, flag: "wx" });
+      writeFileSync(block(d, login), String(status), { mode: 0o600, flag: "wx" });
+    } catch {
+      /* It is there already, or the folder is not in order. */
+    }
+    try {
+      if (fd !== undefined) {
+        news &&= letter(fd) !== "b";
+        put(fd, "b");
+      }
+      const [now, held] = [statSync(statePath(d, login), { throwIfNoEntry: false }), fd !== undefined && fstatSync(fd)];
+      // Without the file that was open, the one that has its name now must say it too.
+      if (!held || now?.ino !== held.ino || now.dev !== held.dev) setState(d, login, "b");
       unsaved.delete(login);
+    } catch {
+      console.error("block-not-saved");
+    }
+    return news;
+  };
+  /** A marker without the state, as an older kit or a cut leaves it: the state must say it too, before the folder can get
+   * lost. Under the operator's lock, so that it never undoes a clear. */
+  const adopt = async (login: string) => {
+    try {
+      if (existsSync(statePath(d, login)) && read(statePath(d, login)) === "b") return;
+      await locked(d, () => marked(d, login) && setState(d, login, "b"), 2);
     } catch {
       console.error("block-not-saved");
     }
@@ -403,11 +494,16 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         saveBlock(login, refused);
         return local(403, "blocked");
       }
+      let state: number | null;
       try {
-        if (blocked(d, login)) return local(403, "blocked");
+        state = openClear(d, login);
       } catch {
         console.error("block-state-unknown");
         return local(503, "block-state-unknown");
+      }
+      if (state === null) {
+        await adopt(login);
+        return local(403, "blocked");
       }
       server.timeout(req, 0);
       const timeout = new AbortController();
@@ -435,29 +531,26 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
           body: JSON.stringify({ ...body, model: login + "/" + model }),
         });
       } catch {
+        closeSync(state);
         clearTimeout(firstTimer);
         return failedStart();
       }
       const { status } = response;
       const id = trace.exec(response.headers.get("x-cpa-trace-id") ?? "")?.[1];
+      // The proxy names a trace once it has picked a login. Without one it refused the layer itself, and no login is to blame.
+      const refusal = (status === 401 || status === 403) && !!id;
+      const news = refusal && saveBlock(login, status, state);
+      closeSync(state);
       const out = new Headers();
       for (const [k, v] of response.headers)
         if (limitField.test(k) || k === "content-type" || k === "x-cpa-trace-id") out.set(k, v);
       if (status === 401 || status === 403) {
-        // The proxy names a trace once it has picked a login. Without one it refused the layer itself, and no login is to blame.
         if (!id) {
           clearTimeout(firstTimer);
           await response.body?.cancel();
           return local(502, "proxy-refused");
         }
-        let known = unsaved.has(login);
-        try {
-          known ||= blocked(d, login);
-        } catch {
-          /* Not known, so say it. */
-        }
-        saveBlock(login, status);
-        if (!known) append(d, "alerts", { login, status, event: "blocked" });
+        if (news) append(d, "alerts", { login, status, event: "blocked" });
         out.set("x-mission", "blocked");
       }
       if (status === 429) out.set("x-mission", "full");

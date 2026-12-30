@@ -384,7 +384,8 @@ test("the operator's commands take turns, so a newer grant leaves one live ticke
   setRoute(w.services, "one", route);
   const old = grant(w.services, "one", w.layer.port),
     before = files(w.services);
-  for (const command of [["grant", "one"], ["end", "one"], ["route", "two", "toy", "two", "doer", "a", "gpt-5.4"]]) {
+  writeFileSync(join(w.services, "blocked", "a"), "401", { mode: 0o600 });
+  for (const command of [["clear", "a"], ["grant", "one"], ["end", "one"], ["route", "two", "toy", "two", "doer", "a", "gpt-5.4"]]) {
     const holder = Bun.spawn(["flock", join(w.services, "lock"), "sh", "-c", "echo held; read x"], { stdin: "pipe", stdout: "pipe" });
     undo.push(() => holder.kill("SIGKILL"));
     await holder.stdout.getReader().read();

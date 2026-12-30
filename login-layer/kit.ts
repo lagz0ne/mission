@@ -180,7 +180,7 @@ async function main() {
       await locked(d, () => end(d, id));
       break;
     case "clear":
-      clearBlock(d, id);
+      await locked(d, () => clearBlock(d, id));
       break;
     case "serve":
       try {

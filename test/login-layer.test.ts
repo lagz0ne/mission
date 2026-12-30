@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, linkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, linkSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { connect } from "node:tls";
@@ -861,7 +861,7 @@ function accounts() {
       return new Response(answer, { status: await proxy.answer(), headers: { "x-cpa-trace-id": "00000000-0000-4000-8000-" + String(asked.length).padStart(12, "0") } });
     },
   });
-  const layer = start(d, 0, server.port!);
+  let layer = start(d, 0, server.port!);
   const ask = async (login: "a" | "b") => {
     const res = await fetch(layer.url + "v1/responses", {
       tls: clientTLS(d),
@@ -871,13 +871,37 @@ function accounts() {
     });
     return [res.status, res.headers.get("x-mission"), await res.text()] as const;
   };
-  const written = () => ["usage", "alerts", "limits"].map((f) => (existsSync(join(d, f + ".jsonl")) ? readFileSync(join(d, f + ".jsonl"), "utf8") : ""));
+  const written = () => ["usage", "alerts"].map((f) => (existsSync(join(d, f + ".jsonl")) ? readFileSync(join(d, f + ".jsonl"), "utf8") : ""));
+  /** A new layer on the same kit. It has nothing of the old one's memory. */
+  const restart = async () => {
+    await layer.stop(true);
+    layer = start(d, 0, server.port!);
+  };
+  /** What each login gets now. Nothing else may happen to one that is refused here. */
+  const both = async () => {
+    const said: Record<string, string | number> = {};
+    for (const login of ["a", "b"] as const) {
+      const before = [asked.length, ...written()],
+        [status, mark] = await ask(login);
+      if (status !== 200) expect([asked.length, ...written()]).toEqual(before);
+      else expect(asked.at(-1)).toBe(login + "/gpt-5.4");
+      said[login] = status === 200 ? 200 : mark!;
+    }
+    return said;
+  };
+  const states = () => ["a", "b"].map((l) => (existsSync(join(d, "block-" + l)) ? readFileSync(join(d, "block-" + l), "utf8") : null));
+  /** The login refuses, and this happens while the request is at the proxy. */
+  const refuse = async (login: "a" | "b", status = 401, meanwhile = () => {}) => {
+    proxy.answer = () => (meanwhile(), status);
+    expect((await ask(login)).slice(0, 2)).toEqual([status, "blocked"]);
+    proxy.answer = () => 200;
+  };
   const stop = async () => {
     if (existsSync(folder)) chmodSync(folder, 0o700);
     await layer.stop(true);
     await server.stop(true);
   };
-  return { d, folder, asked, proxy, keys, layer, ask, written, stop };
+  return { d, folder, asked, proxy, keys, ask, written, both, states, refuse, restart, stop };
 }
 const unknown = [503, "block-state-unknown", json({ error: { type: "block-state-unknown", message: "Mission block-state-unknown" } })] as const;
 
@@ -981,32 +1005,219 @@ for (const mode of [0o700, 0])
     }
   });
 
-for (const [what, mode] of [["cannot be written", 0o500], ["cannot be read", 0]] as const)
-  test("block state is kept when a login refuses and its marker cannot be saved: the folder " + what, async () => {
-    const w = accounts(),
-      marker = join(w.folder, "a");
+const bad = "block-state-unknown";
+for (const status of [401, 403])
+  for (const mode of [0o500, 0])
+    for (const repair of ["before the restart", "after the restart"])
+      test(`block kept: a ${status} whose marker cannot be saved in a folder of mode ${mode.toString(8)}, repaired ${repair}`, async () => {
+        const w = accounts();
+        try {
+          await w.refuse("a", status, () => chmodSync(w.folder, mode));
+          expect(() => writeFileSync(join(w.folder, "probe"), "")).toThrow("EACCES");
+          const broken = mode ? { a: "blocked", b: 200 } : { a: bad, b: bad };
+          expect(await w.both()).toEqual(broken);
+          if (repair.startsWith("before")) chmodSync(w.folder, 0o700);
+          await w.restart();
+          expect(await w.both()).toEqual(repair.startsWith("before") ? { a: "blocked", b: 200 } : broken);
+          chmodSync(w.folder, 0o700);
+          expect(existsSync(join(w.folder, "a"))).toBe(false);
+          for (let i = 0; i < 2; i++) expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+          expect(w.asked.filter((m) => m.startsWith("a/"))).toHaveLength(1);
+          expect(rows(w.d, "alerts.jsonl")).toMatchObject([{ login: "a", status, event: "blocked" }]);
+          clearBlock(w.d, "a");
+          await w.restart();
+          expect(await w.both()).toEqual({ a: 200, b: 200 });
+        } finally {
+          await w.stop();
+        }
+      });
+
+for (const restart of [false, true])
+  test("block kept: an empty folder takes the place of the old one, and only the cleared login goes on" + (restart ? ", after a restart" : ""), async () => {
+    const w = accounts();
     try {
-      // The folder goes away while the request is at the proxy, and the login refuses.
-      w.proxy.answer = () => (chmodSync(w.folder, mode), 401);
-      expect((await w.ask("a")).slice(0, 2)).toEqual([401, "blocked"]);
-      w.proxy.answer = () => 200;
-      expect(rows(w.d, "alerts.jsonl")).toMatchObject([{ login: "a", status: 401, event: "blocked" }]);
-      // Nothing is on disk, and still it is blocked.
-      for (let i = 0; i < 2; i++) expect((await w.ask("a")).slice(0, 2)).toEqual([403, "blocked"]);
-      expect((await w.ask("b"))[0]).toBe(mode ? 200 : 503);
-      chmodSync(w.folder, 0o700);
-      expect(existsSync(marker)).toBe(false);
-      expect((await w.ask("a")).slice(0, 2)).toEqual([403, "blocked"]);
-      expect([readFileSync(marker, "utf8"), statSync(marker).mode & 0o777]).toEqual(["401", 0o600]);
-      expect(rows(w.d, "alerts.jsonl")).toHaveLength(1);
-      expect(w.asked.filter((m) => m.startsWith("a/"))).toHaveLength(1);
+      await w.refuse("a");
+      await w.refuse("b", 403);
+      expect(await w.both()).toEqual({ a: "blocked", b: "blocked" });
       clearBlock(w.d, "a");
-      expect((await w.ask("a"))[0]).toBe(200);
-      expect((await w.ask("b"))[0]).toBe(200);
+      expect(await w.both()).toEqual({ a: 200, b: "blocked" });
+      rmSync(w.folder, { recursive: true });
+      if (restart) await w.restart();
+      expect(await w.both()).toEqual({ a: bad, b: bad });
+      // Nobody can tell what was in it, so nobody clears.
+      expect(() => clearBlock(w.d, "b")).toThrow("ENOENT");
+      mkdirSync(w.folder, { mode: 0o700 });
+      if (restart) await w.restart();
+      expect(await w.both()).toEqual({ a: 200, b: "blocked" });
+      expect(w.states()).toEqual(["c", "b"]);
+      clearBlock(w.d, "b");
+      if (restart) await w.restart();
+      expect(await w.both()).toEqual({ a: 200, b: 200 });
+      expect(() => clearBlock(w.d, "b")).toThrow("No block for b.");
+      expect(() => clearBlock(w.d, "other")).toThrow("No login other.");
     } finally {
       await w.stop();
     }
   });
+
+test("block kept: a clear that fails or stops half way has cleared nothing, and can be run again", async () => {
+  const w = accounts(),
+    marker = join(w.folder, "a"),
+    state = join(w.d, "block-a");
+  /** Blocked now, after a restart and with a new folder, until the clear is run again. */
+  const still = async () => {
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    await w.restart();
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    rmSync(w.folder, { recursive: true });
+    mkdirSync(w.folder, { mode: 0o700 });
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    clearBlock(w.d, "a");
+    expect(await w.both()).toEqual({ a: 200, b: 200 });
+  };
+  try {
+    // The marker cannot be removed.
+    await w.refuse("a");
+    chmodSync(w.folder, 0o500);
+    expect(() => clearBlock(w.d, "a")).toThrow("EACCES");
+    chmodSync(w.folder, 0o700);
+    await still();
+    // The same when only the marker said it: the state is told first.
+    writeFileSync(marker, "401", { mode: 0o600 });
+    chmodSync(w.folder, 0o500);
+    expect(() => clearBlock(w.d, "a")).toThrow("EACCES");
+    expect(w.states()).toEqual(["b", "c"]);
+    chmodSync(w.folder, 0o700);
+    await still();
+    // The state cannot be written.
+    await w.refuse("a");
+    chmodSync(state, 0o400);
+    expect(() => clearBlock(w.d, "a")).toThrow("EACCES");
+    chmodSync(state, 0o600);
+    expect(existsSync(marker)).toBe(true);
+    await still();
+    // Stopped after the marker went.
+    await w.refuse("a");
+    rmSync(marker);
+    await still();
+  } finally {
+    await w.stop();
+  }
+});
+
+for (const [what, lose, says] of [
+  ["missing", (f) => rmSync(f), null],
+  ["empty", (f) => writeFileSync(f, ""), null],
+  ["longer than it can be", (f) => writeFileSync(f, "cc"), null],
+  ["another letter", (f) => writeFileSync(f, "x"), null],
+  ["not readable", (f) => chmodSync(f, 0), "EACCES"],
+  ["not writable, so that no refusal could be noted", (f) => chmodSync(f, 0o400), "EACCES"],
+] as [string, (file: string) => void, string | null][])
+  test("block kept: a state that says nothing sure lets nothing through, for that login only: it is " + what, async () => {
+    const w = accounts(),
+      state = join(w.d, "block-a");
+    try {
+      expect(await w.both()).toEqual({ a: 200, b: 200 });
+      lose(state);
+      expect(await w.both()).toEqual({ a: bad, b: 200 });
+      await w.restart();
+      expect(await w.both()).toEqual({ a: bad, b: 200 });
+      // Making the kit again does not clear it either.
+      setup(w.d, ["a", "b"].map((name) => ({ name, provider: "codex" })));
+      expect(await w.both()).toEqual({ a: bad, b: 200 });
+      if (says) {
+        if (what === "not readable") expect(() => clearBlock(w.d, "a")).toThrow(says);
+        chmodSync(state, 0o600);
+      } else clearBlock(w.d, "a");
+      expect(await w.both()).toEqual({ a: 200, b: 200 });
+      expect([readFileSync(state, "utf8"), statSync(state).mode & 0o777]).toEqual(["c", 0o600]);
+    } finally {
+      await w.stop();
+    }
+  });
+
+test("block kept: a kit from before has markers only: they still count, and the other logins wait for the operator", async () => {
+  const w = accounts();
+  try {
+    for (const l of ["a", "b"]) rmSync(join(w.d, "block-" + l));
+    writeFileSync(join(w.folder, "a"), "401", { mode: 0o600 });
+    expect(await w.both()).toEqual({ a: "blocked", b: bad });
+    expect(w.states()).toEqual(["b", null]);
+    rmSync(w.folder, { recursive: true });
+    mkdirSync(w.folder, { mode: 0o700 });
+    await w.restart();
+    expect(await w.both()).toEqual({ a: "blocked", b: bad });
+    clearBlock(w.d, "b");
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+  } finally {
+    await w.stop();
+  }
+});
+
+test("block kept: a refusal is noted although the state is shut or replaced while the request is at the proxy", async () => {
+  const w = accounts(),
+    state = join(w.d, "block-a"),
+    fresh = (mode: number) => {
+      rmSync(state);
+      writeFileSync(state, "c", { mode });
+    },
+    repair = () => (chmodSync(state, 0o600), chmodSync(w.folder, 0o700));
+  try {
+    // Shut: it was open for writing before the request went.
+    await w.refuse("a", 401, () => (chmodSync(state, 0), chmodSync(w.folder, 0o500)));
+    repair();
+    await w.restart();
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    clearBlock(w.d, "a");
+    // Replaced: the new one says it too.
+    await w.refuse("a", 401, () => (fresh(0o600), chmodSync(w.folder, 0o500)));
+    repair();
+    await w.restart();
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    clearBlock(w.d, "a");
+    // Replaced by one that is shut: memory holds the block until it can be written.
+    await w.refuse("a", 401, () => (fresh(0o400), chmodSync(w.folder, 0o500)));
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    expect(w.states()).toEqual(["c", "c"]);
+    repair();
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    expect(w.states()).toEqual(["b", "c"]);
+    await w.restart();
+    expect(await w.both()).toEqual({ a: "blocked", b: 200 });
+    clearBlock(w.d, "a");
+    expect(await w.both()).toEqual({ a: 200, b: 200 });
+  } finally {
+    await w.stop();
+  }
+});
+
+test("block kept: the layer notes a marker without undoing a clear that comes first", async () => {
+  const w = first();
+  try {
+    writeFileSync(join(w.d, "blocked", "a"), "401", { mode: 0o600 });
+    const operator = Bun.spawn(["flock", join(w.d, "lock"), "sh", "-c", "echo held; read x"], { stdin: "pipe", stdout: "pipe" });
+    try {
+      await operator.stdout.getReader().read();
+      const gate = w.during(w.path, []),
+        request = await slowPost(w.d, w.layer.port!, w.key);
+      expect(await gate).toBe(0);
+      const last = w.during(w.path, []);
+      request.send();
+      // The layer has seen the marker now, and waits for its turn.
+      expect(await last).toBe(0);
+      clearBlock(w.d, "a");
+      operator.stdin.end();
+      expect(await request.has("\r\n\r\n")).toBe(403);
+      request.close();
+    } finally {
+      operator.kill();
+    }
+    expect(readFileSync(join(w.d, "block-a"), "utf8")).toBe("c");
+    expect(w.asked).toEqual([]);
+  } finally {
+    await w.stop();
+  }
+}, 30000);
 
 test("a refusal by the proxy itself blocks no login, and an answer that stopped early is counted", async () => {
   const d = dir();
