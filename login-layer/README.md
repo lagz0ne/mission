@@ -13,7 +13,7 @@ Builders share an account and trust each other: one can read another's grant. Th
 
 ## Prepare and start
 
-**Services.** The services' account needs OpenSSL 3, Bun 1.5.0, the Linux amd64 CLIProxyAPI 8.1.40 release and a user systemd that runs without a login session. In that account, from a checkout, with the release archive in `$archive` and a new absolute path in `$kit` (parent exists, no spaces):
+**Services.** The services' account needs OpenSSL 3, `flock` from util-linux, Bun 1.5.0, the Linux amd64 CLIProxyAPI 8.1.40 release and a user systemd that runs without a login session. In that account, from a checkout, with the release archive in `$archive` and a new absolute path in `$kit` (parent exists, no spaces):
 
 ```sh
 login-layer/prepare.sh "$kit" "$archive" solo
@@ -31,11 +31,13 @@ If a leaf or CA is not yet valid, startup stops with status 78 and `layer-certif
 
 **Renew before 365 days.** On startup the proxy wrapper logs its certificate and CA expiry dates in UTC. The layer logs both pairs. An expired leaf or CA stops startup with status 78 and the fixed mark `layer-certificate-expired` or `proxy-certificate-expired`. Check each expiry with `openssl x509 -noout -enddate -in "$kit/layer.pem"` and the same command for `proxy.pem`. Expiry stops new TLS handshakes. Between turns, shut down the builders' app-servers, run `"$ctl" stop`, then `"$kit/certificates.sh"`, then `"$ctl" start`. The CA is new, so hand each profile a new grant (see below) and relaunch its builder. The login stays in place. If renewal fails, leave the services stopped and repeat after fixing the cause.
 
-**Builder.** The builder's account needs Bun 1.5.0 and Codex (tested with 0.180.0) on its PATH. In that account, with a new absolute path in `$side`:
+**Builder.** The builder's account needs `flock` from util-linux, Bun 1.5.0 and Codex (tested with 0.180.0) on its PATH. In that account, with a new absolute path in `$side`:
 
 ```sh
 login-layer/prepare-builder.sh "$side"
 ```
+
+Each setup script checks its tools before it writes. When one is missing, it names that tool and leaves nothing behind. `flock` makes the commands that change grants and routes take turns, so keep it on the PATH of both accounts afterwards.
 
 This writes files only. `$side` has no login, no service key and no path to `$kit`.
 

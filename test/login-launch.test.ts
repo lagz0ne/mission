@@ -413,6 +413,80 @@ test("the operator's commands take turns, so a newer grant leaves one live ticke
   expect(ran).toBe(false);
 }, 30000);
 
+// Each account has every tool but one. The folder is not made, and the message names the tool.
+/** A PATH with the system's own tools, without those that a test takes away or replaces. */
+function tools(without: string, instead = "") {
+  const bin = mkdtempSync(join(tmpdir(), "tools-"));
+  undo.push(() => rmSync(bin, { recursive: true, force: true }));
+  for (const f of ["bash", "dirname", "sha256sum", "mkdir", "tar", "gzip", "chmod", "cp", "ln", "cat", "stat", "mktemp", "rm", "mv", "flock", "openssl"]) symlinkSync(Bun.which(f)!, join(bin, f));
+  symlinkSync(process.execPath, join(bin, "bun"));
+  writeFileSync(join(bin, "codex"), "#!/bin/bash\n", { mode: 0o700 });
+  if (without) rmSync(join(bin, without));
+  if (instead) writeFileSync(join(bin, without), "#!/bin/bash\n" + instead, { mode: 0o700 });
+  return bin;
+}
+const prepare = (script: string, bin: string, ...args: string[]) => {
+  const { exitCode, stderr } = Bun.spawnSync([join(bin, "bash"), script, ...args], { env: { PATH: bin }, stdout: "ignore", stderr: "pipe" });
+  return { code: exitCode, err: stderr.toString().trim() };
+};
+const missing = {
+  flock: "flock is missing. Install util-linux and put flock on the PATH of this account.",
+  bun: "Put Bun 1.5.0 on the PATH of this account.",
+  openssl: "Put OpenSSL 3 on the PATH of this account.",
+  codex: "Put codex on the PATH of this account.",
+};
+test("setup stops before it writes when a tool is missing, on both sides", () => {
+  const top = mkdtempSync(join(tmpdir(), "setup-"));
+  undo.push(() => rmSync(top, { recursive: true, force: true }));
+  const dest = join(top, "new");
+  for (const [script, own, args] of [
+    ["prepare.sh", ["flock", "bun", "openssl"], [join(top, "no-archive"), "solo"]],
+    ["prepare-builder.sh", ["flock", "bun", "codex"], []],
+  ] as const) {
+    for (const tool of own) {
+      expect(prepare(join(from, script), tools(tool), dest, ...args)).toEqual({ code: 1, err: missing[tool] });
+      expect(readdirSync(top)).toEqual([]);
+    }
+    // A flock of another maker can lack what the lock needs.
+    for (const other of ["echo 'flock 1.0'", "exit 1"]) expect(prepare(join(from, script), tools("flock", other), dest, ...args)).toEqual({ code: 1, err: missing.flock });
+    expect(readdirSync(top)).toEqual([]);
+  }
+  expect(prepare(join(from, "prepare.sh"), tools("openssl", "echo 'OpenSSL 1.1.1'"), dest, join(top, "no-archive"), "solo").err).toBe(missing.openssl);
+  expect(prepare(join(from, "prepare.sh"), tools(""), dest, join(top, "no-archive"), "a/b")).toEqual({ code: 1, err: "Use letters, digits, - and _ in the login name." });
+  expect(prepare(join(from, "prepare.sh"), tools(""), dest, join(top, "no-archive"), "solo").err).toEndWith("The archive is not the CLIProxyAPI 8.1.40 release for Linux amd64.");
+  expect(readdirSync(top)).toEqual([]);
+});
+
+test("setup stops for nothing when every tool is there, and a command says when flock has gone since", async () => {
+  const top = mkdtempSync(join(tmpdir(), "setup-")),
+    kit = join(top, "kit"),
+    source = join(top, "source"),
+    bin = tools("");
+  undo.push(() => rmSync(top, { recursive: true, force: true }));
+  // The real script with a made-up release: only the two hashes change.
+  mkdirSync(source);
+  for (const f of readdirSync(from)) copyFileSync(join(from, f), join(source, f));
+  writeFileSync(join(top, "cli-proxy-api"), "made up");
+  execFileSync("tar", ["-czf", join(top, "archive"), "-C", top, "cli-proxy-api"]);
+  const sums = ["archive", "cli-proxy-api"].map((f) => new Bun.CryptoHasher("sha256").update(readFileSync(join(top, f))).digest("hex"));
+  let changed = 0;
+  writeFileSync(join(source, "prepare.sh"), readFileSync(join(from, "prepare.sh"), "utf8").replace(/\b[0-9a-f]{64}\b/g, () => sums[changed++]!));
+  expect(changed).toBe(2);
+  expect(prepare(join(source, "prepare.sh"), bin, kit, join(top, "archive"), "a").code).toBe(0);
+  expect(prepare(join(source, "prepare-builder.sh"), bin, join(top, "side"))).toEqual({ code: 0, err: "" });
+  setRoute(kit, "one", route);
+  const given = grant(kit, "one"),
+    before = files(kit);
+  const run = async (cmd: string[], input = "") => {
+    const child = Bun.spawn(cmd, { stdin: new Blob([input]), stdout: "ignore", stderr: "pipe", env: { PATH: tools("flock") } });
+    return { err: (await new Response(child.stderr).text()).trim(), code: await child.exited };
+  };
+  expect(await run([join(kit, "control"), "grant", "one"])).toEqual({ code: 1, err: missing.flock });
+  expect(files(kit).filter(([f]) => f !== "lock")).toEqual(before);
+  expect(await run([join(top, "side", "launch"), "accept", "one"], json({ ...given, owner: given.owner + 1 }))).toEqual({ code: 1, err: missing.flock });
+  expect(existsSync(join(top, "side", "grants"))).toBe(false);
+}, 30000);
+
 test("codex does not start without a session, and a version needs none", async () => {
   const w = world();
   setRoute(w.services, "one", route);

@@ -25,7 +25,9 @@ export async function locked<T>(d: string, work: () => T, seconds = 10): Promise
   const file = openSync(join(d, "lock"), "a", 0o600);
   try {
     // flock locks the open file, so the lock stays ours after it exits, until we close the file or die.
-    const child = Bun.spawn(["flock", "-w", String(seconds), "3"], { stdio: ["ignore", "ignore", "ignore", file] });
+    const flock = Bun.which("flock");
+    if (!flock) throw Error("flock is missing. Install util-linux and put flock on the PATH of this account.");
+    const child = Bun.spawn([flock, "-w", String(seconds), "3"], { stdio: ["ignore", "ignore", "ignore", file] });
     if ((await child.exited) !== 0) throw Error("Another command is still at work here. Try again.");
     return work();
   } finally {

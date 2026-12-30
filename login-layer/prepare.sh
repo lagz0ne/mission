@@ -5,10 +5,17 @@ umask 077
 [[ $# == 3 && "$1" == /* ]] || { echo "Usage: prepare.sh ABSOLUTE_DIRECTORY RELEASE_ARCHIVE LOGIN_NAME" >&2; exit 1; }
 dest=$1
 archive=$2
-bun=$(command -v bun)
-[[ $dest =~ ^/[a-zA-Z0-9_./-]+$ && $bun =~ ^/[a-zA-Z0-9_./-]+$ && ! -e $dest ]]
-[[ $("$bun" --version) == 1.5.0 ]]
-echo "12f37b25f34401284bb98c6848a96abd817fe54c2df86f698b80ba0e4e485d62  $archive" | sha256sum --check --status
+stop() { echo "$1" >&2; exit 1; }
+# All of this comes before the first write, so that a stop leaves nothing behind.
+bun=$(command -v bun) || stop "Put Bun 1.5.0 on the PATH of this account."
+[[ $(flock --version 2>/dev/null) == *util-linux* ]] || stop "flock is missing. Install util-linux and put flock on the PATH of this account."
+[[ $(openssl version 2>/dev/null) == "OpenSSL 3."* ]] || stop "Put OpenSSL 3 on the PATH of this account."
+[[ $dest =~ ^/[a-zA-Z0-9_./-]+$ && $bun =~ ^/[a-zA-Z0-9_./-]+$ ]] || stop "Use paths without spaces."
+[[ ! -e $dest ]] || stop "Choose a new directory: $dest is there already."
+[[ $("$bun" --version) == 1.5.0 ]] || stop "Expected Bun 1.5.0."
+[[ $3 =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$ ]] || stop "Use letters, digits, - and _ in the login name."
+echo "12f37b25f34401284bb98c6848a96abd817fe54c2df86f698b80ba0e4e485d62  $archive" | sha256sum --check --status ||
+  stop "The archive is not the CLIProxyAPI 8.1.40 release for Linux amd64."
 mkdir -m 700 "$dest"
 tar -xOzf "$archive" cli-proxy-api > "$dest/cli-proxy-api"
 echo "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572  $dest/cli-proxy-api" | sha256sum --check --status
