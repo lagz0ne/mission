@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyFileSync, mkdtempSync, readFileSync, readdirSync, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { start, setRoute, issue, end, clearBlock, setup } from "../login-layer/layer.ts";
+import { start, setRoute, issue, end, clearBlock, grant, setup } from "../login-layer/layer.ts";
 
 const scratch: string[] = [];
 function dir() {
@@ -357,6 +357,90 @@ test("each process of an agent has its own key, and no key outlives the agent's 
   }
 });
 
+test("a ticket starts and ends sessions of its own assignment only, and reaches no operator call", async () => {
+  const d = dir();
+  setup(d, [{ name: "a", provider: "codex" }]);
+  setRoute(d, "one", route);
+  setRoute(d, "two", route);
+  certificates(d);
+  const proxy = Bun.serve({
+    tls: serverTLS(d),
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (req) => (req.url.includes("/usage-queue") ? Response.json([]) : new Response("data: {}\n\n")),
+  });
+  const layer = start(d, 0, proxy.port!);
+  const post = (path: string, token: string, init = {}) =>
+    fetch(layer.url + path, { tls: clientTLS(d), method: "POST", headers: { Authorization: "Bearer " + token }, ...init });
+  const launch = async (ticket: string) => ((await (await post("builder/launch", ticket)).json()) as { key: string }).key;
+  const turn = async (key: string) => {
+    const res = await post("v1/responses", key, { body: json({ model: "gpt-5.4", stream: true }) });
+    await res.text();
+    return res.status;
+  };
+  // Everything the operator owns, and the peer's part of what a builder call may change.
+  const state = () =>
+    readdirSync(d, { recursive: true, encoding: "utf8" })
+      .filter((f) => statSync(join(d, f)).isFile() && !f.endsWith(".jsonl"))
+      .toSorted()
+      .map((f) => [f, readFileSync(join(d, f), "utf8")] as const);
+  try {
+    const one = grant(d, "one"),
+      two = grant(d, "two");
+    expect(one).toEqual({ agent: "one", owner: process.getuid!(), port: 18316, ca: clientTLS(d).ca.toString(), ticket: expect.any(String) });
+    for (const [, text] of state()) for (const g of [one, two]) expect(text).not.toContain(g.ticket.split(".")[1]!);
+
+    const before = state(),
+      stranger = "one." + "0".repeat(64);
+    for (const call of ["launch", "close", "end"])
+      for (const token of ["", stranger, two.ticket.replace("two", "one")]) expect((await post("builder/" + call, token)).status).toBe(401);
+    for (const path of ["builder/route", "builder/clear", "builder/grant", "builder/launch?agent=two", "builder/launch/two", "builder"])
+      expect((await post(path, one.ticket, { body: json({ agent: "two", login: "a" }) })).status).toBe(404);
+    expect((await post("builder/launch", one.ticket, { method: "GET" })).status).toBe(404);
+    // A ticket opens no turn.
+    expect(await turn(one.ticket)).toBe(401);
+    expect(state()).toEqual(before);
+
+    const first = await launch(one.ticket),
+      second = await launch(one.ticket),
+      peer = await launch(two.ticket);
+    expect(first).toMatch(/^one\.[0-9a-f]{64}$/);
+    expect([await turn(first), await turn(second), await turn(peer)]).toEqual([200, 200, 200]);
+    // A session key starts no session and gives up no ticket.
+    for (const call of ["launch", "end"]) expect((await post("builder/" + call, first)).status).toBe(401);
+    expect((await post("builder/close", first)).status).toBe(204);
+    expect([await turn(first), await turn(second), await turn(peer)]).toEqual([401, 200, 200]);
+
+    expect((await post("builder/end", one.ticket)).status).toBe(204);
+    expect([await turn(second), await turn(peer)]).toEqual([401, 200]);
+    expect((await post("builder/launch", one.ticket)).status).toBe(401);
+    // Back to where it was: the route stays, the peer keeps its ticket and session.
+    const own = (f: string) => f !== join("tickets", "one") && !f.startsWith("keys");
+    expect(state().filter(([f]) => own(f))).toEqual(before.filter(([f]) => own(f)));
+
+    const again = grant(d, "one"),
+      newest = grant(d, "one");
+    expect((await post("builder/launch", again.ticket)).status).toBe(401);
+    // An operator's end that stopped after the route went: the name's next assignment takes no old ticket.
+    rmSync(join(d, "agents", "one"));
+    expect((await post("builder/launch", newest.ticket)).status).toBe(401);
+    setRoute(d, "one", route);
+    expect((await post("builder/launch", newest.ticket)).status).toBe(401);
+    const final = grant(d, "one"),
+      last = await launch(final.ticket);
+    expect(await turn(last)).toBe(200);
+    end(d, "one");
+    setRoute(d, "one", route);
+    expect(await turn(last)).toBe(401);
+    expect((await post("builder/launch", final.ticket)).status).toBe(401);
+    expect(await turn(peer)).toBe(200);
+    expect(() => grant(d, "nobody")).toThrow();
+  } finally {
+    await layer.stop(true);
+    await proxy.stop(true);
+  }
+});
+
 test("a refusal by the proxy itself blocks no login, and an answer that stopped early is counted", async () => {
   const d = dir();
   setup(d, [{ name: "a", provider: "codex" }]);
@@ -401,7 +485,7 @@ test("a refusal by the proxy itself blocks no login, and an answer that stopped 
 
 test("a builder gets its key and its folders, none of the daemon's secrets, and its key ends with it", async () => {
   const d = dir();
-  for (const f of ["kit.ts", "layer.ts"]) copyFileSync(join(import.meta.dir, "../login-layer", f), join(d, f));
+  for (const f of ["kit.ts", "layer.ts", "common.ts"]) copyFileSync(join(import.meta.dir, "../login-layer", f), join(d, f));
   setup(d, [{ name: "a", provider: "codex" }]);
   setRoute(d, "builder", route);
   const codex = join(d, "codex");

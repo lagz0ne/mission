@@ -1,17 +1,8 @@
 // Standalone loopback bridge. One process owns the queue and the per-login block markers.
-import { createHash, randomBytes, X509Certificate } from "node:crypto";
-import {
-  appendFileSync,
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { createHash, X509Certificate } from "node:crypto";
+import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LAYER, privateDir, PROXY, random, save, valid } from "./common.ts";
 
 // React Native contributes a different signal type to Request and fetch in the
 // full project. This file runs in Bun, where both factories produce request signals.
@@ -20,26 +11,9 @@ declare const AbortSignal: {
   any(signals: (Request["signal"] | AbortController["signal"])[]): Request["signal"];
 };
 
-export const LAYER = 18316,
-  PROXY = 18317;
 type Login = { name: string; provider: string };
 type Route = { project: string; mission: string; role: string; login: string; models: string[] };
-const name = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
-export function valid(s: string) {
-  if (typeof s !== "string" || !name.test(s)) throw Error("Invalid name.");
-  return s;
-}
-export const random = () => randomBytes(32).toString("hex");
 const digest = (key: string) => createHash("sha256").update(key).digest("hex");
-export function privateDir(d: string) {
-  mkdirSync(d, { recursive: true, mode: 0o700 });
-  chmodSync(d, 0o700);
-}
-export function save(path: string, value: string) {
-  const tmp = path + "." + random();
-  writeFileSync(tmp, value, { mode: 0o600, flag: "wx" });
-  renameSync(tmp, path);
-}
 const append = (d: string, file: string, row: object) =>
   appendFileSync(join(d, file + ".jsonl"), JSON.stringify({ time: new Date().toISOString(), ...row }) + "\n", {
     mode: 0o600,
@@ -49,6 +23,7 @@ const block = (d: string, login: string) => join(d, "blocked", valid(login).toLo
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
 export const clearBlock = (d: string, login: string) => rmSync(block(d, login));
 const keyPath = (d: string, key: string) => join(d, "keys", digest(key));
+const ticketPath = (d: string, agent: string) => join(d, "tickets", valid(agent));
 function checkLogins(logins: Login[]) {
   if (!Array.isArray(logins) || !logins.length || logins.some((l) => l.provider !== "codex"))
     throw Error("Codex only. Claude logins are refused.");
@@ -60,7 +35,7 @@ export const loginsOf = (d: string) => checkLogins(JSON.parse(read(join(d, "logi
 export function setup(d: string, logins: Login[]) {
   checkLogins(logins);
   privateDir(d);
-  for (const sub of ["agents", "keys", "blocked", "auth", "stage"]) privateDir(join(d, sub));
+  for (const sub of ["agents", "keys", "tickets", "blocked", "auth", "stage"]) privateDir(join(d, sub));
   for (const key of ["internal", "management"]) {
     const file = join(d, key);
     if (!existsSync(file)) writeFileSync(file, random(), { mode: 0o600, flag: "wx" });
@@ -95,9 +70,23 @@ export function issue(d: string, agent: string) {
   return key;
 }
 export const expire = (d: string, key: string) => rmSync(keyPath(d, key), { force: true });
-// Without its route no key works, also when the same name gets a route again: that one has a new id.
+// What the builder's launcher holds for one assignment. The operator hands it over once. Only its hash stays here,
+// in a file of its own: a builder that gives it up never writes a route.
+export function grant(d: string, agent: string, port = LAYER) {
+  const { id } = JSON.parse(read(routePath(d, agent)));
+  const ticket = agent + "." + random();
+  privateDir(join(d, "tickets"));
+  save(ticketPath(d, agent), JSON.stringify({ id, ticket: digest(ticket) }));
+  return { agent, owner: statSync(d).uid, port, ca: read(join(d, "layer-ca.pem")), ticket };
+}
+// Without its route no key or ticket works, also when the same name gets a route again: that one has a new id.
 export function end(d: string, agent: string) {
   rmSync(routePath(d, agent));
+  release(d, agent);
+}
+/** Ends the ticket and every session of an assignment. The route stays the operator's. */
+function release(d: string, agent: string) {
+  rmSync(ticketPath(d, agent), { force: true });
   for (const f of readdirSync(join(d, "keys"))) {
     const path = join(d, "keys", f);
     // A concurrent builder can expire its own key while we walk the directory.
@@ -109,7 +98,7 @@ export function end(d: string, agent: string) {
     }
   }
 }
-function lookup(d: string, headers: Headers) {
+function bearer(headers: Headers) {
   if (
     [
       "x-api-key",
@@ -123,15 +112,42 @@ function lookup(d: string, headers: Headers) {
     ].some((k) => headers.has(k))
   )
     return null;
-  const match = /^Bearer ([a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-f0-9]{64})$/i.exec(headers.get("authorization") ?? "");
-  if (!match) return null;
+  return /^Bearer ([a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-f0-9]{64})$/i.exec(headers.get("authorization") ?? "")?.[1] ?? null;
+}
+function lookup(d: string, key: string | null) {
+  if (!key) return null;
   try {
-    const { agent, id } = JSON.parse(read(keyPath(d, match[1]!)));
+    const { agent, id } = JSON.parse(read(keyPath(d, key)));
     const saved = JSON.parse(read(routePath(d, agent)));
     return id && saved.id === id ? checked(d, saved) : null;
   } catch {
     return null;
   }
+}
+/** The assignment that a ticket opens, or "". A session key opens none. */
+function ticketed(d: string, ticket: string | null) {
+  const agent = ticket?.split(".")[0] ?? "";
+  if (!ticket || !agent) return "";
+  try {
+    const saved = JSON.parse(read(ticketPath(d, agent)));
+    return saved.ticket === digest(ticket) && saved.id && saved.id === JSON.parse(read(routePath(d, agent))).id ? agent : "";
+  } catch {
+    return "";
+  }
+}
+// All that a builder can ask of the services. Routes, blocks, logins and counts have no call here.
+function builderCall(d: string, call: string, token: string | null) {
+  const done = () => new Response(null, { status: 204 });
+  if (call === "close") {
+    if (!token || !lookup(d, token)) return local(401, "unauthorized");
+    expire(d, token);
+    return done();
+  }
+  const agent = ticketed(d, token);
+  if (!agent) return local(401, "unauthorized");
+  if (call === "launch") return Response.json({ key: issue(d, agent) }, { headers: { "cache-control": "no-store" } });
+  release(d, agent);
+  return done();
 }
 const local = (code: number, mark: string) =>
   Response.json({ error: { type: mark, message: "Mission " + mark } }, { status: code, headers: { "x-mission": mark } });
@@ -265,9 +281,11 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
     error: () => local(500, "layer-error"),
     async fetch(req, server) {
       const url = new URL(req.url);
+      const call = /^\/builder\/(launch|close|end)$/.exec(url.pathname)?.[1];
+      if (call && req.method === "POST" && !url.search) return builderCall(d, call, bearer(req.headers));
       if (req.method !== "POST" || url.pathname !== "/v1/responses" || req.headers.has("upgrade") || url.search)
         return local(404, "http-responses-only");
-      const route = lookup(d, req.headers);
+      const route = lookup(d, bearer(req.headers));
       if (!route) return local(401, "unauthorized");
       const { login, project, mission, role } = route;
       if (!login) return local(503, "no-route");

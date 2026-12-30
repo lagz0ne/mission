@@ -21,17 +21,14 @@ import {
   clearBlock,
   end,
   expire,
+  grant,
   issue,
-  LAYER,
   loginsOf,
-  privateDir,
-  PROXY,
-  save,
   setRoute,
   setup,
   start,
-  valid,
 } from "./layer.ts";
+import { childProcess, explain, LAYER, privateDir, PROXY, save, valid } from "./common.ts";
 
 const binHash = "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572";
 const read = (f: string) => readFileSync(f, "utf8");
@@ -166,18 +163,6 @@ stream_idle_timeout_ms = 1800000
 [shell_environment_policy]
 exclude = ["MISSION_ROUTE_KEY", "CODEX_CA_CERTIFICATE"]
 `;
-async function childProcess(binary: string, args: string[], env: Record<string, string>, cwd: string, quiet = false) {
-  const io = quiet ? "ignore" : "inherit";
-  const child = Bun.spawn([binary, ...args], { env, cwd, stdin: io, stdout: io, stderr: io });
-  let stopping = false;
-  for (const sig of ["SIGINT", "SIGTERM"] as const)
-    process.once(sig, () => {
-      stopping = true;
-      child.kill(sig);
-    });
-  const status = await child.exited;
-  return stopping ? null : status;
-}
 // What git, the mission command and Paseo's own tools need. No token, key or login of the daemon goes on.
 const kept = [
   "HOME",
@@ -243,6 +228,11 @@ async function main() {
       setRoute(d, id, { project, mission, role, login: login === "-" ? "" : login, models });
       break;
     }
+    case "grant":
+      // It holds the ticket. Keep it off screens and out of transcripts.
+      if (process.stdout.isTTY) throw Error("Pipe the grant into the builder's launcher.");
+      console.log(JSON.stringify(grant(d, id)));
+      break;
     case "end":
       end(d, id);
       break;
@@ -319,10 +309,6 @@ if (import.meta.main)
       process.exitCode = 78;
       return;
     }
-    console.error(
-      e instanceof Error && !e.message.includes("\n") && !e.message.includes("{") && e.name === "Error"
-        ? e.message
-        : "Layer operation failed.",
-    );
+    console.error(explain(e, "Layer operation failed."));
     process.exitCode = 1;
   });
