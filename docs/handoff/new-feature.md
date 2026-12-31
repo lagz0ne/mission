@@ -21,25 +21,26 @@ After both reviews the human approved Q2 A on `mission/new-feature.build` at 202
 - A success, a rate limit, a failed stream and a local denial yield three forwarded, two failed and one rejected.
 - Kit operators use `control stats` for the past 24 hours or seven days. Retain new counts for seven days.
 - Show cancellations, incomplete and unknown outcomes separately. Exclude credentials, bodies and headers. Never infer capacity.
-- Behavioral evidence, Astra high review and the shipped revision are recorded. Live use needs a separate decision.
+- Behavioral evidence, independent review (Astra high, then Fable high) and the shipped revision are recorded. Live use needs a separate decision.
 
 # Handoff: mission/new-feature
 
 Written 2026-12-30 by d3919e12-e786-4ed8-908d-e845f65e29ea. Repo: `.` on `m-new-feature`.
 Mission page: `docs/handoff/new-feature.md` above. Leads so far: none before this lead. Do not resume prior leads.
 Doer: 6c4a2cb1-76ce-4622-8ea0-9812544d04df (2026-12-30).
-Reviewer: a89e00b7-c093-474d-8541-1d04e4eb1797 (2026-12-30).
-The human chose Astra high as lead, Opus high as doer and Astra high as reviewer.
+Reviewer: 52fbf4e2-9165-4b48-87fc-3c2a1399831e (2026-12-31).
+The human chose Opus high as doer. The human then said "Switch astra to fable": Fable high replaced Astra as reviewer.
+Astra's review files are in the evidence folder named on leg block-state.
 
 ## Done
 - Baseline routing and profile selection at `4bcfeafa935c59708ce962e8a227eec8e10b8471`. 125 tests passed with stand-ins.
 
 ## In flight
-Check `mission ledger mission/new-feature --verify` for block-state first. Clear must survive restart and preserve live requests.
+Block-state passed Fable review at `3cd4ac52`. Opus ships it with isolate. Real power loss is untested.
 Isolate passed Astra review at `e5f4a90f`. The human's three fixes cover reassignment, grant order and flock on both sides.
 
 ## Next steps
-1. Check Astra’s verdict at the ready SHA for block-state. Ship with isolate and verify both on main before route.
+1. Ship block-state with isolate. Verify both on main before route.
 2. For route, see the archive evidence on that leg. Verify both CLIProxyAPI 8.1.40 hashes in `login-layer/prepare.sh`.
 3. Capture outcomes in route, enforce profile selection in profiles, expose counts in stats and verify before ship.
 
