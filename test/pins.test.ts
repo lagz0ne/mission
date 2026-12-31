@@ -310,7 +310,7 @@ test("the start texts list the pins that stand, and the rules say to pin a thing
   const wake = (id: string) => sessionStartHook(worldConfig(env), id, async (argv) => { const r = await run(argv, id); return { code: r.code, stdout: r.stdout }; });
   const none = await wake(LEAD);
   expect(none).toContain('Ask once: put the question with its card on a pin. Do not say it again in a report. The pin goes when the leg is decided.\n  mission pin gamma/bgm <pin> "<one line>" --card <file> --leg <ask leg>\n');
-  expect(none).toContain("Pin a standing fact the human must know, such as a server that is down. Unpin it when it is over: mission unpin gamma/bgm <pin>. What the human took off stays off: do not say it in words instead.\n");
+  expect(none).toContain("Pin a standing fact the human must know. Unpin it when it is over: mission unpin gamma/bgm <pin>. What the human took off stays off: do not say it in words instead.\n");
   expect(none).not.toContain("Pins of");
   await run(["pin", key, "rule", "No deploy on Friday"]);
   await run(["pin", "gamma/reporter", "week", "Ship before Friday"], BOSS);

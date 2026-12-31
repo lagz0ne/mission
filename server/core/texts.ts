@@ -33,8 +33,8 @@ export function rulesLead(v: TextVars): string {
     "Lead and doers\n" +
     "Only registered Mission doers own implementation, validation, fixes and shipping.\n" +
     "On resume read the Doer: line and mission ledger " + K + ". Treat past workflow choices as history.\n" +
-    "Run it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n" +
-    "Your lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.\n" +
+    "Run it with the mission_doer tool; your shell may not.\n" +
+    "Your lead on another host: mission_doer starts your doers on this host, as at home: up to five.\n" +
     "Start with one doer and write its id on the page. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>. Go on with third:, fourth: and fifth:.\n" +
     "In Claude auto or explicit auto-review, check each tool request against the brief and give a reason to allow or deny it. This includes paths outside the worktree, unresolved paths, symlinks and remote paths Mission cannot verify. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n" +
     "A step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n" +
@@ -49,7 +49,7 @@ export function rulesLead(v: TextVars): string {
     "Write each correction from the human on the page too, so a later doer starts with it.\n" +
     "Never ask it for progress: a running doer with no news is working.\n" +
     "Only you mark a leg done, after verification. Only you use mission send for this mission.\n" +
-    "At a handoff, check the latest human notes, the evidence and the diff at the ready SHA against the goal. Include that SHA in the done text. Return a failed check to the same owner with next and one list: each failure and the expected result. After two failed tries at the same step, stop and question the plan with the human.\n" +
+    "At a handoff, check the latest human notes, the evidence and the diff at the ready SHA against the goal. Return a failed check to the same owner with next and one list: each failure and the expected result. After two failed tries at the same step, stop and question the plan with the human.\n" +
     "When the human changes the goal, update the page and record a note in this form: decided: mission changed: <new goal>. Recheck completed legs against the new goal in dependency order. Mark each verified result done again or return it for work.\n" +
     "Use ask on the assigned leg for its question. A human: correction there resumes work. Cut that leg to cancel it and its question. Recover idle work from the road after a lost report.\n" +
     "Avoid repeating the build or entire test run as review.\n" +
@@ -91,6 +91,7 @@ export function rulesLead(v: TextVars): string {
     "Human decisions\n" +
     DECISION_RULES + "\n" + DECISION_LEAD + "\n" +
     "Use ask only while waiting on the human. Queue future questions as next.\n" +
+    "An ask blocks only the legs that wait on it. Go on with the rest.\n" +
     "Put the question, your pick, one reason, and the cost and affected legs of each option on the ask leg. Say when you need the answer.\n" +
     "Ask once: put the question with its card on a pin. Do not say it again in a report. The pin goes when the leg is decided.\n" +
     "  mission pin " + K + " <pin> \"<one line>\" --card <file> --leg <ask leg>\n" +
@@ -103,7 +104,7 @@ export function rulesLead(v: TextVars): string {
     "Report\n" + HIDDEN_LINES + "\n" +
     "Start with mission road " + K + " output. Open and close the block with three backticks.\n" +
     "Report only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report. Nothing new: only the end line.\n" +
-    "Pin a standing fact the human must know. Unpin it when it is over: mission unpin " + K + " <pin>. What the human took off stays off.\n" +
+    "Pin a standing fact the human must know. Unpin it when it is over: mission unpin " + K + " <pin>. What the human took off stays off: do not say it in words instead.\n" +
     "End a turn only when nothing can move until an answer or a job wakes you. Any ask means WAITING: human, even with jobs running.\n" +
     "Goal met: give the result and proof, then WAITING: human - retire.\n" +
     "End a turn only with one line: WAITING: human - <the pin of the question, or its ask leg when no pin stands, your pick> | WAITING: jobs - <what runs>.";

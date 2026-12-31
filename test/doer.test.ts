@@ -27,7 +27,7 @@ describe("the rules of a mission name one doer", () => {
     for (const mail of [undefined, 15]) {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
       expect(app).toBe(core);
-      expect(core).toContain("\nYour lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.\nStart with one doer and write its id on the page. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>.");
+      expect(core).toContain("\nYour lead on another host: mission_doer starts your doers on this host, as at home: up to five.\nStart with one doer and write its id on the page. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>.");
       expect(core).toContain("Only registered Mission doers own implementation, validation, fixes and shipping.");
       expect(core).not.toMatch(/solo|switch when|both modes/i);
       expect(core).not.toContain("Do a change yourself");
@@ -46,7 +46,7 @@ describe("the rules of a mission name one doer", () => {
       expect(core).toContain("\nOn resume read the Doer: line and mission ledger gamma/busy. Treat past workflow choices as history.\n");
       expect(core).toContain("\nEnsure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n");
       // slice 5 (roles-build): the doer's controls and grants, started by mission doer, on to the next ready leg in the same turn
-      expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");
+      expect(core).toContain("\nRun it with the mission_doer tool; your shell may not.\n");
       expect(core).toContain("\nIn Claude auto or explicit auto-review, check each tool request against the brief and give a reason to allow or deny it. This includes paths outside the worktree, unresolved paths, symlinks and remote paths Mission cannot verify. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n");
       expect(core).toContain("\nA step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n");
       expect(core).toContain("next independent assigned leg");

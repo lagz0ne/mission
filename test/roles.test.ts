@@ -65,7 +65,7 @@ describe("each role is told who talks to whom, what it owns and where it stops",
   test("the controls of a doer that left the lead's rules are in what the lead reads when it uses them", () => {
     const doer = TOOLS.find((x) => x.command === "doer")!.description;
     for (const part of ["start one with a brief (second, third, fourth or fifth, the next free place", "stop it", "set its model, effort or mode", "answer allow or deny, why its reason; ask names the prompt",
-      "A mode above the doer cap (config doerModes) is the human's: an ask leg."]) expect(doer).toContain(part);
+      "A mode above the doer cap (config doerModes) is the human's: an ask leg.", "Each writes a decided: line."]) expect(doer).toContain(part);
     expect(hearSays("doer", "x")).toContain("subscribe with Paseo's subscribe_agent (agentId x)");
   });
   test("together they are no longer than before", () => {
@@ -87,6 +87,11 @@ test("the 12-30 stop: the lead tells the manager in the same turn, and the manag
   // one choice, one ask: the lead's leg makes its end line true, and the manager opens no other one
   has("lead", "Any ask means WAITING: human", "or its ask leg when no pin stands");
   expect(role.lead).not.toContain("No manager: open the ask leg");
+});
+
+// 12-31, return 2: a Codex lead has no Stop hook, so only these words tell it that one open ask does not stop its ready legs
+test("an ask stops only the legs that wait on it: with ready legs left the lead goes on", () => {
+  has("lead", "An ask blocks only the legs that wait on it. Go on with the rest.", "End a turn only when nothing can move until an answer or a job wakes you.");
 });
 
 test("an order to go on arrives as a question (--ask), and both sides know that it needs no answer", () => {

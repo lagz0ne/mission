@@ -158,7 +158,7 @@ describe("a lead's session on Mission's daemon", () => {
   test("review 1 and 3, then the doer (the human 12-21 13:04): no claim or free per leg; the doer is labeled, the same in both cores", async () => {
     const v = { p: "gamma", s: "busy", dir: ROOT, hd: ROOT, id: "", wt: "/w/busy", br: "m-busy" };
     for (const r of [rulesLead(v), await appRules(v)]) {
-      expect(r).toContain("\nYour lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.\nStart with one doer and write its id on the page.");
+      expect(r).toContain("\nYour lead on another host: mission_doer starts your doers on this host, as at home: up to five.\nStart with one doer and write its id on the page.");
       expect(r).not.toContain("decided: claims");
       expect(r).not.toMatch(/mission (claim|free) gamma\/busy/);
     }
