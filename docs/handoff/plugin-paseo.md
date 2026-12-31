@@ -6,7 +6,8 @@ Mission page `docs/missions/plugin-paseo.md` was accepted on 2026-12-17.
 
 This section is newer than all the rest of this file. Where they differ, it holds.
 The human, 12-31 13:48 UTC: "So who's in charge of this move back now. I need a dedidcated and can move everything cleanly back".
-So the plugin work leaves mission/app and gets one owner. That replaces their 12-23 word to
+Then, 12-31: "Yes, mission/plugin-paseo will be the dedicated owner of the move back".
+So the plugin work leaves mission/app and this mission owns it. That replaces their 12-23 word to
 consolidate this mission into app, for the plugin work only. mission/app owns the work until the new lead says it has taken it.
 
 ### Goal and agreed shape
