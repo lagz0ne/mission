@@ -231,6 +231,29 @@ test("outcome of a caller that leaves: cancelled before the answer and in it, co
   expect(totals(w.d)).toEqual({ forwarded: 4, failed: 0, rejected: 0 });
 });
 
+test("a caller that leaves while the layer waits for nothing is cancelled too", async () => {
+  const w = world(),
+    key = w.session("p1");
+  w.answer.a = () => stream(created, new Promise(() => {}));
+  // The layer takes one part of the answer and no more, as with a caller that reads slowly. So no read at the proxy can
+  // break when the caller leaves, and only the cancel of the stream tells.
+  const { url } = await w.apart(`const Real = ReadableStream;
+globalThis.ReadableStream = class extends Real {
+  constructor(source, ...more) {
+    let parts = 0;
+    super({ ...source, pull: (c) => (parts++ ? new Promise(() => {}) : source.pull(c)) }, ...more);
+  }
+}`);
+  const away = new AbortController(),
+    reader = (await w.post(url, key, { signal: away.signal } as RequestInit)).body!.getReader();
+  expect(new TextDecoder().decode((await reader.read()).value)).toBe(created);
+  expect(w.kept()).toEqual([["p1", "a", undefined, undefined, undefined]]);
+  away.abort();
+  await reader.cancel().catch(() => {});
+  await until(() => outcomes(w.d)[0]?.outcome);
+  expect(w.kept()).toEqual([["p1", "a", "cancelled", undefined, 200]]);
+});
+
 test("outcome: retries inside the proxy count once, for the profile that asked", async () => {
   const w = world(),
     { url } = w.serve();
