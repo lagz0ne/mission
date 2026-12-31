@@ -130,6 +130,9 @@ The human, 12-31: "Is that possible that the main mission can observe to the tra
   that a report was lost and the manager gets the agent going (row M5).
 - A linked but silent worker: Paseo's own check on the link pings 10 s after the last one, waits 15 s, and drops the link after two misses in a row. So about 40 to 50 s, then the state is offline.
   Any traffic counts as alive. A Paseo whose main thread is stuck fails it too. If 50 s is too long, home can call Paseo's own ping (DaemonClient.ping) every 5 s: still nothing of ours on the worker.
+- All workers away at once: look at home first and wake nobody. mission/mediator-2 found four such moments on 12-31 (06:11, 06:32, 18:50, 19:47 UTC, 71 to 114 s), and in all four
+  the home Paseo itself stood still. Only 19:47 has a proven cause, the reload of a 299 MB session. The app lead read its notes and did not measure again.
+  Source: ledger mission/mediator-2, legs role-restart and goal-loop; the follow-up is its leg big-session-stall. Row H4 tries it: home stands still, no agent is woken.
 - Lost against pull: a report made while home is away is not kept as a report, only as a refused call in the chat; the agent must write it again. A rewind before home has read takes the text away, as with pull.
   A dead Mission plugin on a live worker is not seen by the watch, but it ends the call link, which home does see.
 - Pick of the app lead: direct calls for the ledger and this watch for turns and states. Leave out pull, the report items and our own ping. Row H4 proves it, with the link dropped during a turn end.
