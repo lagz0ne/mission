@@ -3,7 +3,8 @@
 // The plugin is installed the way a host gets it: from a git repository (a scratch bare copy of origin/main), built by
 // Paseo. The missions are made up. The chats are REAL Paseo agents of a SCRIPTED provider (test/ops/probe-agent.cjs):
 // no model, no login. The browser is a real Chromium on Paseo's own web app and on Mission's app, both on loopback.
-// Run: bun run build, (cd app && bun run build:client && bun run build:server), then: bun scripts/ops-plugin.ts [--strict]
+// Run: bun run build, (cd app && bun run build:client && bun run build:server), then: bun run smoke:plugin [--strict]
+// It takes about four minutes. A run that is cut off (SIGINT, SIGTERM, SIGHUP) stops its scratch Paseo; a SIGKILL cannot.
 //   MISSION_DAEMON_SERVER: a folder with @getpaseo/server at the pinned version. OPS_PLUGIN_REF: the commit to install
 //   (origin/main). OPS_PLUGIN_OUT: where the log, result.json and the pictures go.
 // Each part prints "ran", "FAILED <why>" or "not run <why>". Exit 0: every part gave an answer (a fault of the plugin is
@@ -126,6 +127,13 @@ const openPanel = async (p: Page): Promise<void> => {
 
 let broke = "", c: any = null, api: Api = null, browser: Browser | null = null, app: ReturnType<typeof Bun.spawn> | null = null;
 const pids: unknown[] = [];
+// cut off, by a time limit say: the scratch Paseo is a daemon of its own and would live on
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(sig, () => {
+  print("cut off by " + sig + ": stopping the scratch Paseo");
+  app?.kill(); daemon("stop");
+  if (![readJson(join(home, "paseo.pid"))?.pid, readJson(join(ledgers, ".lead-mcp.json"))?.pid, ...pids].some(alive)) rmSync(base, { recursive: true, force: true });
+  process.exit(1);
+});
 const notePids = (): void => { pids.push(readJson(join(home, "paseo.pid"))?.pid, readJson(join(ledgers, ".lead-mcp.json"))?.pid); };
 try {
   // the made-up missions

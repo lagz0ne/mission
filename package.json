@@ -29,6 +29,7 @@
     "typecheck": "bun scripts/build-lock.ts && tsc --noEmit && tsc -p tla/app",
     "bench": "bun scripts/bench.ts",
     "smoke:ops": "bun scripts/ops-matrix.ts",
+    "smoke:plugin": "bun scripts/ops-plugin.ts",
     "build": "bun scripts/build.ts",
     "golden:record": "bun scripts/golden-record.ts",
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",
