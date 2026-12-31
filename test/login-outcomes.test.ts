@@ -2,7 +2,7 @@
 // stand-in that sends each prefix to a destination of its own; test/login-proxy.test.ts has the real one.
 import { afterEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { connect } from "node:tls";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -90,6 +90,14 @@ function world() {
     undo.push(() => layer.stop(true));
     return layer;
   };
+  /** A layer in a process of its own. This code runs there before the layer reads its imports. */
+  const apart = async (first = "") => {
+    const code = first + "; const { start } = await import(" + json(join(import.meta.dir, "../login-layer/layer.ts")) + "); console.log(start(" + json(d) + ", 0, " + proxy.port + ").port)";
+    const child = Bun.spawn([process.execPath, "--no-env-file", "-e", code], { stdout: "pipe", stderr: "ignore" });
+    undo.push(() => child.kill(9));
+    const port = parseInt(new TextDecoder().decode((await child.stdout.getReader().read()).value));
+    return { child, url: new URL("https://127.0.0.1:" + port + "/") };
+  };
   const assign = (profile: string, login: string, mission = "one") =>
     setRoute(d, profile, { project: "toy", mission, role: "doer", login, models: ["gpt-5.4"] });
   const session = (profile: string) => issue(d, verify(d, grant(d, profile).ticket)!);
@@ -105,7 +113,7 @@ function world() {
     } as RequestInit);
   const kept = () => outcomes(d).map((r) => [r.profile, r.login, r.outcome, r.reason, r.status]);
   const file = () => join(d, readdirSync(d).find((f) => f.startsWith("outcomes-"))!);
-  return Object.assign(w, { proxy, serve, assign, session, post, kept, file });
+  return Object.assign(w, { proxy, serve, apart, assign, session, post, kept, file });
 }
 /** What an operator counts later. */
 const totals = (d: string, since?: number) => {
@@ -342,11 +350,8 @@ test("an outcome that nobody saw is unknown: the layer died, and the next one sa
   const w = world(),
     key = w.session("p1");
   w.answer.a = () => stream(created, new Promise(() => {}));
-  const code = "import { start } from " + json(join(import.meta.dir, "../login-layer/layer.ts")) + "; console.log(start(" + json(w.d) + ", 0, " + w.proxy.port + ").port)";
-  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", code], { stdout: "pipe", stderr: "ignore" });
-  undo.push(() => child.kill(9));
-  const port = parseInt(new TextDecoder().decode((await child.stdout.getReader().read()).value));
-  const reader = (await w.post(new URL("https://127.0.0.1:" + port + "/"), key)).body!.getReader();
+  const { child, url } = await w.apart();
+  const reader = (await w.post(url, key)).body!.getReader();
   await reader.read();
   expect(w.kept()).toEqual([["p1", "a", undefined, undefined, undefined]]);
   child.kill(9);
@@ -386,6 +391,54 @@ test("no record, no request: a first row that cannot be written stops it here, a
   ]);
   expect(readdirSync(w.d).filter((f) => f.startsWith("pending-"))).toEqual([]);
 });
+
+test("a full disk for the notes on limits and usage takes no end record and no answer", async () => {
+  const w = world(),
+    { url } = w.serve({ firstMs: 2000, idleMs: 2000 }),
+    key = w.session("p1");
+  // A real "no space left" for each write.
+  for (const f of ["limits", "usage", "alerts"]) symlinkSync("/dev/full", join(w.d, f + ".jsonl"));
+  w.trace = false;
+  w.answer.a = () => stream(new Promise(() => {}));
+  expect((await w.post(url, key)).status).toBe(504);
+  w.answer.a = () => stream(Bun.sleep(50), "break");
+  expect((await w.post(url, key)).status).toBe(503);
+  w.answer.a = good;
+  expect(await (await w.post(url, key)).text()).toContain("response.completed");
+  w.trace = true;
+  w.answer.a = status(401);
+  const res = await w.post(url, key);
+  expect([res.status, res.headers.get("x-mission")]).toEqual([401, "blocked"]);
+  expect(w.kept()).toEqual([
+    ["p1", "a", "failed", "proxy-first-byte-timeout", undefined],
+    ["p1", "a", "failed", "proxy-down", undefined],
+    ["p1", "a", "completed", undefined, 200],
+    ["p1", "a", "failed", "refused", 401],
+  ]);
+});
+
+// The file is written, and then its close says EIO.
+for (const [what, path] of [
+  ["note of a request", /\/pending-[^/]+$/],
+] as const)
+  test("a " + what + " that is whole and fails to close still gives an answer, one first row and one end", async () => {
+    const w = world(),
+      key = w.session("p1");
+    const { url } = await w.apart(`const fs = require("node:fs"), close = fs.closeSync;
+fs.closeSync = (fd) => {
+  let name = "";
+  try { name = fs.readlinkSync("/proc/self/fd/" + fd); } catch {}
+  close(fd);
+  if (${path}.test(name)) throw Object.assign(Error("EIO"), { code: "EIO" });
+}`);
+    for (let i = 0; i < 2; i++) {
+      const res = await w.post(url, key);
+      expect([res.status, await res.text()]).toEqual([200, expect.stringContaining("response.completed")]);
+    }
+    expect(w.kept()).toEqual(Array(2).fill(["p1", "a", "completed", undefined, 200]));
+    expect(readFileSync(w.file(), "utf8").trim().split("\n")).toHaveLength(4);
+    expect(readdirSync(w.d).filter((f) => f.startsWith("pending-"))).toEqual([]);
+  });
 
 test("records are there for 7 full days and go after that, at the start and when the day changes", async () => {
   const w = world(),

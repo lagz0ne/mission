@@ -32,10 +32,14 @@ declare const AbortSignal: {
 type Login = { name: string; provider: string };
 type Route = { project: string; mission: string; role: string; login: string; models: string[] };
 const digest = (key: string) => createHash("sha256").update(key).digest("hex");
-const append = (d: string, file: string, row: object) =>
-  appendFileSync(join(d, file + ".jsonl"), JSON.stringify({ time: new Date().toISOString(), ...row }) + "\n", {
-    mode: 0o600,
-  });
+/** A row of what may be lost: limits, usage and alerts. A full disk must not take the answer or the record of a request. */
+function append(d: string, file: string, row: object) {
+  try {
+    appendFileSync(join(d, file + ".jsonl"), JSON.stringify({ time: new Date().toISOString(), ...row }) + "\n", { mode: 0o600 });
+  } catch {
+    console.error(file + "-not-saved");
+  }
+}
 const read = (path: string) => readFileSync(path, "utf8");
 const block = (d: string, login: string) => join(d, "blocked", valid(login).toLowerCase());
 const routePath = (d: string, agent: string) => join(d, "agents", valid(agent));
@@ -638,7 +642,11 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
           // An end that went well can be a doubt after a restart at most. A refusal that cannot be noted is one now.
           if (text !== "d") mine.delete(file);
         } finally {
-          closeSync(fd);
+          try {
+            closeSync(fd);
+          } catch {
+            /* It closes anyway. What it says was written before. */
+          }
         }
       };
       // Without a record it does not go on.
