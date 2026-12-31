@@ -10,11 +10,15 @@ import { dependencies, needsWatch } from "../shared/review.ts";
 import type { MailPort } from "./mediator.ts";
 
 /** One leg as its last line says it. id: that line's own mark, the same after a restart; by, at: who wrote it, and when; n: its place among the lines of the road. stopped: who
- *  stopped its worker; corrected: who wrote a correction of the human on it, whose new leg line names the doer. */
-export type WatchRow = { state: string; waits: string[]; worker: string; review: string; id: string; by: string; at: number; n: number; stopped?: string; corrected?: { t: string; by: string } };
+ *  stopped its worker; corrected: who wrote a correction of the human on it, whose new leg line names the doer. ready: the commit that came back; left: the last blocker or question of its worker. */
+export type WatchRow = { state: string; waits: string[]; worker: string; review: string; id: string; by: string; at: number; n: number; stopped?: string; corrected?: { t: string; by: string }; ready?: Back; left?: Back };
+/** What a doer brought to its lead. is: the commit, or a mark of its words; id: the line that brought it first; since: who wrote on the leg from then on. */
+type Back = { is: string; id: string; at: number; since: string[] };
 export type WatchRoad = Map<string, WatchRow>;
-/** The lines this reads beside those of a leg, told from their text: a correction of the human. */
-export const CORRECTION = /"text"\s*:\s*"human:/i;
+/** The lines this reads beside those of a leg: a correction of the human, a blocker of the doer, an answer of the lead. */
+export const NOTE = /"kind"\s*:\s*"note"/;
+/** How a doer begins a note that its lead must act on. */
+const LEFT = /^(found:\s*)?(blocked|blocker|question|missing|needs?)\b/i;
 export function track(road: WatchRoad, line: Line) {
   const text = String(line.text ?? ""), by = String(line.by ?? ""), t = String(line.t ?? "");
   const stop = line.kind === "step" && /^decided: doer (\S+) (start|adopt|stop):/.exec(text);
@@ -22,16 +26,29 @@ export function track(road: WatchRoad, line: Line) {
   if (typeof line.leg !== "string") return;
   const old = road.get(line.leg);
   if (line.kind === "note" && old && /^human:\s*\S/i.test(text)) old.corrected = { t, by };
+  if (line.kind === "note" && old) {
+    for (const b of [old.ready, old.left]) b?.since.push(by);
+    const is = hash(text);
+    if (LEFT.test(text) && writer(by) === short(old.worker) && old.left?.is !== is) old.left = { is, id: hash([t, by, line.leg, text]), at: Date.parse(t), since: [] };
+  }
   if (line.kind !== "leg" || typeof line.state !== "string") return;
   // a cut leg waits on nothing: its mark is its own line only
   const waits = line.state === "cut" ? [] : typeof line.waits === "string" ? dependencies(line.waits) : old?.state === "cut" ? [] : old?.waits ?? [];
   const worker = typeof line.worker === "string" ? line.worker : "", review = typeof line.review === "string" ? line.review : "";
-  road.set(line.leg, { state: line.state, waits, worker, review, id: hash([t, by, line.leg, line.state, review, worker, waits, text]).slice(0, 16),
-    by: old?.corrected?.t === t ? old.corrected.by : by, at: Date.parse(t), n: 1 + Math.max(0, ...[...road.values()].map((l) => l.n)), ...(worker !== "" && worker === old?.worker && old.stopped !== undefined ? { stopped: old.stopped } : {}) });
+  const id = hash([t, by, line.leg, line.state, review, worker, waits, text]).slice(0, 16), at = Date.parse(t);
+  // a leg that left now was sent back: the same commit, or the same words, are a new answer then
+  let ready = line.state === "now" ? old?.ready : undefined;
+  const left = line.state === "now" ? old?.left : undefined, is = /^ready for check ([0-9a-f]{7})/i.exec(text)?.[1]?.toLowerCase() ?? id;
+  for (const b of [ready, left]) b?.since.push(by);
+  if (review === "ready" && ready?.is !== is) ready = { is, id, at, since: [by] };
+  road.set(line.leg, { state: line.state, waits, worker, review, id, ...(ready ? { ready } : {}), ...(left ? { left } : {}),
+    by: old?.corrected?.t === t ? old.corrected.by : by, at, n: 1 + Math.max(0, ...[...road.values()].map((l) => l.n)), ...(worker !== "" && worker === old?.worker && old.stopped !== undefined ? { stopped: old.stopped } : {}) });
 }
 /** What a wake on a leg is about: its line, and the lines of what it waits on. */
 const about = (road: WatchRoad, l: WatchRow): string => [l, ...l.waits.flatMap((w) => road.get(w) ?? [])].map((x) => x.id).join(":");
 const hash = (x: unknown): string => createHash("sha256").update(JSON.stringify(x)).digest("hex");
+/** An agent as the ledger names it, and the one that wrote a line, without its host. */
+const short = (id: string): string => "paseo-" + id.slice(0, 7), writer = (by: string): string => by.split("@")[0] ?? "";
 
 function verified(rows: PortAgent[], key: string, role: string, worker: string) {
   const found = rows.filter(a => a.labels?.role === role && a.labels.project + "/" + a.labels.mission === key &&
@@ -48,19 +65,23 @@ const AGAIN_MS = 30 * 60_000, CUT_AGAIN_MS = 5 * 60_000;
 const REST_MS = 10 * 60_000;
 /** How long after a stated end the word on a doer that waited for it still waits: the account keeper looks each minute, and tells it to go on itself. */
 const BACK_MS = 3 * 60_000;
+/** The lead waits in silence for a stated end that is at most this far from the stop. A later one, as of a weekly limit, is no plan: it must be able to ask for another builder. */
+const NEAR_MS = 5 * 60 * 60_000;
 const limits = operation({ label: "review-watch.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) });
 const reads = capsule({ label: "review-watch", config: {}, exports: { limits } })({});
-/** Until when the lead hears nothing of a leg whose doer stopped on a usage limit that says when it ends, by doer. */
-async function waitsUntil(doers: PortAgent[], now: number): Promise<Map<string, number>> {
+/** The doers that stopped on a usage limit that says when it ends: until when the word on their legs waits, that end, and if it is far from the stop. */
+type Rest = { until: number; end: number; far: boolean };
+async function waitsUntil(doers: PortAgent[], now: number): Promise<Map<string, Rest>> {
   const agents = doers.filter(a => a.lastError && a.status !== "running" && a.busy !== true);
   if (!agents.length) return new Map();
   const live = await createScope({ capsules: [reads] }).ready;
-  try { return new Map((await live.run(reads.limits, { input: { agents, now } })).flatMap(l => (l.stated && l.agent ? [[l.agent, l.until + BACK_MS] as const] : []))); }
+  try { return new Map((await live.run(reads.limits, { input: { agents, now } })).flatMap(l => (l.stated && l.agent ? [[l.agent, { until: l.until + BACK_MS, end: l.until, far: l.until - (l.changed ?? now) > NEAR_MS }] as const] : []))); }
   finally { await live.close(); }
 }
-/** told: what needs no word any more on a leg (about); there: the one whose worker was seen after it; ran: the one after which it worked. out: the sends that got no answer. */
+/** told: what needs no word any more on a leg (about); there: the one whose worker was seen after it; ran: the one after which it worked. ready, left: the line that brought the commit, or the
+ *  blocker, that the lead heard of; far: the stop with a far end that it heard of. out: the sends that got no answer; a line in it is a mark "left <id>" or "far <id>" when it says only that. */
 type Out = { id: string; key: string; agent: string; at: number; cut: boolean; legs: [slot: string, line: string][] };
-type Known = { told?: string; there?: string; ran?: string };
+type Known = { told?: string; there?: string; ran?: string; ready?: string; left?: string; far?: string };
 type Saved = { version: 1; since: number; legs: Record<string, Known>; out: Out[] };
 /** What a file of this version holds, without the entries that are damaged; null: it is none. */
 function keptWakes(raw: unknown): Saved | null {
@@ -105,7 +126,14 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     const wait = (e: unknown): void => say?.(`review watch for ${key} waits: ${String(e)}`);
     try { state = load(); } catch (e) { wait(e); return 0; }
     if (unsaved) try { save(state); } catch (e) { wait(e); }
-    const known = (slot: string) => state.legs[slot] ??= {};
+    const known = (slot: string) => state.legs[slot] ??= {}, legOf = (slot: string) => road.get(slot.slice(key.length + 1));
+    const heard = (slot: string, line: string, at: number): void => {
+      const [, what, id] = /^(left|far) (.+)$/.exec(line) ?? [], l = legOf(slot);
+      if (what === "left" || what === "far") known(slot)[what] = id;
+      // it says nothing of a line that came after it
+      else if (l && line === about(road, l)) Object.assign(known(slot), { told: line }, l.review === "ready" && l.ready ? { ready: l.ready.id } : {}, l.left && l.left.at <= at ? { left: l.left.id } : {});
+    };
+    const sending = (slot: string, line: string): boolean => state.out.some(o => o.legs.some(([s, x]) => s === slot && x === line));
     let roster: Promise<PortAgent[]> | undefined;
     // a send with no answer may have arrived: it counts as sent once the chat has it, and goes again much later when it has not
     for (const o of state.out.filter(o => o.key === key && (due.get(o.id) ?? 0) <= now())) {
@@ -118,22 +146,24 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         seen = daemon ? await daemon.messageSeen?.(o.agent, o.id, new Date(o.at).toISOString()) : false;
       } catch (e) { wait(e); }
       if (!seen && now() - o.at < (o.cut ? CUT_AGAIN_MS : AGAIN_MS)) continue;
-      // it says nothing of a line that came after it
-      if (seen) for (const [slot, line] of o.legs) { const l = road.get(slot.slice(key.length + 1)); if (l && line === about(road, l)) known(slot).told = line; }
+      if (seen) for (const [slot, line] of o.legs) heard(slot, line, o.at);
       state.out = state.out.filter(x => x !== o);
       due.delete(o.id);
       try { save(state); } catch (e) { wait(e); }
     }
-    const groups = new Map<string, { slot: string; row: WatchRow; line: string; old: boolean }[]>();
+    type Leg = { slot: string; row: WatchRow; line: string; old: boolean };
+    // held: the legs that a doer has. Its stop on a limit is about them all, also about those the lead heard of
+    const groups = new Map<string, Leg[]>(), held: Leg[] = [], quiet = "rest " + key;
     for (const [leg, l] of road) {
       const cut = l.review === "cut" && l.state === "cut" && !!l.worker;
       const blocked = l.waits.some(w => !["done","cut"].includes(road.get(w)?.state ?? ""));
       if (!l.review || (!cut && !needsWatch(l.state, false, blocked))) continue;
       const slot = key + "/" + leg, line = about(road, l);
-      if (state.legs[slot]?.told === line || (due.get(slot + line) ?? 0) > now()
-        || state.out.some(o => o.legs.some(([s, x]) => s === slot && x === line))) continue;
       // of a line from before the first start only a doer that works and then leaves its leg is news
-      const old = [l, ...l.waits.flatMap(w => road.get(w) ?? [])].every(x => !(x.at >= state.since));
+      const old = [l, ...l.waits.flatMap(w => road.get(w) ?? [])].every(x => !(x.at >= state.since)), told = state.legs[slot]?.told === line;
+      if (!cut && l.state === "now" && l.worker) held.push({ slot, row: l, line, old });
+      if (told && !cut && l.state === "now" && l.worker && l.review !== "ready" && (due.get(quiet) ?? 0) <= now() && !groups.has("")) groups.set("", []);
+      if (told || (due.get(slot + line) ?? 0) > now() || sending(slot, line)) continue;
       if (old && (cut || l.state !== "now" || !l.worker || l.review === "ready")) continue;
       const recipient = cut ? l.worker : "";
       const group = groups.get(recipient) ?? [];
@@ -142,6 +172,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     }
     for (const [worker, group] of groups) {
       for (const { slot, line } of group) due.set(slot + line, now() + 60000);
+      if (!worker) due.set(quiet, now() + REST_MS);
       try {
         const port = await open(), rows = await (roster ??= port.port.agents("all"));
         const cut = !!worker, role = cut ? "doer" : "lead";
@@ -152,10 +183,10 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         const same = verified(await daemon.agents("all"), key, role, worker);
         if (!same || same.id !== target.id) continue;
         const active = (a: PortAgent) => a.status === "running" || a.busy === true || !!a.asks?.length;
-        const before = JSON.stringify(state.legs), me = "paseo-" + same.id.slice(0, 7), mine = (by?: string) => by?.split("@")[0] === me;
+        const before = JSON.stringify(state.legs), mine = (by?: string) => by !== undefined && writer(by) === short(same.id);
         const at = (id: string) => rows.find(a => a.id === id && a.status !== "archived");
         /** Whether a leg has something new for the lead. */
-        const news = ({ slot, row, line, old }: typeof group[number]): boolean => {
+        const news = ({ slot, row, line, old }: Leg): boolean => {
           const doer = at(row.worker), works = !!doer && active(doer) && !doer.asks?.length, had = state.legs[slot]?.told?.split(":") ?? [], own = had[0] === row.id;
           // what another one wrote on a leg that it waits on, after its own line: from before it the lead knew
           const freed = row.waits.flatMap(w => road.get(w) ?? []).some(x => x.n > row.n && !mine(x.by) && !had.includes(x.id));
@@ -187,34 +218,51 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           if (had?.there !== row.id) known(slot).there = row.id;
           if (ran && had?.ran !== row.id) known(slot).ran = row.id;
         }
-        // a doer that waits for a stated end can do nothing before it, and neither can the lead: one word for all its legs, after it
-        const back = cut || active(same) ? new Map<string, number>() : await waitsUntil(group.flatMap(g => at(g.row.worker) ?? []), now());
-        const held = ({ slot, row, line }: typeof group[number]): boolean => {
-          const until = row.stopped === undefined ? back.get(row.worker) ?? 0 : 0;
-          // looked at again at the same moment for all its legs, so that they make one word when it goes on before its end
-          if (until > now()) due.set(slot + line, Math.min(until, (Math.floor(now() / REST_MS) + 1) * REST_MS));
-          return until > now();
+        // a doer that waits for a stated end can do nothing before it: one word for all its legs, after it
+        const back = cut || active(same) ? new Map<string, Rest>() : await waitsUntil([...new Set([...group, ...held].flatMap(g => at(g.row.worker) ?? []))], now());
+        const rest = ({ row }: Leg): Rest | undefined => { const r = row.stopped === undefined ? back.get(row.worker) : undefined; return r && r.until > now() ? r : undefined; };
+        /** What the lead hears of a leg before that end: what it can act on alone and did not hear of, or write on after it; and one time that the end is far. */
+        const early = ({ slot, row, line }: Leg, r: Rest): string[] => {
+          const had = state.legs[slot], open = (b?: Back) => b && b.at >= state.since && !b.since.some(mine), far = "far " + row.worker + " " + r.end, left = "left " + row.left?.id;
+          return [...(row.review === "ready" && open(row.ready) && had?.told !== line && had?.ready !== row.ready?.id ? [line] : []),
+            ...(open(row.left) && had?.left !== row.left?.id ? [left] : []),
+            ...(r.far && !Object.entries(state.legs).some(([s, k]) => s.startsWith(key + "/") && "far " + k.far === far) ? [far] : [])].filter(x => !sending(slot, x));
         };
-        const actionable = cut ? group : active(same) ? [] : group.filter(g => !held(g) && news(g));
+        const says: [slot: string, line: string][] = cut ? group.map(g => [g.slot, g.line]) : [];
+        if (!cut && !active(same)) {
+          for (const g of group) if (!rest(g) && news(g)) says.push([g.slot, g.line]);
+          for (const g of new Map([...group, ...held].map(g => [g.slot, g])).values()) {
+            const r = rest(g);
+            if (!r) continue;
+            const lines = early(g, r);
+            says.push(...lines.map((x): [string, string] => [g.slot, x]));
+            // work that it answered, or heard of with this commit, needs no word after the end either
+            if (g.row.review === "ready" && !lines.includes(g.line) && !sending(g.slot, g.line)) known(g.slot).told = g.line;
+            // all its legs are looked at again at the same moment, so that they make one word when it goes on before its end
+            if (!lines.length) due.set(g.slot + g.line, Math.min(r.until, now() + REST_MS));
+          }
+        }
         if (JSON.stringify(state.legs) !== before) {
           // a leg that is gone or done needs no memory
           for (const slot of Object.keys(state.legs)) if (slot.startsWith(key + "/") && ["done", undefined].includes(road.get(slot.slice(key.length + 1))?.state)) delete state.legs[slot];
           save(state);
         }
-        if (!actionable.length) continue;
+        if (!says.length) continue;
         // A replacement may have taken the leg during the daemon reads. Never interrupt a changed assignment.
         const current = statSync(ledger);
         if (current.size !== offset || current.ino !== ino) continue;
-        const legs = actionable.map(({ slot, line }): [string, string] => [slot, line]);
-        const out: Out = { id: hash([legs, same.id, now()]), key, agent: same.id, at: now(), cut, legs };
+        const out: Out = { id: hash([says, same.id, now()]), key, agent: same.id, at: now(), cut, legs: says };
+        const stops = new Set(says.flatMap(([, x]) => (x.startsWith("far ") ? [x.split(" ")[1] ?? ""] : []))), asks = says.flatMap(([slot, x]) => (x.startsWith("left ") ? [slot.slice(key.length + 1)] : []));
         const text = cut ? "Mission control: a leg you owned was cut. Stop that work now. Read your road before any push. Continue only independent assigned work." :
-          "Mission recovery: read your road, current corrections and evidence. Review returned work or recover an unowned leg. No human mandate. Stay silent unless the human needs a decision, a blocker needs their help, or a requested outcome is verified.";
+          "Mission recovery: read your road, current corrections and evidence. Review returned work or recover an unowned leg. No human mandate. Stay silent unless the human needs a decision, a blocker needs their help, or a requested outcome is verified." +
+          (asks.length ? ` A doer left a blocker or a question on: ${asks.join(", ")}.` : "") +
+          [...stops].map(id => ` Doer ${id.slice(0, 7)} stopped on a usage limit until ${new Date(back.get(id)?.end ?? 0).toISOString().slice(0, 16).replace("T", " ")} UTC. A reset date is not a plan: ask for another builder for its legs, or bring the human one choice (another builder, or wait and until when).`).join("");
         // kept first: a send that is cut off by a restart is asked for in the chat then
         try { save({ ...state, out: [...state.out, out] }); } catch (e) { wait(e); continue; }
         state.out.push(out);
         due.set(out.id, now() + 60000);
         await daemon.send(same.id, text, { steer: cut && !same.asks?.length, from: "mission", messageId: out.id });
-        for (const [slot, line] of legs) { known(slot).told = line; due.delete(slot + line); }
+        for (const [slot, line] of says) { heard(slot, line, out.at); due.delete(slot + line); }
         state.out = state.out.filter(x => x !== out);
         due.delete(out.id);
         count++;

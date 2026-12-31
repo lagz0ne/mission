@@ -719,7 +719,12 @@ Seen live on 12-31: a doer and a reviewer stopped at 01:38 on a limit that ended
 - Paseo closes an agent after an idle hour. It keeps the error of its last turn. The keeper of the accounts looked at no closed doer, and at no reviewer at all.
 - Now both are told once for each end (`resting`, `checking` in `server/doer-heal.ts`), also when Paseo closed the lead too. A closed doer and a reviewer are never moved.
 - No ledger line says which leg a reviewer checks. So it goes on only when a leg that waited for a check at its stop waits still, and none of those was cut.
-- The three messages were one for each leg, as each leg has a clock of its own. While the doer waits for a stated end the lead hears nothing of its legs, also not of returned work. Three minutes after the end it hears one word for all of them (`waitsUntil` in `server/review-watch.ts`).
+- The three messages were one for each leg, as each leg has a clock of its own. Three minutes after a stated end the lead hears one word for all legs of the doer (`waitsUntil` in `server/review-watch.ts`).
+- Before that end the lead hears once, in one word for all legs (`early` there), of what it can act on alone: a commit that is ready for a check, or a blocker or question of the doer. The same commit or the same blocker does not wake it again, also not after a restart. A commit that the lead sent back counts as new when it returns.
+- A line that the lead wrote on the leg after it is its answer: then no word comes, and an answered commit gives none after the end either.
+- A blocker is a note of the leg's own doer that begins with "blocked", "blocker", "question", "missing" or "need", also after "found:". A blocker that stands only in the chat of the doer is not seen. A "dead end" is a finding, not a blocker.
+- The wait is silent for the rest only when the end is at most 5 hours after the stop (`NEAR_MS`). A later one, as of a weekly limit, is told once at the stop with the end in the text, so that the lead can ask for another builder. The word after the end comes too.
+- A leg that the lead heard of before is looked at for this every 10 minutes. So a late stop or blocker on it can be told up to 10 minutes late.
 
 ## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
 

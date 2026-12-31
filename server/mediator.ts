@@ -1,4 +1,4 @@
-import { CORRECTION, reviewWatch, track, type WatchRoad } from "./review-watch.ts";
+import { NOTE, reviewWatch, track, type WatchRoad } from "./review-watch.ts";
 // The mediator (docs/missions/mission-mediator.md, Design 2-9), beside the rotation keeper in the lead MCP of the home
 // daemon. Each look it reads what was added to each ledger since the last look (the whole ledger at its start, so held
 // notes and unfinished deliveries come back after a restart) and, per receiver:
@@ -135,7 +135,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         r.rest = parts.pop() ?? "";
         for (const l of parts) {
           const mail = MAIL.test(l);
-          if (!mail && !CHANGE.test(l) && !CORRECTION.test(l)) continue;
+          if (!mail && !CHANGE.test(l) && !NOTE.test(l)) continue;
           try {
             const v: unknown = JSON.parse(l);
             if (!v || typeof v !== "object" || Array.isArray(v)) continue;
