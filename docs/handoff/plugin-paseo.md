@@ -28,7 +28,9 @@ full rights (docs/research/controller.md, option D). The page of this mission is
 - Q87, the human, 12-31 13:50 UTC: A. One Claude Opus 5.6 builder does the plugin work, now. DeepSeek keeps the other app
   work. The answer enables nothing live and does not replace the app.
 - Reports made while home is away, the human, 12-31: "If that happened, then it's the role of the manager". Read as: no queue on the worker;
-  the project manager at home asks the lead when the link is back and settles it against the ledger.
+  the project manager at home notices the silence, and when the link is back it gets the agent going and settles the report against the ledger.
+- Then, 12-31: "Even easier to not work when reporting queued". Read as: an agent on a worker whose report has not reached home stops there. It starts no new
+  work until that report is in the ledger. So each agent has at most one open report, and there is no list to keep or put in order. A command that already runs may end.
 
 ### Review of the design (Fable 5.2, read only, 12-31): sound with changes
 Whole text: evidence plugin-design/review.md, beside the design as reviewed. The app lead read F1 and F3 to F8 in the
@@ -109,11 +111,16 @@ Rules, for each row:
   Build no queue on the worker. The human, 12-31, asked if a worker should keep such reports: "If that happened, then it's the role of the manager". Row M5.
 - M3 Each call is recorded under its own agent. A doer cannot act as lead, a lead cannot write on another mission,
   a manager reaches its own project only, and a retired agent is refused.
-- M5 The manager settles what is missing. Cut a worker while its lead reports, then bring it back. The project manager at home notices the silence, and when the
-  link is back it asks the lead there what did not arrive and compares that with the ledger. Then every missing report is in the ledger once. Step 2 of the rollout, after M1, M2 and H4.
-  Try three cases: a call that was refused, a call whose answer was lost but whose line did land (it must not be written twice), and two leads on that worker.
-  The broken version: the manager does not ask, and the row must fail. The manager must see silence as silence, not as "no lead": today that is one
-  stderr line (F4, row H5). The wake by time is goal-loop of mission/mediator-2: ask for its state through the project manager, do not build a second one.
+- M5 Stop on the first report that does not arrive. Cut the link while a lead and a doer on the worker report. Each stops after its first refused report, and no
+  later work of theirs appears: no commit, file change, new command or second report. A command that already runs may end.
+  After the link is back, the project manager at home gets them going, that one report of each is in the ledger once, and work goes on.
+  Step 2 of the rollout, after M1, M2 and H4. Not built: today a refused call is only an error text, and the agent may work on.
+  Try also a report whose answer was lost but whose line did land: the agent stops too, and it must not be written twice.
+  The broken versions, each must fail: the agent works on after the refusal; the manager does not get it going.
+  To settle first: what makes the agent stop. A line in its rules may be missed, so prove more than the words. Scripted chats do not follow rules, so this row also needs
+  a real Claude and a real Codex chat: ask for that use of quota when the row is ready.
+  The manager must see silence as silence, not as "no lead": today that is one stderr line (F4, row H5). The wake by time is goal-loop of
+  mission/mediator-2: ask for its state through the project manager, do not build a second one.
 - M4 Evidence made on the worker opens from home, and its sha256 matches the ledger. Not built: only host, path and sum come home (server/remote-check.ts:68).
 
 **plugin-home**
