@@ -12,11 +12,11 @@ import { runApp } from "./tinker/run-app.ts";
 import { buildWorld, NOW, ROOT, settle, STATE, worldConfig } from "./world.ts";
 
 const K = "gamma/solo";
-const WAITS = "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\nIf now prints a question, recheck the ask before raising it.\n";
+const WAITS = "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\n";
 const RECALL = "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n";
 
 describe("recall: a question to the human can be read cold", () => {
-  test("the lead rules carry the recall line right after the --waits and recheck lines, in the binary and in the plugin core", async () => {
+  test("the lead rules carry the recall line right after the --waits line, in the binary and in the plugin core", async () => {
     buildWorld();
     const r = await runApp({ argv: ["rules", K] }, NOW); settle();
     expect(r.stdout).toContain(WAITS + RECALL);

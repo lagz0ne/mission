@@ -10,7 +10,7 @@ export const DECISION_RULES =
 /** The lead's part. The words themselves go on the leg, so a doer reads them there and not the lead's account of them. */
 export const DECISION_LEAD =
   "An answer of the project manager that carries the human's words is the human's word. Any other answer of it is help: check it, and when it settles the question, go on and take the question off the road.\n" +
-  "Write the human's words on the leg at once, with the time and where they were said. When an order to a doer rests on them, name that leg in the order.\n" +
+  "Write the human's words on the leg at once, whole, with the time and where they were said. When an order to a doer rests on them, name that leg in the order.\n" +
   "When the provider blocks a decided step, open no new question. Say: decided already (words, time), blocked by the provider, and the one thing that lifts it. Write no allow rule and work around no block.";
 
 export const DECISION_DOER =
@@ -25,4 +25,4 @@ export const DECISION_REPORTER =
   "When a mission waits on a question, help before it reaches the human. Look in what the human already said, in the ledgers and in the code. " +
   "If the human settled it, send those words, and say with --ask when and where they were said. If it is a fact, or a step the rules already allow, answer with --ask as the project manager and say so. " +
   "Bring the human only what is left: a new decision, money, access, or what cannot be taken back. Never write a yes the human did not give.\n" +
-  "Send the human's words alone, word for word. What you add goes as a second message with --ask. A receipt of an answer given elsewhere is a note: do not send it on.";
+  "Send the human's words alone and whole, never shortened. What you add goes as a second message with --ask. A receipt of an answer given elsewhere is a note: do not send it on.";

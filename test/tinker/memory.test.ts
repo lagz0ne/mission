@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { runCheckProcess } from "../../server/core/check.ts";
 import { runCli } from "../../server/core/cli.ts";
+import { DOER_ROLE } from "../../shared/doer-brief.ts";
 import { HIDDEN_LINES } from "../../shared/hidden-lines.ts";
 import { sessionStartHook } from "../../server/core/hooks.ts";
 import { fakePort } from "../fake-paseo.ts";
@@ -179,11 +180,11 @@ describe("the SessionStart hook recalls the memory", () => {
 });
 
 describe("the doer notes the human's words at once (rule line, the lead's yes 12-22 16:0x)", () => {
-  test("both cores' rules tell the lead to put the line in the brief, word for word", async () => {
+  test("each doer gets the line with its role, so no lead has to put it in a brief", async () => {
     buildWorld();
-    const line = `\nPut this line in the brief: Write each word the human says to you as a note on your leg at once, before you act:\n  mission note ${K} <leg> "human: (<MM-DD HH:MM>, to the doer) '<the words>'". Send the lead no message for it.\n`;
+    expect(DOER_ROLE).toContain(`Write each word the human says to you on your leg at once, whole, before you act: mission note <key> <leg> "human: (<MM-DD HH:MM>, to the doer) '<the words>'". Send the lead no message for it.`);
     const r = await app(["rules", K]), c = await core(["rules", K]);
-    expect(r.stdout).toContain(line);
+    expect(r.stdout).not.toContain("Put this line in the brief");
     expect(c.stdout).toBe(r.stdout);
   });
 });
