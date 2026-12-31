@@ -41,7 +41,7 @@ export async function accept(d: string, agent: string, text: string) {
   });
 }
 
-async function call(g: Grant, what: "launch" | "close" | "end", token: string) {
+async function call(g: Grant, what: "launch" | "close" | "end" | "check", token: string) {
   try {
     return await fetch("https://127.0.0.1:" + g.port + "/builder/" + what, {
       method: "POST",
@@ -54,12 +54,26 @@ async function call(g: Grant, what: "launch" | "close" | "end", token: string) {
     throw Error("Cannot reach the login layer. Ask the operator to check the service and its certificate.");
   }
 }
-async function session(g: Grant) {
-  const res = await call(g, "launch", g.ticket);
+async function ask(g: Grant, what: "launch" | "check") {
+  const res = await call(g, what, g.ticket);
   if (res.status === 401) throw Error("The grant for " + g.agent + " has ended. Ask the operator for a new one.");
+  return res;
+}
+async function session(g: Grant) {
+  const res = await ask(g, "launch");
   const key = res.ok ? ((await res.json()) as { key?: unknown }).key : "";
   if (typeof key !== "string" || !key.startsWith(g.agent + ".")) throw Error("The login layer gave no session.");
   return key;
+}
+/** What the layer says of this assignment. It starts nothing. Any answer but these words is none, so a caller that starts
+ * only on "ready" is on the safe side. */
+export async function check(d: string, agent: string) {
+  const res = await ask(granted(d, agent), "check");
+  const said = (res.ok ? await res.json().catch(() => null) : null) as Record<string, unknown> | null;
+  const { project, mission, role, models, state, until } = said ?? {};
+  const known = ["ready", "no-route", "blocked", "unknown"].includes(state as string) || (state === "full" && !Number.isNaN(Date.parse(String(until))));
+  if (!known || [project, mission, role].some((s) => typeof s !== "string") || !Array.isArray(models)) throw Error("The login layer gave no state.");
+  return { project, mission, role, models, state, until };
 }
 /** Gives up the ticket and ends every session it started. The operator's route stays. */
 export async function end(d: string, agent: string) {
@@ -159,11 +173,14 @@ async function main() {
     case "run":
       await run(d, id, args);
       break;
+    case "check":
+      console.log(JSON.stringify(await check(d, valid(id))));
+      break;
     case "end":
       await end(d, id);
       break;
     default:
-      throw Error("Unknown launcher operation. Use accept, entry, run or end.");
+      throw Error("Unknown launcher operation. Use accept, entry, check, run or end.");
   }
 }
 if (import.meta.main)

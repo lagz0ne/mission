@@ -156,7 +156,7 @@ test("the launcher has no operator command, and refuses the account that owns th
   const w = world();
   setRoute(w.services, "one", route);
   for (const task of ["route", "clear", "grant", "sign-in", "activate", "init", "serve", "proxy", ""])
-    expect(await w.launch([task, "one"])).toEqual({ code: 1, out: "", err: "Unknown launcher operation. Use accept, entry, run or end." });
+    expect(await w.launch([task, "one"])).toEqual({ code: 1, out: "", err: "Unknown launcher operation. Use accept, entry, check, run or end." });
   const same = await w.done([join(w.side, "launch"), "accept", "one"], json(grant(w.services, "one", w.layer.port)));
   expect(same).toMatchObject({ code: 1, err: "The services run in this account, so a builder can read the logins. Move them to a separate OS account." });
   expect(existsSync(join(w.side, "grants"))).toBe(false);
@@ -193,6 +193,74 @@ test("one profile comes and goes, and the other keeps its files, its grant and i
 
   expect(two()).toEqual(before);
   expect(await turn("two")).toBe(200);
+}, 30000);
+
+test("launch check says one state of the assignment, and nothing but this makes it succeed", async () => {
+  const w = world(),
+    check = () => w.launch(["check", "one"]),
+    failed = (err: string) => ({ code: 1, out: "", err }),
+    said = async () => {
+      const { code, out, err } = await check();
+      expect([code, err, out.split("\n").length]).toEqual([0, "", 2]);
+      return JSON.parse(out);
+    },
+    assignment = { project: "toy", mission: "one", role: "doer", models: ["gpt-5.4"] };
+  setRoute(w.services, "one", route);
+  expect(await check()).toEqual(failed("No grant for one. Ask the operator for one."));
+  await w.give("one");
+  const before = [files(w.services), files(w.side)];
+  expect(await said()).toEqual({ ...assignment, state: "ready" });
+  // It starts no session and leaves nothing.
+  expect([files(w.services), files(w.side)]).toEqual(before);
+  const at = Date.now() + 3_600_000;
+  writeFileSync(join(w.services, "full-a"), String(at));
+  expect(await said()).toEqual({ ...assignment, state: "full", until: new Date(at).toISOString() });
+  writeFileSync(join(w.services, "full-a"), "?");
+  expect(await said()).toEqual({ ...assignment, state: "unknown" });
+  writeFileSync(join(w.services, "blocked", "a"), "401");
+  expect(await said()).toEqual({ ...assignment, state: "blocked" });
+  setRoute(w.services, "one", { ...route, login: "" });
+  expect(await said()).toEqual({ ...assignment, state: "no-route" });
+  // The name is used again, and this grant is for the one before.
+  end(w.services, "one");
+  const ended = failed("The grant for one has ended. Ask the operator for a new one.");
+  expect(await check()).toEqual(ended);
+  setRoute(w.services, "one", { ...route, mission: "two" });
+  expect(await check()).toEqual(ended);
+  await w.give("one");
+  expect((await said()).mission).toBe("two");
+  await w.stop();
+  expect(await check()).toEqual(failed("Cannot reach the login layer. Ask the operator to check the service and its certificate."));
+}, 30000);
+
+test("launch check takes only a state that it knows, and shows no other field", async () => {
+  const w = world();
+  setRoute(w.services, "one", route);
+  const good = { project: "toy", mission: "one", role: "doer", models: ["gpt-5.4"], state: "ready" };
+  let answer = () => Response.json({ ...good, login: "a" });
+  const layer = Bun.serve({
+    tls: { key: readFileSync(join(w.services, "layer.key")), cert: readFileSync(join(w.services, "layer.pem")) },
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => answer(),
+  });
+  undo.push(() => layer.stop(true));
+  await w.launch(["accept", "one"], json(grant(w.services, "one", layer.port!)));
+  expect(JSON.parse((await w.launch(["check", "one"])).out)).toEqual(good);
+  for (const bad of [
+    // A layer from before the check, or one that failed.
+    () => Response.json({ error: { type: "http-responses-only" } }, { status: 404 }),
+    () => Response.json(good, { status: 500 }),
+    () => new Response("ready"),
+    () => Response.json(null),
+    () => Response.json({ ...good, state: "fine" }),
+    () => Response.json({ ...good, state: "full" }),
+    () => Response.json({ ...good, mission: undefined }),
+    () => Response.json({ ...good, models: "gpt-5.4" }),
+  ]) {
+    answer = bad;
+    expect(await w.launch(["check", "one"])).toEqual({ code: 1, out: "", err: "The login layer gave no state." });
+  }
 }, 30000);
 
 test("a stop from Paseo closes the session", async () => {

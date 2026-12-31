@@ -409,7 +409,7 @@ function lookup(d: string, key: string | null) {
   }
 }
 // All that a builder can ask of the services. Routes, blocks, logins and counts have no call here.
-function builderCall(d: string, call: string, token: string | null) {
+function builderCall(d: string, call: string, token: string | null, stateFor: (login: string) => object) {
   const done = () => new Response(null, { status: 204 });
   if (call === "close") {
     if (!token || !found(keyPath(d, token))) return local(401, "unauthorized");
@@ -421,6 +421,13 @@ function builderCall(d: string, call: string, token: string | null) {
   if (call === "end") {
     release(d, g);
     return done();
+  }
+  if (call === "check") {
+    // The assignment of this ticket only. Whoever has the name now is none of its business.
+    const route = live(d, g);
+    if (!route) return local(401, "unauthorized");
+    const { login, ...assignment } = checked(d, route);
+    return Response.json({ ...assignment, ...stateFor(login) }, { headers: { "cache-control": "no-store" } });
   }
   const key = issue(d, g);
   // The operator can end or replace the grant while the key is written. The key is dead then: say so.
@@ -435,9 +442,139 @@ const limitField =
   /^(?:retry-after|x-codex-(?:primary|secondary)-(?:used-percent|reset-at|reset-after-seconds|window-minutes)|x-ratelimit-(?:limit|remaining|reset)-(?:requests|tokens))$/;
 const trace = /(?:^|-)([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
 
+/* full-<login> in the kit holds the moment, in ms, until which the provider said that this login takes no more. Without the
+ * file nothing of that kind was said. Only an answer with a trace counts, as the provider gave that one. It is full
+ * - with a window of its limits at 100 %, until the reset of that window;
+ * - with a 429, until the latest reset in it, or for an hour when it has none.
+ * The next such word takes the place of the one before. A good answer with all its windows below 100 % ends it, and so does
+ * the time. An answer that says nothing about limits changes nothing. No request is refused for it. */
+const HOUR = 3_600_000;
+const fullPath = (d: string, login: string) => join(d, "full-" + valid(login).toLowerCase());
+/** That moment, or 0. An error means that nobody knows. */
+function readFull(d: string, login: string) {
+  const text = orElse("", () => read(fullPath(d, login)) || "empty");
+  if (text && !/^\d{13}$/.test(text)) throw Error("Unknown full state.");
+  return Number(text);
+}
+/** Whole, and on the disk with its name. */
+function saveFull(d: string, login: string, until: number) {
+  const path = fullPath(d, login);
+  if (!until) {
+    rmSync(path, { force: true });
+    return syncFolder(d);
+  }
+  const fresh = join(d, "note-" + random());
+  try {
+    const fd = openSync(fresh, "wx", 0o600);
+    try {
+      writeFileSync(fd, String(until));
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(fresh, path);
+  } catch (error) {
+    rmSync(fresh, { force: true });
+    throw error;
+  }
+  syncFolder(d);
+}
+type Field = (name: string) => unknown;
+const numeric = (v: unknown) => (typeof v === "number" || (typeof v === "string" && /^\d{1,15}(?:\.\d+)?$/.test(v)) ? Number(v) : NaN);
+/** A reset that the provider gave, as a moment in seconds or as seconds from now. 0 when it is none, is over or makes no sense. */
+function resetOf(at: unknown, after: unknown) {
+  const now = Date.now(),
+    t = Math.ceil(Number.isNaN(numeric(at)) ? now + numeric(after) * 1000 : numeric(at) * 1000);
+  return t > now && t < now + 366 * 24 * HOUR ? t : 0;
+}
+/** The windows of an answer: whether it has any, whether all are below 100 %, and the latest reset of those that are not. */
+function windowsOf(field: Field) {
+  const all = ["primary", "secondary"]
+    .map((w) => "x-codex-" + w + "-")
+    .map((w) => ({ used: numeric(field(w + "used-percent")), reset: resetOf(field(w + "reset-at"), field(w + "reset-after-seconds")) }))
+    .filter((w) => !Number.isNaN(w.used));
+  return { free: all.length > 0 && all.every((w) => w.used < 100), until: Math.max(0, ...all.filter((w) => w.used >= 100).map((w) => w.reset)) };
+}
+function fullness(d: string) {
+  // What the disk does not have yet.
+  const unsaved = new Map<string, number>(),
+    // The last answer of each login that said something. What comes late from an earlier one does not count.
+    last = new Map<string, object>();
+  const flush = () => {
+    for (const [login, until] of unsaved)
+      try {
+        saveFull(d, login, until);
+        unsaved.delete(login);
+      } catch {
+        console.error("full-not-saved");
+      }
+  };
+  const known = (login: string) => unsaved.get(login) ?? readFull(d, login);
+  const set = (login: string, until: number) => {
+    try {
+      if (known(login) === until) return flush();
+    } catch {
+      /* This word takes its place. */
+    }
+    unsaved.set(login, until);
+    flush();
+  };
+  return {
+    /** Until when it is full, or 0. An error means that nobody knows. */
+    until(login: string) {
+      flush();
+      const until = known(login);
+      return until > Date.now() ? until : 0;
+    },
+    /** Takes the headers of a traced answer. The proxy takes the windows out of a 429, and puts a retry-after of its own in.
+     * So it gives what takes the rest of a 429: its body, and later the provider's own headers from the queue. */
+    heard(login: string, status: number, headers: Headers) {
+      const me = {},
+        { free, until } = windowsOf((name) => headers.get(name)),
+        full = status === 429;
+      if (!full && !until && !(free && status >= 200 && status < 300)) return;
+      last.set(login, me);
+      let given = until;
+      const more = (reset: number) => {
+        if (reset <= given || last.get(login) !== me) return;
+        given = reset;
+        set(login, reset);
+      };
+      if (until || !full) set(login, until);
+      else {
+        let before = 0;
+        try {
+          before = known(login);
+        } catch {
+          /* This word takes its place. */
+        }
+        set(login, Math.max(before, Date.now() + HOUR));
+      }
+      if (!full) return;
+      let text = "";
+      return {
+        body(part: string) {
+          if (text.length > 65536) return;
+          text += part;
+          try {
+            const error = JSON.parse(text)?.error;
+            more(resetOf(error?.resets_at, error?.resets_in_seconds));
+          } catch {
+            /* Not whole yet, or no JSON. */
+          }
+        },
+        queue(limits: Record<string, number>) {
+          more(windowsOf((name) => limits[name]).until || (given ? 0 : resetOf(undefined, limits["retry-after"])));
+        },
+      };
+    },
+  };
+}
+
 // The queue contains upstream secrets. Keep only correlated numeric limit fields.
 function queueReader(d: string, base: string, tls: BunFetchRequestInitTLS) {
-  const waiting = new Map<string, { login: string; until: number }>();
+  type Told = ((limits: Record<string, number>) => void) | undefined;
+  const waiting = new Map<string, { login: string; until: number; told: Told }>();
   // A single pop can cover streams that have yet to finish. Bound the sanitized
   // look-ahead by both time and count. Never keep a queue row or its source.
   type Reading = Record<string, number> | "unknown";
@@ -470,6 +607,7 @@ function queueReader(d: string, base: string, tls: BunFetchRequestInitTLS) {
               const reading = Object.keys(limits).length ? limits : "unknown";
               if (item) {
                 append(d, "limits", { login: item.login, trace: id, limits: reading });
+                if (reading !== "unknown") item.told?.(reading);
                 waiting.delete(id);
               } else {
                 for (const [key, entry] of early) {
@@ -493,12 +631,16 @@ function queueReader(d: string, base: string, tls: BunFetchRequestInitTLS) {
       running = false;
     }
   }
-  return (login: string, id: string | undefined) => {
+  return (login: string, id: string | undefined, told?: Told) => {
     if (!id) return append(d, "limits", { login, limits: "unknown" });
     const found = early.get(id);
     early.delete(id);
-    if (found && found.until > Date.now()) return append(d, "limits", { login, trace: id, limits: found.limits });
-    waiting.set(id, { login, until: Date.now() + 6000 });
+    if (found && found.until > Date.now()) {
+      append(d, "limits", { login, trace: id, limits: found.limits });
+      if (found.limits !== "unknown") told?.(found.limits);
+      return;
+    }
+    waiting.set(id, { login, until: Date.now() + 6000, told });
     void drain().catch(() => console.error("Cannot record limits."));
   };
 }
@@ -562,6 +704,18 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       console.error("block-not-saved");
     }
   };
+  const fulls = fullness(d);
+  /** Whether a new builder can start on this login, as far as the layer knows. */
+  const stateFor = (login: string) => {
+    if (!login) return { state: "no-route" };
+    try {
+      if (!look(d, login, mine)) return { state: "blocked" };
+      const until = fulls.until(login);
+      return until ? { state: "full", until: new Date(until).toISOString() } : { state: "ready" };
+    } catch {
+      return { state: "unknown" };
+    }
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
@@ -571,8 +725,8 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
     error: () => local(500, "layer-error"),
     async fetch(req, server) {
       const url = new URL(req.url);
-      const call = /^\/builder\/(launch|close|end)$/.exec(url.pathname)?.[1];
-      if (call && req.method === "POST" && !url.search) return builderCall(d, call, bearer(req.headers));
+      const call = /^\/builder\/(launch|close|end|check)$/.exec(url.pathname)?.[1];
+      if (call && req.method === "POST" && !url.search) return builderCall(d, call, bearer(req.headers), stateFor);
       if (req.method !== "POST" || url.pathname !== "/v1/responses" || req.headers.has("upgrade") || url.search)
         return local(404, "http-responses-only");
       const key = bearer(req.headers);
@@ -703,6 +857,8 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         answered(status === 401 ? "1" : "3");
         await settled(login);
       } else answered("d");
+      // Without a trace it is the proxy's own word: it rests a login by rules of its own. That says nothing about the login.
+      const word = id ? fulls.heard(login, status, response.headers) : undefined;
       if (!response.ok) {
         // No trace: the proxy had no login for it (not there, or resting after an error), so the provider never saw it.
         const reason = !id ? "proxy-refused" : refused ? "refused" : status === 429 ? "rate-limited" : "http-error";
@@ -724,7 +880,7 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       if (!response.body) {
         clearTimeout(firstTimer);
         ended("failed", "stream-cut", status);
-        limits(login, id);
+        limits(login, id, word?.queue);
         return new Response(response.body, { status, headers: out });
       }
 
@@ -738,7 +894,7 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         first = await reader.read();
         timeout.signal.throwIfAborted();
       } catch {
-        limits(login, id);
+        limits(login, id, word?.queue);
         return failedStart();
       } finally {
         clearTimeout(firstTimer);
@@ -784,19 +940,21 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
               if (chunk.done) {
                 inspect(tail + decoder.decode());
                 ended("failed", "stream-cut", status);
-                limits(login, id);
+                limits(login, id, word?.queue);
                 controller.close();
                 return;
               }
               controller.enqueue(chunk.value);
-              const lines = (tail + decoder.decode(chunk.value, { stream: true })).split("\n");
+              const text = decoder.decode(chunk.value, { stream: true });
+              word?.body(text);
+              const lines = (tail + text).split("\n");
               tail = lines.pop() ?? "";
               for (const line of lines) inspect(line);
             } catch {
               if (timeout.signal.aborted) ended("failed", "proxy-idle-timeout", status);
               else if (req.signal.aborted) ended("cancelled", undefined, status);
               else ended("failed", "stream-cut", status);
-              limits(login, id);
+              limits(login, id, word?.queue);
               if (timeout.signal.aborted) {
                 // The status is already on the wire. End the SSE stream with a
                 // distinct error and keep the same fixed mark in the journal.
