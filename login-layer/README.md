@@ -85,7 +85,7 @@ Keep `layer-trial` out of both `rotation.accounts` and `rotation.fallback`. In `
   | Outcome | Meaning |
   | --- | --- |
   | `completed` | The model ended the answer |
-  | `failed` | From the provider: `rate-limited`, `refused` (the login was blocked for it), `http-error`, `response-failed` (an error event in the stream). From the proxy: `proxy-refused` (it had no login for the request, so the provider never saw it), `proxy-down`, a timeout or a certificate mark. `stream-cut` is a stream without an end event |
+  | `failed` | From the provider: `rate-limited`, `refused` (the login was blocked for it). From the provider, or from the proxy after it picked the login, for example when it could not reach the provider: `http-error` (any other error status), `response-failed` (an error event in the stream). From the proxy: `proxy-refused` (it had no login for the request, so the provider never saw it), `proxy-down`, a timeout or a certificate mark. `stream-cut` is a stream without an end event |
   | `incomplete` | The model stopped early and said so |
   | `cancelled` | The caller left before the end |
   | `unknown` | The layer stopped before the end. The next start writes this |
