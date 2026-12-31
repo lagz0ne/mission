@@ -38,16 +38,18 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Isolate and block-state on main at `078d6216`. Astra passed isolate at `e5f4a90f`, Fable passed block-state at `3cd4ac52`. All 160 login tests and the build pass on main.
 
 ## In flight
-Route, with doer d79efd0f. The real proxy archive is asked for from the project manager.
+Route passed Fable review at `0f91a2d5` with the real CLIProxyAPI 8.1.40. Doer d79efd0f ships it. Next is profiles-layer, with the four low findings of that review.
 
 ## Next steps
-1. For route, see the archive evidence on that leg. Verify both CLIProxyAPI 8.1.40 hashes in `login-layer/prepare.sh`.
-2. Capture outcomes in route, enforce profile selection in profiles, expose counts in stats and verify before ship.
+1. profiles-layer: the layer says if a profile can start (ready, no route, blocked, unknown, full). Design in the notes of leg profiles.
+2. profiles: strict starts in Mission. It waits on profile-cli, the human's answer to Q3.
+3. stats reads the outcome records of route. Then verify before ship.
 
 ## Waiting on the human
-- None.
+- Q3 on leg profile-cli: the new command `mission profile add|remove` and the refusal texts.
 
 ## Traps
+- CLIProxyAPI asks outside hosts for versions of other tools at its start. Settle this before a live setup.
 - Real power loss is untested. On a busy box about 50 repo tests hit their 5-second limit, on main too. Names are on leg block-state.
 - A real second OS account and systemd remain untested. Run clear in the same service context as the layer.
 - The old trial ended Dec 30 at 07:08 UTC per mission/mediator-2 login-layer-live. Its permission does not transfer.
