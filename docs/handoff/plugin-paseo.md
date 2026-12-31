@@ -173,11 +173,17 @@ Ask each when its step comes near, with the proof. None is answered yet.
   - Reading a whole chat is up to 200 rows or 512 KB a page, tool output too. Let the worker's plugin read its own chat and return only reports.
   - Only notes and log lines fit. A leg change, a check, a question and each read need home's answer at once and stay direct.
   - An archived chat takes no new report, so home reads it once more before it ends an agent.
-  - Timing. The human, 12-31: "Oh so it's all pull, is there anyway that the mission can be more proactive, signal is fine, otherwise a ping every 5 minutes?"
-    The worker signals at once when a report is written and when a turn ends, and home reads. The signal holds no report, so a lost or doubled one does no harm.
-    A ping every 5 minutes, and one at each reconnect, finds what a lost signal missed. One call for each worker: home sends its position for each agent and gets the reports after it.
-    A dropped link is known at once. A worker that is linked but does not answer shows as away after two missed pings, so within about 10 minutes.
-  - One subscription for each worker can carry the signal (F5). agent.turn.after runs for every agent on that Paseo, also when a turn fails or is canceled, and the plugin picks
+  - Timing. The human, 12-31: "Oh so it's all pull, is there anyway that the mission can be more proactive, signal is fine, otherwise a ping every 5 minutes?",
+    then the correction: "I meant 5 seconds". Proposed: a ping every 5 seconds is the only mechanism at first; the signal below comes later, if 5 seconds is too slow.
+    One ping for each worker over one connection, never one for each agent. The answer: a boot id of the plugin, and for each agent the newest report number and its state.
+    Home reads reports only when a number moved, and at each reconnect. A new boot id or a lower number means: read again from the last position.
+  - The plugin can answer from memory. Paseo's path for a plugin call reads no database and no chat, and logs a line only when the call is slow (session.js:2451, plugins/runtime.js:597).
+    The plugin gets each number when timeline.append returns, so it reports only what is stored, and gets states from its hooks. After a plugin start it must read each agent once;
+    until then it says "not ready", never "no reports".
+  - Cost, reckoned and not measured: 17,280 pings a day for each worker; at 1 KB both ways about 17 MB a day.
+  - A full disk still delays the ping: Paseo runs its database on the same thread that answers calls (database/internal/daemon-database.js:47). So send the next ping only when
+    the last one ended, wait up to 30 seconds, and show "slow" first. Show "away" when the link is down or nothing came for 30 seconds. Measure it in row R1 with two heavy builds.
+  - Later, if needed: one subscription for each worker can carry a signal at turn end and at each written report (F5). The signal holds no report. agent.turn.after runs for every agent on that Paseo, also when a turn fails or is canceled, and the plugin picks
     Mission's leads and doers by their labels; home checks each agent against its own records. It is a new subscription: mission.link takes one agent and stays as it is.
     A plugin reload ends the subscription, and a turn that ends in that gap gives no signal: home subscribes again and reads.
     Doers still need the report tool: today the plugin gives its tools on a worker to linked leads only (server/plugin.ts:302).
