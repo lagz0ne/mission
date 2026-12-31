@@ -26,9 +26,9 @@ const windows = ({ primary, secondary, at, after, at2 }: Windows) => {
   const all: Record<string, string | undefined> = {
     "x-codex-primary-used-percent": primary?.toString(),
     "x-codex-secondary-used-percent": secondary?.toString(),
-    "x-codex-primary-reset-at": at && String(at / 1000),
-    "x-codex-primary-reset-after-seconds": after && String(after / 1000),
-    "x-codex-secondary-reset-at": at2 && String(at2 / 1000),
+    "x-codex-primary-reset-at": at ? String(at / 1000) : undefined,
+    "x-codex-primary-reset-after-seconds": after ? String(after / 1000) : undefined,
+    "x-codex-secondary-reset-at": at2 ? String(at2 / 1000) : undefined,
   };
   return Object.fromEntries(Object.entries(all).filter(([, v]) => v !== undefined)) as Record<string, string>;
 };
