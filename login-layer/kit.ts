@@ -26,6 +26,7 @@ import {
   setup,
   start,
 } from "./layer.ts";
+import { periods, stats } from "./outcomes.ts";
 import { childProcess, explain, locked, privateDir, PROXY, save, valid } from "./common.ts";
 
 const binHash = "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572";
@@ -182,6 +183,12 @@ async function main() {
     case "clear":
       await locked(d, () => clearBlock(d, id));
       break;
+    case "stats": {
+      const period = id || "24h";
+      if (args.length || !Object.hasOwn(periods, period)) throw Error("Expected stats, stats 24h or stats 7d.");
+      console.log(stats(d, period as keyof typeof periods));
+      break;
+    }
     case "serve":
       try {
         loginsOf(d);

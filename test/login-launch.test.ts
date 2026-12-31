@@ -155,8 +155,12 @@ test("a builder starts, works and stops with the services' folder shut to it", a
 test("the launcher has no operator command, and refuses the account that owns the services", async () => {
   const w = world();
   setRoute(w.services, "one", route);
-  for (const task of ["route", "clear", "grant", "sign-in", "activate", "init", "serve", "proxy", ""])
+  for (const task of ["route", "clear", "grant", "sign-in", "activate", "init", "serve", "proxy", "stats", ""])
     expect(await w.launch([task, "one"])).toEqual({ code: 1, out: "", err: "Unknown launcher operation. Use accept, entry, check, run or end." });
+  // The layer has no such call either, also for a ticket that is good.
+  const authorization = "Bearer " + grant(w.services, "one", w.layer.port).ticket;
+  for (const task of ["stats", "route", "clear", "grant"])
+    expect((await fetch(w.layer.url + "builder/" + task, { method: "POST", tls: { ca: readFileSync(join(w.services, "layer-ca.pem"), "utf8") }, headers: { authorization } })).status).toBe(404);
   const same = await w.done([join(w.side, "launch"), "accept", "one"], json(grant(w.services, "one", w.layer.port)));
   expect(same).toMatchObject({ code: 1, err: "The services run in this account, so a builder can read the logins. Move them to a separate OS account." });
   expect(existsSync(join(w.side, "grants"))).toBe(false);

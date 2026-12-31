@@ -30,30 +30,113 @@ function add(path: string, row: object, fresh = false) {
     }
   }
 }
-/** The requests of one file, each once. The first end counts. */
+const ends = ["completed", "failed", "cancelled", "incomplete", "unknown"] as const;
+const isName = (s: unknown) => typeof s === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(s);
+const isEnd = (outcome: unknown) => (ends as readonly unknown[]).includes(outcome);
+/** Whether a request can be counted and named. */
+const isWhole = (r: Outcomes) =>
+  typeof r.time === "string" && !Number.isNaN(Date.parse(r.time)) &&
+  [r.profile, r.project, r.mission, r.role].every(isName) && (r.login === "" || isName(r.login)) &&
+  (r.forwarded === true ? !r.outcome || isEnd(r.outcome) : r.forwarded === false && r.outcome === "rejected");
+/** The requests of one file, each once. The first end counts. Also how many rows say nothing that can be used, and
+ * whether the last one is cut or still being written. */
 function requests(path: string) {
-  const all = new Map<string, Outcomes>();
-  for (const line of readFileSync(path, "utf8").split("\n")) {
-    let row: Outcomes | undefined;
+  const all = new Map<string, Outcomes>(),
+    lines = readFileSync(path, "utf8").split("\n");
+  let damaged = 0,
+    torn = false;
+  for (const [i, line] of lines.entries()) {
+    // Each row brings the line break before it.
+    if (!i && !line) continue;
+    let row: Outcomes | null;
     try {
       row = JSON.parse(line);
     } catch {
-      /* Empty, or cut. */
+      if (i === lines.length - 1) torn = true;
+      else damaged++;
+      continue;
     }
-    if (!row?.id) continue;
-    const known = all.get(row.id);
-    if (!known) {
-      if (row.time) all.set(row.id, row);
-    } else if (!known.outcome) all.set(row.id, { ...known, ...row });
+    const known = row && all.get(row.id);
+    if (row?.id && !known && row.time) all.set(row.id, row);
+    else if (row && known && isEnd(row.outcome)) {
+      const { end, outcome, reason, status } = row;
+      if (!known.outcome) all.set(row.id, { ...known, end, outcome, reason, status });
+    } else damaged++;
   }
-  return [...all.values()];
+  return { all: [...all.values()], damaged, torn };
 }
 const files = (d: string) => readdirSync(d).filter((f) => named.test(f)).sort();
 /** Every request that was let in or refused since this moment, and is still kept. */
 export const outcomes = (d: string, since = 0) =>
   files(d)
-    .flatMap((f) => requests(join(d, f)))
+    .flatMap((f) => requests(join(d, f)).all)
     .filter((r) => Date.parse(r.time) >= since);
+
+export const periods = { "24h": { ms: DAY, words: "24 hours" }, "7d": { ms: KEPT, words: "7 days" } };
+const shown = (ms: number) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+const many = (n: number, one: string) => n + " " + one + (n === 1 ? "" : "s");
+function table(head: string[], rows: (string | number)[][]) {
+  const all = [head, ...rows].map((r) => r.map(String)),
+    widths = head.map((_, i) => Math.max(...all.map((r) => r[i]!.length)));
+  // Names to the left, numbers to the right.
+  return all.map((r) => r.map((s, i) => (typeof rows[0]![i] === "number" ? s.padStart(widths[i]!) : s.padEnd(widths[i]!))).join("  ")).join("\n");
+}
+/** What the operator sees: the requests that were let in or refused in this period up to now. It only reads, so it works
+ * with and without a layer. What it cannot count it says. */
+export function stats(d: string, period: keyof typeof periods) {
+  const read = files(d).map((file) => {
+    try {
+      const { all, damaged, torn } = requests(join(d, file)),
+        whole = all.filter(isWhole);
+      return { file, all: whole, damaged: damaged + all.length - whole.length, torn };
+    } catch (error) {
+      return { file, all: [], damaged: 0, torn: false, error: (error as NodeJS.ErrnoException).code ?? "unknown error" };
+    }
+  });
+  // After the reading, so that a request that came in meanwhile is not taken for one of the future.
+  const { ms, words } = periods[period],
+    now = Date.now(),
+    since = now - ms,
+    all = read.flatMap((f) => f.all).map((r) => ({ ...r, at: Date.parse(r.time) })),
+    asked = all.filter((r) => r.at >= since && r.at <= now),
+    later = all.filter((r) => r.at > now).length;
+  const out = ["Requests from " + shown(since) + " to " + shown(now) + " UTC, the past " + words + "."];
+  const begin = all.reduce((least, r) => Math.min(least, r.at), Infinity);
+  if (!read.length) out.push("There are no records.");
+  // A first file that cannot be read is named below. Nobody knows when the records begin then.
+  else if (begin > since && begin <= now && !read[0]!.error) out.push("The records begin at " + shown(begin) + " UTC, so this covers less than " + words + ".");
+  for (const { file, damaged, torn, error } of read) {
+    // Each row is in the file of its own day. So a file from before the period has nothing to miss here.
+    if (Date.parse(named.exec(file)![1]!) + DAY <= since) continue;
+    if (error) out.push("NOT COUNTED: " + file + " cannot be read (" + error + ").");
+    if (damaged) out.push("NOT COUNTED: " + many(damaged, "damaged row") + " in " + file + ". A request can be missing, or stand under OPEN.");
+    if (torn) out.push("NOT COUNTED: the last row of " + file + " is not whole. It is being written, or was cut.");
+  }
+  if (later) out.push("NOT COUNTED: " + many(later, "request") + " with a time after now. The clock was set back.");
+  if (!asked.length) return [...out, "", "No requests are recorded in this period."].join("\n");
+
+  const counted = [...ends, "open", "rejected"] as const;
+  const by = (head: string[], names: (r: Outcomes) => string[]) => {
+    const groups = new Map<string, Outcomes[]>();
+    for (const r of asked) {
+      const key = names(r).join("\n");
+      if (!groups.get(key)?.push(r)) groups.set(key, [r]);
+    }
+    const rows = [...groups].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, rs]) => [
+      ...key.split("\n"),
+      rs.filter((r) => r.forwarded).length,
+      ...counted.map((what) => rs.filter((r) => (r.outcome ?? "open") === what).length),
+    ]);
+    return ["", table([...head, "FORWARDED", ...counted.map((w) => w.toUpperCase())], rows)];
+  };
+  const account = (r: Outcomes) => r.login || "-";
+  out.push(...by(["ACCOUNT"], (r) => [account(r)]));
+  out.push(...by(["PROFILE", "ACCOUNT", "ASSIGNMENT"], (r) => [r.profile, account(r), r.project + "/" + r.mission + " " + r.role]));
+  out.push("", "FORWARDED went to the proxy and is the sum of the next six. REJECTED was refused by the layer and is not in it.");
+  if (asked.some((r) => !r.login)) out.push("ACCOUNT - means that the profile had no account then.");
+  if (asked.some((r) => !r.outcome)) out.push("OPEN has no end yet: the request still runs, or the layer stopped before its end.");
+  return out.join("\n");
+}
 
 /** The records of one layer. Make it when no other layer runs on this kit. */
 export function recorder(d: string) {
@@ -91,7 +174,7 @@ export function recorder(d: string) {
   today();
   try {
     for (const f of files(d))
-      for (const { id, outcome } of requests(join(d, f)))
+      for (const { id, outcome } of requests(join(d, f)).all)
         if (!outcome) add(join(d, f), { id, end: now(), outcome: "unknown", reason: "layer-stopped" });
   } catch {
     console.error("open-outcomes-not-closed");
