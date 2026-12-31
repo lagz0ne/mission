@@ -148,6 +148,23 @@ test("check needs the ticket of the assignment as it is: a session, an ended gra
   expect(((await (await w.check(next)).json()) as { mission: string }).mission).toBe("secret-mission");
 });
 
+test("a full login refuses no session and no request, so a builder that runs can be reopened", async () => {
+  const w = world(),
+    at = soon(HOUR);
+  await w.turn(() => tooMany({ resets_at: at / 1000 }));
+  let asked = 0;
+  w.answer = () => (asked++, good());
+  const res = await w.call("builder/launch", w.tickets.p1),
+    { key } = (await res.json()) as { key: string };
+  expect([res.status, key]).toEqual([200, expect.stringMatching(/^p1\.[0-9a-f]{64}$/)]);
+  for (const k of [key, w.keys.p1]) {
+    const turn = await w.call("v1/responses", k, json({ model: "gpt-5.4", stream: true }));
+    expect([turn.status, await turn.text()]).toEqual([200, expect.stringContaining("response.completed")]);
+  }
+  expect(asked).toBe(2);
+  expect(await w.state()).toEqual(["full", at]);
+});
+
 for (const [what, windowsOf] of [
   ["its first window", (at: number) => ({ primary: 100, secondary: 5, at })],
   ["its second window", (at: number) => ({ primary: 5, secondary: 100, at: at - HOUR / 2, at2: at })],
