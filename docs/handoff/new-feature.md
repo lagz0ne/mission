@@ -38,12 +38,13 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Baseline routing and profile selection at `4bcfeafa935c59708ce962e8a227eec8e10b8471`. 125 tests passed with stand-ins.
 - Isolate and block-state on main at `078d6216`. Astra passed isolate at `e5f4a90f`, Fable passed block-state at `3cd4ac52`. All 160 login tests and the build pass on main.
 - Route on main at `9f4b74a8`. Fable passed `0f91a2d5` with the real CLIProxyAPI 8.1.40. 182 login tests and 11 real-proxy tests pass on main.
+- Profiles-layer and stats on main at `5417df89`. Fable passed `ab75a1bc` and `802c844a`. 227 login tests and 16 real-proxy tests pass on main.
 
 ## In flight
-Profiles-layer passed Fable review at `ab75a1bc`, and stats on top of it at `802c844a`. Doer d79efd0f ships both in one push. The low findings of both go into leg profiles.
+Kit-fixes, with doer d79efd0f: the five low findings of the reviews of profiles-layer and stats.
 
 ## Next steps
-1. Ship profiles-layer and stats after review. The lead sets each leg back to next first, else the ship gate refuses the push.
+1. Review and ship kit-fixes. The lead sets each leg back to next first, else the ship gate refuses the push.
 2. profiles: strict starts in Mission. It waits on profile-cli, the human's answer to Q3.
 3. ship: check all of "Done when" end to end.
 
