@@ -41,10 +41,10 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Profiles-layer and stats on main at `5417df89`. Fable passed `ab75a1bc` and `802c844a`. 227 login tests and 16 real-proxy tests pass on main.
 
 ## In flight
-Kit-fixes, with doer d79efd0f: the five low findings of the reviews of profiles-layer and stats.
+Kit-fixes passed Fable review at `e34d2c99`. Doer d79efd0f ships it.
 
 ## Next steps
-1. Review and ship kit-fixes. The lead sets each leg back to next first, else the ship gate refuses the push.
+1. Ship kit-fixes. The lead sets each leg back to next first, else the ship gate refuses the push.
 2. profiles: strict starts in Mission. It waits on profile-cli, the human's answer to Q3.
 3. ship: check all of "Done when" end to end.
 
