@@ -61,19 +61,21 @@ source at cee8deab and Paseo 0.22.3: they hold. F2 rests on search summaries of 
 ### Rollout order
 Each step has its proof and way back. "Human" means it waits for their yes.
 1. plugin-check: the plugin from main on one throwaway Paseo. Running since 12-31 13:52 UTC. Nothing to undo.
-2. plugin-home, first part: a client paired only with home lists a worker's agent, opens the chat, sends, gets a reply.
-   The cheapest test that can sink the design. Then a second client paired with both, and each side dropped and restored.
-3. Stream probe on scratch: 2 MB request, 10 minute stream, cancel, a 50 MB transfer beside it, on broker and on plugin link.
+2. Worker to home, the core: rows M1, M2 and H4 on two throwaway Paseos, before anything else is built. The human, 12-31, on this proof:
+   "The point is backward communication". It needs no paired client. Broker path and plugin link, on the link for leads only.
+3. plugin-home, row H3: a client paired only with home lists a worker's agent, opens the chat, sends, gets a reply.
+   It can sink the shape of the views. Then a second client paired with both, and each side dropped and restored.
+4. Stream probe on scratch: 2 MB request, 10 minute stream, cancel, a 50 MB transfer beside it, on broker and on plugin link.
    Needed before previews or model traffic, not before the steps below.
-4. Show a worker that is away. Way back: revert. Human: it changes command output.
-5. plugin-mcp on scratch: one write lands once, a cut in a call, home down, an agent with no mission refused.
-6. plugin-panel on scratch: the sidebar view, home build and worker build.
-7. Home plugin on, live, read only. Way back: disable it. Human.
-8. One live worker, one lead on the plugin link, broker kept for the rest. Human (p-ask-switch).
-9. One subscription for each worker, doers too. On scratch first. Human for live.
-10. More views, one at a time. The app stays until the human retires it.
+5. Show a worker that is away. Way back: revert. Human: it changes command output.
+6. The other rows of plugin-mcp and plugin-home on scratch.
+7. plugin-panel on scratch: the sidebar view, home build and worker build.
+8. Home plugin on, live, read only. Way back: disable it. Human.
+9. One live worker, one lead on the plugin link, broker kept for the rest. Human (p-ask-switch).
+10. One subscription for each worker, doers too. On scratch first; that part may come right after step 2, as doers report home too. Human for live.
+11. More views, one at a time. The app stays until the human retires it.
 
-### The proof to pass: home to worker, worker to home, roles, files, one shared machine
+### The proof to pass: worker to home first, home to worker, roles, files, one shared machine
 The human, 12-31: "Need the sure work proof - central one to worker - worker report - worker machine might have both pm
 and leader and doer? - shared resources, files etc".
 These rows are the acceptance of plugin-home and plugin-mcp. The list was proposed by the project manager, and the app lead split it over the legs and
@@ -85,21 +87,24 @@ Rules, for each row:
 - It has a broken version that must fail. A row with no failing control does not count.
 - The same list on one real worker with one test mission comes after, and waits for the human's yes.
 
-**plugin-home**
-- H1 Start a lead and a doer on the worker and send 20 messages: each arrives once and in order.
-- H2 Cut the link in the middle of a send: it arrives once after the link is back, or home says plainly that it did not.
-- H3 From the client paired only with home, open the chat of the worker's lead and of its doer, send, get the reply. This is step 2 of the rollout: run it first.
-- H4 A turn that ends, a question for the human and a stopped agent each reach home, once.
-- H5 A silent worker: its rows stay, marked away with the last read time, never "no lead". Not built (F4), and it waits for the human's yes on command output.
-- H6 Two missions and all roles on one worker at once: each agent is in the list with its own mission, role and host.
-
-**plugin-mcp**
+**plugin-mcp, worker to home: the core, M1 and M2 first**
 - M1 The lead and the doer write a note, a leg and a check result: each is in home's ledger once, also when the call is cut.
-  On the plugin link this holds only for leads today (F5). Doers use the broker path until step 9.
+  On the plugin link this holds only for leads today (F5). Doers use the broker path until step 10.
 - M2 Home down: a clear refusal, never a false "saved". Home back: the next call works with no restart.
+  Known from source, not run: with the link down a new call is refused and kept nowhere ("home disconnected, call not sent", server/mission-link.ts;
+  the broker answers 503 after 2 s, server/broker.ts:21). Only a call already sent is held, in memory, for up to 120 s.
+  So a report made while home is away arrives only if the agent tries again. Prove that as it is. Build no queue: that is an open question for the human.
 - M3 Each call is recorded under its own agent. A doer cannot act as lead, a lead cannot write on another mission,
   a manager reaches its own project only, and a retired agent is refused.
 - M4 Evidence made on the worker opens from home, and its sha256 matches the ledger. Not built: only host, path and sum come home (server/remote-check.ts:68).
+
+**plugin-home**
+- H1 Start a lead and a doer on the worker and send 20 messages: each arrives once and in order.
+- H2 Cut the link in the middle of a send: it arrives once after the link is back, or home says plainly that it did not.
+- H3 From the client paired only with home, open the chat of the worker's lead and of its doer, send, get the reply. Step 3 of the rollout, after M1, M2 and H4.
+- H4 A turn that ends, a question for the human and a stopped agent each reach home, once. Step 2 of the rollout. Try it also with home away when it happens.
+- H5 A silent worker: its rows stay, marked away with the last read time, never "no lead". Not built (F4), and it waits for the human's yes on command output.
+- H6 Two missions and all roles on one worker at once: each agent is in the list with its own mission, role and host.
 
 **Shared by both, files.** A leg of its own is cleaner; it needs neither link to start.
 - S1 Two agents change the same file, each in its own worktree: no work is lost, and Mission names the overlap before the merge.
@@ -111,7 +116,7 @@ Rules, for each row:
 **Shared by both, one machine**
 - R1 Two missions run heavy builds at once while tool calls, messages and the agent list go on. Set the limit in seconds first, then measure.
 - R2 A limit on heavy jobs for each machine, with a lock that a dead holder cannot keep. Not in this repo.
-- R3 A large file transfer beside tool calls stays inside the limit of R1. This is the stream probe, step 3.
+- R3 A large file transfer beside tool calls stays inside the limit of R1. This is the stream probe, step 4.
   On 12-31 the link to a real worker gave no answer three times in an hour while its disk was near its limit. Same time, not proven as the cause.
 
 A project manager on a worker is not possible today: `mission reporter` starts at home only (src/mission/lead-cmds.ts, cmdReporter).
@@ -135,7 +140,8 @@ Ask each when its step comes near, with the proof. None is answered yet.
 - Show an away worker in command output? Pick: yes.
 - Leave AI accounts through home out of this rollout? Pick: yes.
 - A standalone Paseo as a worker? This page excludes it. Pick: not now.
-- Plugin on at live home, then on one worker with one lead switched (p-ask-switch)? Pick: yes, after steps 1 to 6.
+- Plugin on at live home, then on one worker with one lead switched (p-ask-switch)? Pick: yes, after steps 1 to 7.
+- A report made while home is away: should the worker keep it and deliver it later? The project manager asks this one. No build before the answer.
 - A project manager on a worker: in the first proof or not? The project manager asks this one.
 - The exact Start and Retire words for p-recover. See evidence app/parked/list.md: do not replay the old commits.
 
