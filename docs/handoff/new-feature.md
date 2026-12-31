@@ -28,9 +28,10 @@ After both reviews the human approved Q2 A on `mission/new-feature.build` at 202
 Written 2026-12-30 by d3919e12-e786-4ed8-908d-e845f65e29ea. Repo: `.` on `m-new-feature`.
 Mission page: `docs/handoff/new-feature.md` above. Leads so far: none before this lead. Do not resume prior leads.
 Doer: d79efd0f-3c12-4fe8-bf09-fa82f5a0e206 (2026-12-31).
-Reviewer: 52fbf4e2-9165-4b48-87fc-3c2a1399831e (2026-12-31).
+Reviewer: e79b73bc-9755-444f-adda-fd1263c4c56a (2026-12-31).
 The human chose Opus high as doer. The human then said "Switch astra to fable": Fable high replaced Astra as reviewer.
 The first doer, 6c4a2cb1, was stopped on 2026-12-31 when its account was full. The new one is also Opus high.
+The Fable reviewer 52fbf4e2 was replaced for the same reason on 2026-12-31, by Fable high on another account.
 Astra's review files are in the evidence folder named on leg block-state.
 
 ## Done
@@ -39,12 +40,12 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Route on main at `9f4b74a8`. Fable passed `0f91a2d5` with the real CLIProxyAPI 8.1.40. 182 login tests and 11 real-proxy tests pass on main.
 
 ## In flight
-Profiles-layer, with doer d79efd0f. It starts with the four low findings of the route review.
+Profiles-layer passed Fable review at `ab75a1bc`, and stats on top of it at `802c844a`. Doer d79efd0f ships both in one push. The low findings of both go into leg profiles.
 
 ## Next steps
-1. profiles-layer: the layer says if a profile can start (ready, no route, blocked, unknown, full). Design in the notes of leg profiles.
+1. Ship profiles-layer and stats after review. The lead sets each leg back to next first, else the ship gate refuses the push.
 2. profiles: strict starts in Mission. It waits on profile-cli, the human's answer to Q3.
-3. stats reads the outcome records of route. Then verify before ship.
+3. ship: check all of "Done when" end to end.
 
 ## Waiting on the human
 - Q3 on leg profile-cli: the new command `mission profile add|remove` and the refusal texts.
