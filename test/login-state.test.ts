@@ -295,6 +295,52 @@ test("the newest word with a reset counts, and a 429 without one never makes the
   expect(await w.state()).toEqual(["full", late]);
 });
 
+// The proxy reads the same clock. It writes a reset that is over by that clock as a few seconds from now.
+for (const [what, answer] of [
+  ["with no reset", () => tooMany()],
+  ["with an hour in seconds", () => tooMany({ resets_in_seconds: 3600 })],
+  ["with a reset that the proxy moved", () => tooMany({ resets_at: Math.ceil(Date.now() / 1000) + 2 })],
+] as [string, () => Response][])
+  for (const restart of [false, true])
+    test("a 429 " + what + " heard while the clock is far ahead ends when the clock is right again" + (restart ? ", also over a restart" : ""), async () => {
+      const w = world();
+      setSystemTime(Date.now() + 200 * 24 * HOUR);
+      await w.turn(answer);
+      expect((await w.state())[0]).toBe("full");
+      setSystemTime();
+      if (restart) await w.again();
+      expect(await w.state()).toEqual(["ready"]);
+      // It does not come back when that day is there.
+      expect(existsSync(w.full)).toBe(false);
+      // The next one has its hour.
+      await w.turn(() => tooMany());
+      expect(Math.abs(((await w.state())[1] as number) - Date.now() - HOUR)).toBeLessThan(20_000);
+    });
+
+test("a far reset lasts no longer than it did when it was heard, and stays when the clock goes back", async () => {
+  const w = world(),
+    WEEK = 7 * 24 * HOUR,
+    left = async () => ((await w.state())[1] as number) - Date.now();
+  // A right clock: to the ms, also over a restart, and after a small step back.
+  const at = soon(WEEK);
+  await w.turn(() => good({ primary: 2, secondary: 100, at2: at }));
+  await w.again();
+  expect(await w.state()).toEqual(["full", at]);
+  setSystemTime(Date.now() - 60_000);
+  expect(await w.state()).toEqual(["full", at]);
+  // Two hours back: still full for a week, not for a week and two hours.
+  setSystemTime(Date.now() - 2 * HOUR);
+  expect(Math.abs((await left()) - WEEK)).toBeLessThan(20_000);
+  // A clock that was 200 days ahead.
+  setSystemTime(Date.now() + 200 * 24 * HOUR);
+  await w.turn(() => good({ primary: 100, after: WEEK }));
+  setSystemTime();
+  expect(Math.abs((await left()) - WEEK)).toBeLessThan(20_000);
+  const once = await w.state();
+  await w.again();
+  expect(await w.state()).toEqual(once);
+});
+
 test("what comes late from an old 429 does not undo a newer word", async () => {
   const w = world(),
     go = Promise.withResolvers<void>(),

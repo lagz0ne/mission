@@ -8,6 +8,7 @@ import {
   fstatSync,
   fsyncSync,
   ftruncateSync,
+  futimesSync,
   lstatSync,
   openSync,
   readdirSync,
@@ -449,16 +450,22 @@ const trace = /(?:^|-)([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i;
  * - with a 429, until the latest reset in it, or for an hour when it has none.
  * The next such word takes the place of the one before. A good answer with all its windows below 100 % ends it, and so does
  * the time. An answer that says nothing about limits changes nothing. No request is refused for it. */
-const HOUR = 3_600_000;
+const HOUR = 3_600_000,
+  // How far a clock is set back without a word on it.
+  SLACK = 5 * 60_000;
 const fullPath = (d: string, login: string) => join(d, "full-" + valid(login).toLowerCase());
-/** That moment, or 0. An error means that nobody knows. */
-function readFull(d: string, login: string) {
-  const text = orElse("", () => read(fullPath(d, login)) || "empty");
-  if (text && !/^\d{13}$/.test(text)) throw Error("Unknown full state.");
-  return Number(text);
+/** That moment, or 0, and when it was heard: that is the time of the file. */
+type Word = { until: number; heard: number };
+/** An error means that nobody knows. */
+function readFull(d: string, login: string): Word {
+  const path = fullPath(d, login),
+    text = orElse("", () => read(path) || "empty");
+  if (!text) return { until: 0, heard: 0 };
+  if (!/^\d{13}$/.test(text)) throw Error("Unknown full state.");
+  return { until: Number(text), heard: statSync(path).mtimeMs };
 }
 /** Whole, and on the disk with its name. */
-function saveFull(d: string, login: string, until: number) {
+function saveFull(d: string, login: string, { until, heard }: Word) {
   const path = fullPath(d, login);
   if (!until) {
     rmSync(path, { force: true });
@@ -469,6 +476,7 @@ function saveFull(d: string, login: string, until: number) {
     const fd = openSync(fresh, "wx", 0o600);
     try {
       writeFileSync(fd, String(until));
+      futimesSync(fd, heard / 1000, heard / 1000);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
@@ -498,34 +506,48 @@ function windowsOf(field: Field) {
 }
 function fullness(d: string) {
   // What the disk does not have yet.
-  const unsaved = new Map<string, number>(),
+  const unsaved = new Map<string, Word>(),
     // The last answer of each login that said something. What comes late from an earlier one does not count.
     last = new Map<string, object>();
   const flush = () => {
-    for (const [login, until] of unsaved)
+    for (const [login, word] of unsaved)
       try {
-        saveFull(d, login, until);
+        saveFull(d, login, word);
         unsaved.delete(login);
       } catch {
         console.error("full-not-saved");
       }
   };
-  const known = (login: string) => unsaved.get(login) ?? readFull(d, login);
+  const known = (login: string) => {
+    const { until, heard } = unsaved.get(login) ?? readFull(d, login),
+      now = Date.now(),
+      lasted = until - heard;
+    if (heard <= now + SLACK) return until;
+    // Heard later than now: the clock was ahead, or it went back. Most resets were counted from that clock, by us or by
+    // the proxy, so only how long it lasted means anything. A short one is taken for over, as nobody knows how old it is.
+    // A long one lasts that long from now at most. When that is too short, the next 429 says it again.
+    const right = lasted > HOUR + SLACK ? Math.min(until, now + lasted) : 0;
+    unsaved.set(login, { until: right, heard: now });
+    return right;
+  };
   const set = (login: string, until: number) => {
     try {
       if (known(login) === until) return flush();
     } catch {
       /* This word takes its place. */
     }
-    unsaved.set(login, until);
+    unsaved.set(login, { until, heard: Date.now() });
     flush();
   };
   return {
     /** Until when it is full, or 0. An error means that nobody knows. */
     until(login: string) {
-      flush();
-      const until = known(login);
-      return until > Date.now() ? until : 0;
+      try {
+        const until = known(login);
+        return until > Date.now() ? until : 0;
+      } finally {
+        flush();
+      }
     },
     /** Takes the headers of a traced answer. The proxy takes the windows out of a 429, and puts a retry-after of its own in.
      * So it gives what takes the rest of a 429: its body, and later the provider's own headers from the queue. */
