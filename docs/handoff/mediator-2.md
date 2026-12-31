@@ -766,6 +766,21 @@ Seen live on 12-30 at 09:56: three doers on Pi stopped on "429: {…GoUsageLimit
 - Pi has no modes and is in no rotation. Only a provider in `doerOnly` is told to go on so, and only on this text (`goStop` in `server/doer-heal.ts`). It is never moved.
 - A second doer on the same provider that states a later end holds the first one back until then.
 
+## Doers report, and silence wakes the lead, then the manager (12-31, branch m-mediator-2-goal-loop; not installed)
+
+The human's word of 12-31: on 12-30 both doers of a project stopped at 09:58, and no builder ran for 14.5 hours. `server/goal-loop.ts` looks for silence. `server/mediator.ts` calls it in each look, with the mediator on. It has no stop hook and asks no agent.
+
+- **A report** is `mission note <key> <leg> "report: proven …; goal line …; next …; in the way …"`. It goes to the lead while the doer's turn runs, once, 30 to 90 seconds after it was written. Paseo tells of the end of a turn, so a report whose turn ended is not given. A lead whose turn runs gets the reports together when it rests.
+- **Nobody works** and work is ready or taken: the lead hears it 15 minutes after the last move or line of a doer, the manager 30 minutes after it, once each. A move: a leg is taken, ready for check, returned or done, or a stream closes with a passed check.
+- **A doer works** and writes nothing for 15 minutes: the lead hears it once, the manager never. An agent that changed nothing for 5 minutes sits in one long command and can not write, so nobody is asked.
+- **Silent:** the mission is retired; an ask blocks all ready work; a leg `hold` or `hold-<why>` is ask; all doers wait for a stated limit end at most 5 hours away; an agent works or worked in the last 5 minutes; a doer's host does not answer.
+- **Counts as told:** each word of `server/review-watch.ts` to the lead (a return, a blocker, a ready mark, a far limit), also when the send got no answer. The lead gets no goal check beside it in that silence. The manager still hears it.
+- **The goal line** of a leg is "goal line 2" in its text or in a note on it; the newest counts. The number is the item under "Done when" of the mission page. The wake has its words when the lead's checkout is on this machine, else the number alone.
+- **An older silence is told to nobody.** The first start keeps its time in `.goal-loop.json`. A silence, a report or a doer's turn from before it counts as told. So an install wakes nobody for what stood still before. A state file that does not read is a first start.
+- **A restart sends nothing twice:** what was told and the id of a send are kept before the send. A send with no answer goes again with the same id and words for 10 minutes.
+- When a manager hears that work stands still, its ordinary update waits (30 minutes, one minute for an ask).
+- **Known limits:** a mission with no lead that Paseo lists is told to nobody. A project with no manager is looked at each 10 minutes, and the log says it once. An agent with a background job counts as at work. Paseo's list of agents is read once a minute while a doer has a leg.
+
 ## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
 
 Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three times in 8 minutes with nothing to recover: for its own leg line, again as the send got no answer though it had arrived, and once more after a restart of the controller.

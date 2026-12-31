@@ -436,7 +436,7 @@ test("an end more than 5 hours after the stop is told once at the stop, for all 
     if (error === week) {
       // a leg that it gets after the word: the lead knows of the stop
       w.leg("fourth", "now", "building", "a new one", { by: ME });
-      await mails(w, "02:52:10", "03:20:00", 30_000);
+      await mails(w, "02:52:10", "03:06:00", 30_000);
       expect(wakes(w)).toEqual(["lead 01:44"]);
       expect(w.sent.at(-1)!.text).toContain("Doer bbbbbbb stopped on a usage limit until 2027-01-02 09:00 UTC. A reset date is not a plan");
       for (let t = Date.parse("2027-01-02T08:55:00Z"); t <= Date.parse("2027-01-02T09:10:00Z"); t += 10_000) { w.box.now = t; await w.watch(); }

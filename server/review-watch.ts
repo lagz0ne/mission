@@ -51,9 +51,9 @@ export function track(road: WatchRoad, line: Line) {
 const about = (road: WatchRoad, l: WatchRow): string => [l, ...l.waits.flatMap((w) => road.get(w) ?? [])].map((x) => x.id).join(":");
 const hash = (x: unknown): string => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 /** An agent as the ledger names it, and the one that wrote a line, without its host. */
-const short = (id: string): string => "paseo-" + id.slice(0, 7), writer = (by: string): string => by.split("@")[0] ?? "";
+export const short = (id: string): string => "paseo-" + id.slice(0, 7), writer = (by: string): string => by.split("@")[0] ?? "";
 
-function verified(rows: PortAgent[], key: string, role: string, worker: string) {
+export function verified(rows: PortAgent[], key: string, role: string, worker: string) {
   const found = rows.filter(a => a.labels?.role === role && a.labels.project + "/" + a.labels.mission === key &&
     (!worker || a.id === worker) && a.status !== "archived");
   const a = found[0], tag = a?.metadata?.mission as Record<string, unknown> | undefined;
@@ -102,7 +102,10 @@ function keptWakes(raw: unknown): Saved | null {
     }), stops: Object.fromEntries(Object.entries(obj(stops)).filter((x): x is [string, Stop] => isGoStop(x[1]))) };
 }
 
-export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void) {
+/** A doer that stopped on a usage limit. end: when that ends, if it is stated. open: this watch still reads when that is. */
+export type LimitEnd = { end?: number; open?: boolean };
+/** told: the lead of this mission got a word of this watch. */
+export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void, told?: (key: string) => void) {
   const file = join(dir, ".review-wakes.json"), due = new Map<string, number>(), since = Math.floor(now() / 1000) * 1000;
   // missing: the legs whose worker one look did not list
   const missing = new Set<string>();
@@ -127,7 +130,21 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     save(first);
     return saved = first;
   };
-  return async (key: string, ledger: string, offset: number, ino: number, road: WatchRoad, open: () => Promise<MailPort>) => {
+  /** Those of these doers that stopped on a usage limit. The end of a stop on OpenCode Go is the one that this watch keeps, when it has one. */
+  const ends = async (key: string, doers: PortAgent[]): Promise<Map<string, LimitEnd>> => {
+    const out = new Map<string, LimitEnd>(), agents = doers.filter(a => {
+      if (!a.lastError || a.status === "running" || a.busy === true) return false;
+      const stop = GO_LIMIT.test(a.lastError) ? load().stops[key + " " + a.id] : undefined;
+      if (stop?.open) out.set(a.id, { open: true }); else if (stop?.end) out.set(a.id, { end: stop.end });
+      return !out.has(a.id);
+    });
+    if (!agents.length) return out;
+    const live = await createScope({ capsules: [reads] }).ready;
+    try { for (const l of await live.run(reads.limits, { input: { agents, now: now() } })) if (l.agent && !l.refused) out.set(l.agent, l.stated ? { end: l.until } : {}); }
+    finally { await live.close(); }
+    return out;
+  };
+  const look = async (key: string, ledger: string, offset: number, ino: number, road: WatchRoad, open: () => Promise<MailPort>) => {
     if (key.endsWith("/reporter") || !/^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(key)) return 0;
     let count = 0, state: Saved;
     const wait = (e: unknown): void => say?.(`review watch for ${key} waits: ${String(e)}`);
@@ -295,6 +312,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         try { save({ ...state, out: [...state.out, out] }); } catch (e) { wait(e); continue; }
         state.out.push(out);
         due.set(out.id, now() + 60000);
+        // also when no answer comes: it may have arrived, and if not it goes again
+        if (!cut) told?.(key);
         await daemon.send(same.id, text, { steer: cut && !same.asks?.length, from: "mission", messageId: out.id });
         for (const [slot, line] of says) { heard(slot, line, out.at); due.delete(slot + line); }
         state.out = state.out.filter(x => x !== out);
@@ -305,4 +324,5 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     }
     return count;
   };
+  return { look, ends };
 }

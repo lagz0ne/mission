@@ -1,4 +1,5 @@
 import { NOTE, reviewWatch, track, type WatchRoad } from "./review-watch.ts";
+import { goalLoop, noWork, readWork, type Seen, type Work } from "./goal-loop.ts";
 // The mediator (docs/missions/mission-mediator.md, Design 2-9), beside the rotation keeper in the lead MCP of the home
 // daemon. Each look it reads what was added to each ledger since the last look (the whole ledger at its start, so held
 // notes and unfinished deliveries come back after a restart) and, per receiver:
@@ -9,6 +10,7 @@ import { NOTE, reviewWatch, track, type WatchRoad } from "./review-watch.ts";
 //    beside a --now note or the human's word (src/mission/lead-cmds.ts cmdSend);
 //  - with mediator on, queue a project refresh when lead milestones change (server/manager-updates.ts). The refresh
 //    never includes mail content and never targets an ordinary mission.
+//  - with mediator on, looks for silence (server/goal-loop.ts): the lead hears it at 15 minutes, the manager at 30.
 //  - with mediator off or shadow (the kill switch), writes a batch line with the held notes and its block text, then
 //    makes one queued send with the batch id as its messageId, then a delivered line for each note.
 // A batch saved with a steer or an interrupt (before quiet-mail) goes again as it was, while nothing holds it.
@@ -116,15 +118,18 @@ export interface KeepMail {
 export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
   const now = o.now ?? Date.now;
   const persons = moveHolds(o.ledgerDir, now);
-  const watch = reviewWatch(o.ledgerDir, now, o.say);
+  // the missions whose lead got a word of the review watch: the goal loop counts it as told
+  const woken = new Set<string>();
+  const watch = reviewWatch(o.ledgerDir, now, o.say, (key) => { woken.add(key); });
+  const silences = goalLoop({ dir: o.ledgerDir, now, say: o.say, ends: watch.ends, moving: (key) => persons.lead(key) });
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
-  const read = new Map<string, { off: number; rest: string; lines: Line[]; changes: Changes; road: WatchRoad; ino: number }>();
+  const read = new Map<string, { off: number; rest: string; lines: Line[]; changes: Changes; road: WatchRoad; work: Work; ino: number }>();
   const grow = (f: string): Line[] => {
     const stat = statSync(f, { throwIfNoEntry: false }), size = stat?.size ?? 0, ino = stat?.ino ?? 0;
     let r = read.get(f);
     // a ledger that got shorter was written again: read it from the start
-    if (!r || size < r.off || r.ino !== ino) { r = { off: 0, rest: "", lines: [], ino, road: new Map(), changes: noChanges() }; read.set(f, r); }
+    if (!r || size < r.off || r.ino !== ino) { r = { off: 0, rest: "", lines: [], ino, road: new Map(), work: noWork(), changes: noChanges() }; read.set(f, r); }
     if (size > r.off) {
       const fd = openSync(f, "r");
       try {
@@ -134,6 +139,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         const parts = (r.rest + buf.subarray(0, got).toString("utf8")).split("\n");
         r.rest = parts.pop() ?? "";
         for (const l of parts) {
+          readWork(r.work, l);
           const mail = MAIL.test(l);
           if (!mail && !CHANGE.test(l) && !NOTE.test(l)) continue;
           try {
@@ -168,6 +174,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
   // per receiver: the failure its look last said. A look fails each 10 s while it lasts (a busy lead with a fold note
   // reads its state each look): it is said once, again only when its text changes or after a look that did not fail
   const told = new Map<string, string>();
+  // the same for the goal loop
+  let loopSaid = "";
   // per batch id: when Paseo first said the outcome of its send is not known (agent_request_outcome_unknown)
   const unknownSince = new Map<string, number>();
 
@@ -354,9 +362,16 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         const r = read.get(file);
         if (r) changes.set(key, r.changes);
         // one mission's fault is not the next one's
-        if (mode === "on" && r && !r.rest) try { sent += await watch(key, file, r.off, r.ino, r.road, open); } catch (e) { o.say?.(`review watch: ${key}: ${why(e)}; the other missions go on`); }
+        if (mode === "on" && r && !r.rest) try { sent += await watch.look(key, file, r.off, r.ino, r.road, open); } catch (e) { o.say?.(`review watch: ${key}: ${why(e)}; the other missions go on`); }
       }
-      sent += await updates(mode === "on", changes, open);
+      let stood: ReadonlySet<string> = new Set();
+      if (mode === "on") try {
+        const seen = new Map<string, Seen>();
+        for (const { key, file } of files) { const r = read.get(file); if (r && !r.rest) seen.set(key, { file, off: r.off, ino: r.ino, work: r.work }); }
+        const got = await silences(seen, woken, open);
+        sent += got.sent; stood = got.stood; loopSaid = "";
+      } catch (e) { if (loopSaid !== why(e)) o.say?.(`goal loop: ${why(e)}`); loopSaid = why(e); }
+      sent += await updates(mode === "on", changes, open, stood);
     } finally {
       await live.close();
       if (opening) await (opening as Promise<MailPort>).then((P) => P.close()).catch(() => {});

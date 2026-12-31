@@ -21,13 +21,13 @@ function world(old: (w: { lead: Edit; doer: Edit }) => void = () => {}) {
   const box = { now: Date.parse("2026-12-28T04:00:00Z") }, iso = () => new Date(box.now).toISOString().slice(0, 19) + "Z";
   const agent = (id: string, role: string): PortAgent => ({ id, status: "idle", title: "", cwd: "/", createdAt: "", updatedAt: iso(), background: false, workspaceId: "w",
     labels: { role, project: "p", mission: "s" }, metadata: { mission: { role, key: "p/s" } } });
-  const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), sent: string[] = [], asked: string[] = [], chat = new Set<string>(), said: string[] = [], from = new Set<string>();
+  const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), sent: string[] = [], words: string[] = [], asked: string[] = [], chat = new Set<string>(), said: string[] = [], from = new Set<string>();
   const f = { rows: [lead, doer], send: "ok" as "ok" | "lost" | "late", reads: 0, chat: true, fault: 0 };
   const port = { agents: async () => { f.reads++; if (f.fault > 0) { f.fault--; throw new Error("the daemon does not answer"); } return structuredClone(f.rows); },
     messageSeen: async (_: string, id: string) => { asked.push(id); if (!f.chat) throw new Error("Failed to look for the message"); return chat.has(id); },
     send: async (id: string, text: string, how: { messageId: string; from: string }) => {
       from.add(how.from);
-      if (f.send !== "lost") { chat.add(how.messageId); sent.push(id === LEAD ? "lead" : "doer"); }
+      if (f.send !== "lost") { chat.add(how.messageId); words.push(text); sent.push(id === LEAD ? "lead" : "doer"); }
       if (f.send !== "ok") throw new Error("Failed to send message: the daemon does not answer");
       return {};
     } } as unknown as PaseoPort;
@@ -42,7 +42,7 @@ function world(old: (w: { lead: Edit; doer: Edit }) => void = () => {}) {
   };
   const edits = { lead: put(ME, "lead"), doer: put(HIS, "doer") };
   old(edits);
-  return { dir, file, box, from, sent, asked, chat, said, f, ...edits, stop: () => { k = undefined; },
+  return { dir, file, box, from, sent, words, asked, chat, said, f, ...edits, stop: () => { k = undefined; },
     look: async (min = 2) => { box.now += min * MIN; k ??= open(); await k.look(); },
     /** the doer took a turn that ends now */
     works: () => { doer.updatedAt = doer.lastUserMessageAt = new Date(box.now).toISOString(); }, changed: () => { doer.updatedAt = new Date(box.now).toISOString(); } };
@@ -194,7 +194,8 @@ test("the lead wrote on its doer's leg last: a doer that then works and rests, o
     await then(w);
     // twice ten minutes, and the looks between
     for (const _ of Array(14)) await w.look();
-    expect([what, w.sent.length]).toEqual([what, n]);
+    // the goal check on work that stands still is another one (goal-loop.test.ts)
+    expect([what, w.words.filter((x) => !x.startsWith("Mission goal check")).length]).toEqual([what, n]);
   }
 });
 

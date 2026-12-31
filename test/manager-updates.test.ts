@@ -68,7 +68,8 @@ test("no startup history, mail, manager echoes, baseline failure, chatter or qui
   x.add("p/a",{kind:"result",when:"verify",res:"ok"});
   x.leg("p/a","next");
   await x.tick(); x.restart(); await x.wait(2*QUIET_MS);
-  expect(x.w.opens).toBe(0);
+  // a leg is ready and nobody took it: from 15 minutes on the goal loop looks for its lead, each 10 minutes while there is none
+  expect(x.w.opens).toBe(5);
   expect(x.calls).toEqual([]);
 });
 

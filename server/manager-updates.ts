@@ -90,6 +90,25 @@ function manager(rows: PortAgent[], p: string): string {
   return id;
 }
 
+/** One message to a project's manager, under the lock that a start or a move of it holds. "busy": that lock is taken now. It throws when the lock fails, when the manager is not one agent
+ *  that its own daemon lists, or when the send fails; step says how far it came. get: the port and its list of agents, asked for only under the lock. */
+export async function tellManager(dir: string, p: string, get: () => Promise<{ port: MailPort; roster: PortAgent[] }>, text: string, messageId: string, step: (at: "locked" | "asked") => void = () => {}): Promise<"busy" | "sent"> {
+  const release = await tryFlock(join(dir, p, ".reporter.lock"), 0, true);
+  if (release === "busy") return "busy";
+  step("locked");
+  try {
+    const { port, roster } = await get();
+    const id = manager(roster, p), owner = port.owner(id), daemon = owner && port.at(owner);
+    if (!daemon || manager(await daemon.agents("all"), p) !== id) throw Error("cannot verify the manager on its daemon");
+    step("asked");
+    // "mission": no agent sends it, and without a name Paseo shows it as the human's word. A controller from before the name can have
+    // sent this very news and stopped before it wrote that down: Paseo then has it, and refuses the same id with another sender
+    await daemon.send(id, text, { steer: false, from: "mission", messageId })
+      .catch((e: unknown) => { if (!String(e).includes("agent_request_key_conflict")) throw e; });
+    return "sent";
+  } finally { await release(); }
+}
+
 export function managerUpdates(dir: string, now: () => number, say?: (line: string) => void) {
   const file = join(dir, ".manager-updates.json");
   let saved: Snapshot | undefined, disabled = false;
@@ -107,7 +126,7 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
     }
   }
 
-  return async (enabled: boolean, changes: Map<string, Changes>, open: () => Promise<MailPort>): Promise<number> => {
+  return async (enabled: boolean, changes: Map<string, Changes>, open: () => Promise<MailPort>, stood: ReadonlySet<string> = new Set()): Promise<number> => {
     if (!enabled) {
       if (!disabled) {
         try { unlinkSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
@@ -174,6 +193,8 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
       }
       // a change that waited in an old file waits on from here
       if (s.later !== undefined && s.since === undefined) { s.since = now(); dirty = true; }
+      // "Work stands still" went to it in this very look (server/goal-loop.ts): what waits comes after that wake, not beside it
+      if (stood.has(p) && !s.pending) { s.woke = now(); s.unreadSince = now(); dirty = true; }
       // Time alone sends what waits, also when the last wake was not read. With nothing that waits it sends no reminder.
       if (!s.pending && due(s, now())) {
         s.pending = crypto.randomUUID();
@@ -187,29 +208,11 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
     for (const [p,s] of Object.entries(state.projects)) {
       const again = retry.get(p) ?? 0;
       if (!s.pending || !PROJECT.test(p) || (again > now() && again <= now() + 60000)) continue;
-      const release = await tryFlock(join(dir,p,".reporter.lock"),0,true).catch((e: unknown) => {
-        retry.set(p, now() + 60000);
-        if (!lockFailures.has(p)) say?.(`manager update for ${p} waits: ${e instanceof Error ? e.message : String(e)}`);
-        lockFailures.add(p);
-        return null;
-      });
-      if (!release) continue;
-      lockFailures.delete(p);
-      if (release === "busy") continue;
-      let attempted = false;
+      let locked = false, attempted = false;
       try {
-        const port = await open();
-        roster ??= port.port.agents("all");
-        const id = manager(await roster, p);
-        const owner = port.owner(id);
-        const daemon = owner && port.at(owner);
-        if (!daemon || manager(await daemon.agents("all"), p) !== id) throw Error("cannot verify the manager on its daemon");
-        const text = managerUpdate(p);
-        attempted = true;
-        // "mission": no agent sends it, and without a name Paseo shows it as the human's word. A controller from before the name can have
-        // sent this very news and stopped before it wrote that down: Paseo then has it, and refuses the same id with another sender
-        await daemon.send(id, text, { steer: false, from: "mission", messageId: s.pending })
-          .catch((e: unknown) => { if (!String(e).includes("agent_request_key_conflict")) throw e; });
+        const got = await tellManager(dir, p, async () => { const port = await open(); return { port, roster: await (roster ??= port.port.agents("all")) }; }, managerUpdate(p), s.pending,
+          (at) => { if (at === "asked") attempted = true; else { locked = true; lockFailures.delete(p); } });
+        if (got === "busy") { lockFailures.delete(p); continue; }
         s.unreadSince = s.woke = now(); delete s.pending; delete s.later; delete s.since; delete s.urgent;
         retry.delete(p);
         sent++;
@@ -217,8 +220,9 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
       } catch (e) {
         // Leave pending on disk. Avoid opening Paseo on every tick for a missing manager.
         if (!attempted) retry.set(p, now() + 60000);
-        say?.(`manager update for ${p} waits: ${e instanceof Error ? e.message : String(e)}`);
-      } finally { await release(); }
+        if (locked || !lockFailures.has(p)) say?.(`manager update for ${p} waits: ${e instanceof Error ? e.message : String(e)}`);
+        if (!locked) lockFailures.add(p);
+      }
     }
     return sent;
   };
