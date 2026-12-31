@@ -856,6 +856,8 @@ function accounts() {
     tls: serverTLS(d),
     hostname: "127.0.0.1",
     port: 0,
+    // Some requests here wait for the whole test. Bun would cut them after 10 seconds.
+    idleTimeout: 0,
     async fetch(req) {
       if (req.url.includes("/usage-queue")) return Response.json([]);
       asked.push(((await req.json()) as { model: string }).model);
