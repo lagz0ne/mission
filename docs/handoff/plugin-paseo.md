@@ -32,11 +32,17 @@ full rights (docs/research/controller.md, option D). The page of this mission is
 - Then, 12-31: "Even easier to not work when reporting queued", made softer by: "Yeah, it doesn't need to be strict, just turn by turn to make sure
   report are on." Read as: an agent ends its turn as usual, and its reports are at home before its next turn. No hard stop in the middle of a turn.
 
+- One way only, the human, 12-31, after they saw the ways an agent reaches Mission today: "I don't want that many, because many ways mean it's much harder to the deployment".
+  Read as: on home and on each worker there is the Mission plugin and nothing else of Mission's. The plugin gives each agent its tools, and the one connection that
+  home opened carries the calls. No broker, no command installed by hand, no token files, no hook files. The broker stays only until the last live lead has moved,
+  then it is deleted: that is the last step of the rollout. This replaces "keep the broker for the rest" and F1's "keep the broker for byte streams" as an end state:
+  model traffic and previews are not in this rollout.
+
 ### Review of the design (Fable 5.2, read only, 12-31): sound with changes
 Whole text: evidence plugin-design/review.md, beside the design as reviewed. The app lead read F1 and F3 to F8 in the
 source at cee8deab and Paseo 0.22.3: they hold. F2 rests on search summaries of provider terms and is not checked. Nothing was run.
 - F1, high. The plugin link takes at most 1 MiB for a request and waits for home's answer on each frame
-  (server/linked-mcp.ts:10,70). Right for tool calls, wrong for model streams. Keep the broker for byte streams.
+  (server/linked-mcp.ts:10,70). Right for tool calls, wrong for model streams. Its advice to keep the broker for byte streams is replaced: see Decided, one way only.
 - F2, high. AI accounts through home: proven on one machine with one Codex login only. Leave it out of this rollout.
 - F3, high. A plugin cannot call the plugin of another host. The controller makes that link (server/linked-leads.ts:58),
   so home is Paseo, plugin and controller. The controller stays.
@@ -46,7 +52,7 @@ source at cee8deab and Paseo 0.22.3: they hold. F2 rests on search summaries of 
 - F6, medium. Paseo's web app adds the hosts of a paired daemon by itself, as routed connections. So a chat on a worker
   should open with one pairing. Not run. The phone app is not checked.
 - F7, medium. The same plugin on several hosts shows a host picker, and the picked host answers. Two builds: home with
-  views, worker with the server part only.
+  views, worker with the server part only. Replaced by one package if row H7 passes: see "One way" below.
 - F8, medium. A plugin reload needs no daemon restart now, but it reopens each open agent before its next prompt. A plugin is trusted
   code with no sandbox on each worker.
 - F9, low. No measurement of tool calls beside a big transfer on one link.
@@ -54,9 +60,9 @@ source at cee8deab and Paseo 0.22.3: they hold. F2 rests on search summaries of 
 ### Gap from today
 | Part | Today | Missing | Size |
 |---|---|---|---|
-| Home and workers | the plugin is off on the live Paseos | current plugin, two builds, enabled | medium |
+| Home and workers | the plugin is off on the live Paseos | current plugin, one package (row H7), enabled | medium |
 | One pairing | routed hosts are in Paseo's web app | one proof run with two clients | small |
-| Mission's tools | 3 linked leads, all on the older broker path; plugin link on main for leads | doers, one subscription for each worker, the switch | medium |
+| Mission's tools | 3 linked leads, all on the older broker path; plugin link on main for leads | the list under "One way", one subscription for each worker, the switch, then the old way deleted | large |
 | Worker away | its leads vanish from reads | a state for each host, rows kept and marked | small |
 | Views | one text tab | sidebar with questions, missions, leads, doers, open chat | large |
 | Previews | nothing built | who may open them, front door | large, later |
@@ -79,18 +85,54 @@ Each step has its proof and way back. "Human" means it waits for their yes.
    - 14 gaps against release 52, in order, in plugin-check/gaps.json. First: answer a question, open lead and doers, missions of all projects, linked hosts.
    - Not proven: a real Claude or Codex session, linked hosts, push notices, the phone app, release 52's own binary.
 2. Worker to home, the core: rows M1, M2, H4, then M5 on two throwaway Paseos, before anything else is built. The human, 12-31, on this proof:
-   "The point is backward communication". It needs no paired client. Broker path and plugin link, on the link for leads only.
+   "The point is backward communication". It needs no paired client. On the plugin link, for leads only until step 9.
 3. plugin-home, row H3: a client paired only with home lists a worker's agent, opens the chat, sends, gets a reply.
    It can sink the shape of the views. Then a second client paired with both, and each side dropped and restored.
-4. Stream probe on scratch: 2 MB request, 10 minute stream, cancel, a 50 MB transfer beside it, on broker and on plugin link.
+4. Stream probe on scratch: 2 MB request, 10 minute stream, cancel, a 50 MB transfer beside it, on the plugin link.
    Needed before previews or model traffic, not before the steps below.
 5. Show a worker that is away. Way back: revert. Human: it changes command output.
 6. The other rows of plugin-mcp and plugin-home on scratch.
-7. plugin-panel on scratch: the sidebar view, home build and worker build.
+7. plugin-panel on scratch: the sidebar view, from the one package (row H7).
 8. Home plugin on, live, read only. Way back: disable it. Human.
-9. One live worker, one lead on the plugin link, broker kept for the rest. Human (p-ask-switch).
-10. One subscription for each worker, doers too. On scratch first; that part may come right after step 2, as doers report home too. Human for live.
-11. More views, one at a time. The app stays until the human retires it.
+9. On scratch: one subscription for each worker, and all that only the old way carries today (the list under "One way"): doers, reviewers, the hold at turn end,
+   the guard, senders. The doers' part may come right after step 2, as doers report home too.
+10. One live worker, all of it: its leads, then their doers. Way back: the broker, still there. Human (p-ask-switch).
+11. The other workers, one at a time. Way back: the same.
+12. More views, one at a time. The app stays until the human retires it.
+13. The old way is deleted: the broker and its pool, the lead port's token paths, the installed command and hook files, the token files on each worker, and their tests.
+    First show that no live lead, doer or sender uses it. Way back: revert the commit and start the broker again. Step 12 need not be done first.
+
+### One way: what the plugin must carry before the broker can go
+Read in the source at a5e5faea and in Paseo 0.22.3, nothing run. "Broker" is server/broker.ts, host-broker.ts, pool.ts and the paths of server/lead-mcp.ts.
+| What | Broker today | Plugin link today |
+|---|---|---|
+| Lead's tools and shell command | yes | yes (server/plugin.ts:170, plugin-shim.ts) |
+| Lead's checks, run on the worker | yes, in a terminal | yes (mission.check, server/plugin-check.ts) |
+| Granted MCP servers | yes, any size | leads only, 1 MiB for a request |
+| Doers | yes: on the lead's token (x-mission-doer) or their own (/doer) | no: linked tools go to role lead only (server/plugin.ts:302), and server/remote-doer.ts:31 refuses a plugin token |
+| Reviewers and their verdict | yes (x-mission-role) | no |
+| Hold at turn end (a lead that stops with no WAITING line) | yes (mission/hold, server/lead-mcp.ts:634) | no: the plugin's nudge reads the worker's own config, which does not know the mission |
+| Guard, and rules after a compaction | hook files that mission-setup --host puts there | only for a lead in a private home (server/isolated.ts:194) |
+| Senders (a machine's token that may only send) | yes | no agent, so no plugin tool. Find who uses one first; pick: drop it |
+- The hold needs nothing on the worker: home sees the turn end (next part) and sends the message itself.
+- One package can serve home and worker for the server part: home is the one with the ledgers and the links, a worker has neither. Paseo compiles a client part when the file
+  is there (plugins/compiler-build.js), with no switch by role. With the same plugin on several hosts Paseo shows its screens and sidebar items once, with a host picker, and the picked
+  host answers (paseo-plugin SKILL.md:660). So on a worker the plugin answers "Mission is kept at home", or its client part adds no view after it asked its host. Neither was run: row H7.
+  Its text does not say if a sidebar view gets the picker too. If H7 fails, two builds from one source is the way back.
+
+### Home watches the workers through Paseo
+The human, 12-31: "Is that possible that the main mission can observe to the traffic in workers via paseo?" Yes, by source. Paseo does it itself between linked hosts
+(agent/host-operations/internal/remote-observation.js), and the app does it for its lists and chats (app/src/paseo/bridge.server.ts:595,820). Nothing was run for this use.
+- Covered, for leads and doers alike, as they are plain agents with labels: a turn that ends, fails or is canceled; an agent that waits for a permission; an agent that is archived; a dropped link.
+  One observeAgents for each worker gives the states. At a turn end home reads that chat after its last place (fetchAgentTimeline). No tool, signal, report item or ping of ours, no code on the worker.
+- After a drop Mission must open the watch again itself: a routed client does not dial again. It then compares lastSettledTurnId and reads each chat from its last place, so turns that ended meanwhile are found.
+- Not covered: what an agent says is text, not a ledger line. Ledger lines come only from direct Mission calls. A refused call shows as an error in the chat, so home can see
+  that a report was lost and the manager gets the agent going (row M5).
+- A linked but silent worker: Paseo's own check on the link pings 10 s after the last one, waits 15 s, and drops the link after two misses in a row. So about 40 to 50 s, then the state is offline.
+  Any traffic counts as alive. A Paseo whose main thread is stuck fails it too. If 50 s is too long, home can call Paseo's own ping (DaemonClient.ping) every 5 s: still nothing of ours on the worker.
+- Lost against pull: a report made while home is away is not kept as a report, only as a refused call in the chat; the agent must write it again. A rewind before home has read takes the text away, as with pull.
+  A dead Mission plugin on a live worker is not seen by the watch, but it ends the call link, which home does see.
+- Pick of the app lead: direct calls for the ledger and this watch for turns and states. Leave out pull, the report items and our own ping. Row H4 proves it, with the link dropped during a turn end.
 
 ### The proof to pass: worker to home first, home to worker, roles, files, one shared machine
 The human, 12-31: "Need the sure work proof - central one to worker - worker report - worker machine might have both pm
@@ -100,13 +142,13 @@ marked what is not built. None of it was run. The new lead decides how to build 
 
 Rules, for each row:
 - One throwaway home, two throwaway workers, made-up missions. The client is paired only with home, except where a row says otherwise.
-- It runs on today's broker path and on the plugin link, and passes three times in a row on each.
+- It runs on the plugin link and passes three times in a row. The broker path goes away, so it needs no proof of its own.
 - It has a broken version that must fail. A row with no failing control does not count.
 - The same list on one real worker with one test mission comes after, and waits for the human's yes.
 
 **plugin-mcp, worker to home: the core, M1 and M2 first**
 - M1 The lead and the doer write a note, a leg and a check result: each is in home's ledger once, also when the call is cut.
-  On the plugin link this holds only for leads today (F5). Doers use the broker path until step 10.
+  On the plugin link this holds only for leads today (F5). Doers use the broker path until step 9.
 - M2 Home down: a clear refusal, never a false "saved". Home back: the next call works with no restart.
   Known from source, not run: with the link down a new call is refused and kept nowhere ("home disconnected, call not sent", server/mission-link.ts;
   the broker answers 503 after 2 s, server/broker.ts:21). Only a call already sent is held, in memory, for up to 120 s.
@@ -130,6 +172,7 @@ Rules, for each row:
 - H4 A turn that ends, a question for the human and a stopped agent each reach home, once. Step 2 of the rollout. Try it also with home away when it happens.
 - H5 A silent worker: its rows stay, marked away with the last read time, never "no lead". Not built (F4), and it waits for the human's yes on command output.
 - H6 Two missions and all roles on one worker at once: each agent is in the list with its own mission, role and host.
+- H7 The same package on home and two workers: one Mission view, from home. A picked worker says that Mission is kept at home and never shows an empty board.
 
 **Shared by both, files.** A leg of its own is cleaner; it needs neither link to start.
 - S1 Two agents change the same file, each in its own worktree: no work is lost, and Mission names the overlap before the merge.
@@ -165,8 +208,8 @@ Ask each when its step comes near, with the proof. None is answered yet.
 - Show an away worker in command output? Pick: yes.
 - Leave AI accounts through home out of this rollout? Pick: yes.
 - A standalone Paseo as a worker? This page excludes it. Pick: not now.
-- Plugin on at live home, then on one worker with one lead switched (p-ask-switch)? Pick: yes, after steps 1 to 7.
-- Pull: does home read the reports from the worker's chat, in place of the worker calling home? The human, 12-31: "So, how is the protocol, might we make it
+- Plugin on at live home (step 8), then on one whole worker (step 10, p-ask-switch)? Pick: yes, each after the steps before it.
+- Direct calls and the watch, in place of pull and a ping of ours? Pick: yes, see "Home watches the workers through Paseo". If they keep pull, this is what was found. The human, 12-31: "So, how is the protocol, might we make it
   pull model? From sub machine back to centralized host?" The project manager asks this one. No build before the answer. The app lead read Paseo 0.22.3 for it, nothing was run:
   - It can work. The worker's plugin writes a report as an item in the agent's own chat (timeline.append). The chat is in the worker's database, outlives a restart, and
     a compaction does not remove rows. Home reads after its last position. The same way serves leads and doers.
