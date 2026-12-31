@@ -60,7 +60,17 @@ source at cee8deab and Paseo 0.22.3: they hold. F2 rests on search summaries of 
 
 ### Rollout order
 Each step has its proof and way back. "Human" means it waits for their yes.
-1. plugin-check: the plugin from main on one throwaway Paseo. Running since 12-31 13:52 UTC. Nothing to undo.
+1. plugin-check: the plugin from main on one throwaway Paseo. Ran on 12-31 at 4e620a56 (branch m-app-d2, plugin at 894fd0d5): 29 rows ran,
+   1 failed, 1 not run. The independent review of that branch runs; until it is clear, it is not on main. Evidence plugin-check/result.md.
+   - Works: install from git, restart, off and on, the desktop panel, lead tools and refusals, hooks. Beside the app nothing is told twice.
+   - Failed: at phone width no menu opens the panel (index.client.tsx:6). The sidebar view of plugin-panel must mend it, with rows in place of
+     terminal text: at 390 px the board shows under half its width (client/panel.tsx:89).
+   - For M3: a chat that only wears a lead's labels, with no birth tag, got its mission_log accepted. mission_note refused it.
+   - For plugin-live: switch the plugin on first, then run mission-setup. Setup looks for the plugin's folder only (bin/setup-lib.ts:70),
+     and a Claude lead with the plain stop hook is told the road reminder twice. The live hook was not read.
+   - Low: the panel opens on the mission written last (server/view.ts:47), and the reminder shows as the human's message (server/plugin.ts:346).
+   - 14 gaps against release 52, in order, in plugin-check/gaps.json. First: answer a question, open lead and doers, missions of all projects, linked hosts.
+   - Not proven: a real Claude or Codex session, linked hosts, push notices, the phone app, release 52's own binary.
 2. Worker to home, the core: rows M1, M2 and H4 on two throwaway Paseos, before anything else is built. The human, 12-31, on this proof:
    "The point is backward communication". It needs no paired client. Broker path and plugin link, on the link for leads only.
 3. plugin-home, row H3: a client paired only with home lists a worker's agent, opens the chat, sends, gets a reply.
@@ -125,7 +135,7 @@ The project manager is asking the human if it belongs in the first proof. Until 
 ### Legs that come over from mission/app
 Read each with `mission leg show mission/app <leg>`: the notes hold the human's words and the findings.
 The new lead makes them on its own road, and then tells mission/app through the project manager. App cuts its copies only then.
-- plugin-current with plugin-builder (answered), plugin-design (reviewed), plugin-check (running), plugin-home, plugin-mcp, plugin-panel, plugin-live.
+- plugin-current with plugin-builder (answered), plugin-design (reviewed), plugin-check (ran, in review), plugin-home, plugin-mcp, plugin-panel, plugin-live.
 - p-ask-switch, p-live-panel, p-recover. This mission's road still has them as ask-switch, live-panel, b-move.recover.
 - Proposed with them, as they came from here on 12-23: p-b-move, p-smoke, p-rules-linked, p-proof, p-isolation with
   p-accounts, p-hosts, p-iso-switch, p-iso-seen. Compare with the old legs here: do not keep two of one.
@@ -155,7 +165,7 @@ Ask each when its step comes near, with the proof. None is answered yet.
 ### The builder: can it come over?
 Its branch, commits and evidence can, as they are. Its registration cannot: Mission lets only the mission an agent was
 born in take or end it (src/mission/doer-cmds.ts, doer.adopt). So the clean way is:
-1. The builder finishes plugin-check for mission/app, pushes its branch and rests. The app lead checks the result.
+1. Done on 12-31: the builder finished plugin-check for mission/app, pushed its branch and rests. The app lead checks the result.
 2. The new lead starts its own Claude Opus 5.6 builder, from main plus that branch, and gives it the next leg.
 3. The app lead stops the old builder. One plugin builder at a time, as Q87 A says.
 If the new lead is up before plugin-check ends, let that leg finish first.
