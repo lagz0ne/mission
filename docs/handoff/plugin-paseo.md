@@ -73,6 +73,50 @@ Each step has its proof and way back. "Human" means it waits for their yes.
 9. One subscription for each worker, doers too. On scratch first. Human for live.
 10. More views, one at a time. The app stays until the human retires it.
 
+### The proof to pass: home to worker, worker to home, roles, files, one shared machine
+The human, 12-31: "Need the sure work proof - central one to worker - worker report - worker machine might have both pm
+and leader and doer? - shared resources, files etc".
+These rows are the acceptance of plugin-home and plugin-mcp. The list was proposed by the project manager, and the app lead split it over the legs and
+marked what is not built. None of it was run. The new lead decides how to build it.
+
+Rules, for each row:
+- One throwaway home, two throwaway workers, made-up missions. The client is paired only with home, except where a row says otherwise.
+- It runs on today's broker path and on the plugin link, and passes three times in a row on each.
+- It has a broken version that must fail. A row with no failing control does not count.
+- The same list on one real worker with one test mission comes after, and waits for the human's yes.
+
+**plugin-home**
+- H1 Start a lead and a doer on the worker and send 20 messages: each arrives once and in order.
+- H2 Cut the link in the middle of a send: it arrives once after the link is back, or home says plainly that it did not.
+- H3 From the client paired only with home, open the chat of the worker's lead and of its doer, send, get the reply. This is step 2 of the rollout: run it first.
+- H4 A turn that ends, a question for the human and a stopped agent each reach home, once.
+- H5 A silent worker: its rows stay, marked away with the last read time, never "no lead". Not built (F4), and it waits for the human's yes on command output.
+- H6 Two missions and all roles on one worker at once: each agent is in the list with its own mission, role and host.
+
+**plugin-mcp**
+- M1 The lead and the doer write a note, a leg and a check result: each is in home's ledger once, also when the call is cut.
+  On the plugin link this holds only for leads today (F5). Doers use the broker path until step 9.
+- M2 Home down: a clear refusal, never a false "saved". Home back: the next call works with no restart.
+- M3 Each call is recorded under its own agent. A doer cannot act as lead, a lead cannot write on another mission,
+  a manager reaches its own project only, and a retired agent is refused.
+- M4 Evidence made on the worker opens from home, and its sha256 matches the ledger. Not built: only host, path and sum come home (server/remote-check.ts:68).
+
+**Shared by both, files.** A leg of its own is cleaner; it needs neither link to start.
+- S1 Two agents change the same file, each in its own worktree: no work is lost, and Mission names the overlap before the merge.
+  Today the overlap shows only as a merge conflict (src/mission/doer-cmds.ts:711).
+- S2 A file outside git that another machine needs is copied by a named step with a sum. Not built.
+- S3 Kill a worker for good and list what is lost. Nothing pushes a branch after a turn (evidence app/smoke/result.md, row 9).
+- S4 No login, key or personal setting goes with the files.
+
+**Shared by both, one machine**
+- R1 Two missions run heavy builds at once while tool calls, messages and the agent list go on. Set the limit in seconds first, then measure.
+- R2 A limit on heavy jobs for each machine, with a lock that a dead holder cannot keep. Not in this repo.
+- R3 A large file transfer beside tool calls stays inside the limit of R1. This is the stream probe, step 3.
+  On 12-31 the link to a real worker gave no answer three times in an hour while its disk was near its limit. Same time, not proven as the cause.
+
+A project manager on a worker is not possible today: `mission reporter` starts at home only (src/mission/lead-cmds.ts, cmdReporter).
+The project manager is asking the human if it belongs in the first proof. Until they answer, leave the manager out of H6 and M3 on the worker.
+
 ### Legs that come over from mission/app
 Read each with `mission leg show mission/app <leg>`: the notes hold the human's words and the findings.
 The new lead makes them on its own road, and then tells mission/app through the project manager. App cuts its copies only then.
@@ -92,6 +136,7 @@ Ask each when its step comes near, with the proof. None is answered yet.
 - Leave AI accounts through home out of this rollout? Pick: yes.
 - A standalone Paseo as a worker? This page excludes it. Pick: not now.
 - Plugin on at live home, then on one worker with one lead switched (p-ask-switch)? Pick: yes, after steps 1 to 6.
+- A project manager on a worker: in the first proof or not? The project manager asks this one.
 - The exact Start and Retire words for p-recover. See evidence app/parked/list.md: do not replay the old commits.
 
 ### Branches and evidence
