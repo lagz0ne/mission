@@ -147,7 +147,7 @@ test("stats: after a reassignment each request stays with its login, and a name 
   });
 });
 
-test("stats: it says when the records begin inside the period, and when there are none", () => {
+test("stats: it says when the first record is inside the period, and when there are none", () => {
   const w = world();
   expect(w.read().head.slice(1)).toEqual(["There are no records."]);
   w.put(NOW - 30 * HOUR, "completed");
@@ -155,13 +155,30 @@ test("stats: it says when the records begin inside the period, and when there ar
   expect(w.read("24h").text).toContain("No requests are recorded in this period.");
   expect(w.read("7d").head).toEqual([
     "Requests from 2026-12-13 09:30:00 to 2026-12-20 09:30:00 UTC, the past 7 days.",
-    "The records begin at 2026-12-19 03:30:00 UTC, so this covers less than 7 days.",
+    "The first record is of 2026-12-19 03:30:00 UTC. For the time before it there is none: no request, or no records yet.",
   ]);
   // One ms before the period is as long as the records, and at that moment.
   setSystemTime(NOW - 30 * HOUR + DAY - 1);
-  expect(w.read("24h").head[1]).toContain("so this covers less than 24 hours.");
+  expect(w.read("24h").head[1]).toContain("The first record is of 2026-12-19 03:30:00 UTC.");
   setSystemTime(NOW - 30 * HOUR + DAY);
   expect(w.read("24h").head).toHaveLength(1);
+});
+
+test("stats: a kit that has all 7 days does not say that they cover less", () => {
+  const w = world(),
+    today = Date.parse("2026-12-20T00:00:00.000Z"),
+    who = { profile: "p1", login: "a", project: "toy", mission: "one", role: "doer", model: "m" };
+  setSystemTime(today - 30 * DAY);
+  const r = recorder(w.d);
+  // 7 days ago the first request came at 11:00, today at 08:00. That one removes the file of 8 days ago.
+  for (let k = 30; k >= 0; k--) {
+    setSystemTime(today - k * DAY + (k === 7 ? 11 : k ? 9 : 8) * HOUR);
+    r.forward(who)("completed", undefined, 200);
+  }
+  setSystemTime(today + 8.5 * HOUR);
+  const { head, accounts } = w.read("7d");
+  expect(accounts).toEqual({ a: { forwarded: 8, completed: 8 } });
+  expect(head.slice(1)).toEqual(["The first record is of 2026-12-13 11:00:00 UTC. For the time before it there is none: no request, or no records yet."]);
 });
 
 test("stats: an end that comes twice counts once, and the first one counts", () => {

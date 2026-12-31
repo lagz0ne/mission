@@ -103,8 +103,10 @@ export function stats(d: string, period: keyof typeof periods) {
   const out = ["Requests from " + shown(since) + " to " + shown(now) + " UTC, the past " + words + "."];
   const begin = all.reduce((least, r) => Math.min(least, r.at), Infinity);
   if (!read.length) out.push("There are no records.");
-  // A first file that cannot be read is named below. Nobody knows when the records begin then.
-  else if (begin > since && begin <= now && !read[0]!.error) out.push("The records begin at " + shown(begin) + " UTC, so this covers less than " + words + ".");
+  // Whether the kit is that young or had no requests, nobody knows: the days before the period are gone or go soon.
+  // A first file that cannot be read is named below. Then nobody knows which record is the first.
+  else if (begin > since && begin <= now && !read[0]!.error)
+    out.push("The first record is of " + shown(begin) + " UTC. For the time before it there is none: no request, or no records yet.");
   for (const { file, damaged, torn, error } of read) {
     // Each row is in the file of its own day. So a file from before the period has nothing to miss here.
     if (Date.parse(named.exec(file)![1]!) + DAY <= since) continue;
