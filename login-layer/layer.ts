@@ -696,7 +696,8 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         await settled(login);
       } else answered("d");
       if (!response.ok) {
-        const reason = refused ? "refused" : status === 401 || status === 403 ? "proxy-refused" : status === 429 ? "rate-limited" : "http-error";
+        // No trace: the proxy had no login for it (not there, or resting after an error), so the provider never saw it.
+        const reason = !id ? "proxy-refused" : refused ? "refused" : status === 429 ? "rate-limited" : "http-error";
         ended("failed", reason, status);
       }
       const out = new Headers();
@@ -744,7 +745,8 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         } catch {
           return;
         }
-        if (event?.type === "response.failed") ended("failed", "response-failed", status);
+        // The proxy turns the provider's response.failed, and a break of its stream, into an error event.
+        if (event?.type === "response.failed" || event?.type === "error") ended("failed", "response-failed", status);
         if (event?.type !== "response.completed" && event?.type !== "response.incomplete") return;
         completed = true;
         ended(event.type === "response.completed" ? "completed" : "incomplete", undefined, status);

@@ -141,6 +141,7 @@ test("outcome counts: a success, a rate limit, a failed stream and a local denia
 
 for (const [what, answer, ending] of [
   ["an incomplete answer", () => stream(created, event("response.incomplete", { response: usage })), ["incomplete", undefined, 200]],
+  ["a stream that ends with an error event", () => stream(created, event("error", { error: { message: words } })), ["failed", "response-failed", 200]],
   ["a stream that ends too early", () => stream(created), ["failed", "stream-cut", 200]],
   ["a stream that breaks", () => stream(created, Bun.sleep(50), "break"), ["failed", "stream-cut", 200]],
   ["an empty answer", () => new Response(null), ["failed", "stream-cut", 200]],
@@ -180,6 +181,12 @@ test("outcome of a request that the proxy never answers: down, no first byte, si
     ["p1", "a", "failed", "proxy-idle-timeout", 200],
     ["p1", "a", "failed", "proxy-refused", 401],
   ]);
+  // The same for a login that rests or is not there: the proxy says so without a trace.
+  for (const code of [429, 503, 400]) {
+    w.answer.a = status(code);
+    await (await w.post(url, key)).text();
+  }
+  expect(w.kept().slice(4)).toEqual([429, 503, 400].map((code) => ["p1", "a", "failed", "proxy-refused", code]));
 });
 
 test("outcome of a caller that leaves: cancelled before the answer and in it, completed after its end", async () => {
