@@ -29,8 +29,8 @@ full rights (docs/research/controller.md, option D). The page of this mission is
   work. The answer enables nothing live and does not replace the app.
 - Reports made while home is away, the human, 12-31: "If that happened, then it's the role of the manager". Read as: no queue on the worker;
   the project manager at home notices the silence, and when the link is back it gets the agent going and settles the report against the ledger.
-- Then, 12-31: "Even easier to not work when reporting queued". Read as: an agent on a worker whose report has not reached home stops there. It starts no new
-  work until that report is in the ledger. So each agent has at most one open report, and there is no list to keep or put in order. A command that already runs may end.
+- Then, 12-31: "Even easier to not work when reporting queued", made softer by: "Yeah, it doesn't need to be strict, just turn by turn to make sure
+  report are on." Read as: an agent ends its turn as usual, and its reports are at home before its next turn. No hard stop in the middle of a turn.
 
 ### Review of the design (Fable 5.2, read only, 12-31): sound with changes
 Whole text: evidence plugin-design/review.md, beside the design as reviewed. The app lead read F1 and F3 to F8 in the
@@ -111,14 +111,11 @@ Rules, for each row:
   Build no queue on the worker. The human, 12-31, asked if a worker should keep such reports: "If that happened, then it's the role of the manager". Row M5.
 - M3 Each call is recorded under its own agent. A doer cannot act as lead, a lead cannot write on another mission,
   a manager reaches its own project only, and a retired agent is refused.
-- M5 Stop on the first report that does not arrive. Cut the link while a lead and a doer on the worker report. Each stops after its first refused report, and no
-  later work of theirs appears: no commit, file change, new command or second report. A command that already runs may end.
-  After the link is back, the project manager at home gets them going, that one report of each is in the ledger once, and work goes on.
-  Step 2 of the rollout, after M1, M2 and H4. Not built: today a refused call is only an error text, and the agent may work on.
-  Try also a report whose answer was lost but whose line did land: the agent stops too, and it must not be written twice.
-  The broken versions, each must fail: the agent works on after the refusal; the manager does not get it going.
-  To settle first: what makes the agent stop. A line in its rules may be missed, so prove more than the words. Scripted chats do not follow rules, so this row also needs
-  a real Claude and a real Codex chat: ask for that use of quota when the row is ready.
+- M5 Turn by turn, the reports are at home. Cut the link while a lead and a doer on the worker report. Each may end its turn. When the link is back, the project manager
+  at home gets them going, and before their next work every report of that turn is in the ledger once, in order.
+  Step 2 of the rollout, after M1, M2 and H4. Not built: today a refused call is only an error text.
+  Try also a report whose answer was lost but whose line did land: it must not be written twice.
+  The broken versions, each must fail: a next turn does work while a report is missing at home; the manager does not get them going.
   The manager must see silence as silence, not as "no lead": today that is one stderr line (F4, row H5). The wake by time is goal-loop of
   mission/mediator-2: ask for its state through the project manager, do not build a second one.
 - M4 Evidence made on the worker opens from home, and its sha256 matches the ledger. Not built: only host, path and sum come home (server/remote-check.ts:68).
@@ -166,6 +163,16 @@ Ask each when its step comes near, with the proof. None is answered yet.
 - Leave AI accounts through home out of this rollout? Pick: yes.
 - A standalone Paseo as a worker? This page excludes it. Pick: not now.
 - Plugin on at live home, then on one worker with one lead switched (p-ask-switch)? Pick: yes, after steps 1 to 7.
+- Pull: does home read the reports from the worker's chat, in place of the worker calling home? The human, 12-31: "So, how is the protocol, might we make it
+  pull model? From sub machine back to centralized host?" The project manager asks this one. No build before the answer. The app lead read Paseo 0.22.3 for it, nothing was run:
+  - It can work. The worker's plugin writes a report as an item in the agent's own chat (timeline.append). The chat is in the worker's database, outlives a restart, and
+    a compaction does not remove rows. Home reads after its last position. The same way serves leads and doers.
+  - Count each report by an id of its own, not by epoch and seq: the same item written again gets a new seq, and a restored database can use a seq twice.
+  - A rewind takes unread reports out of what home reads. Home sees that a rewind took place, not what was in it.
+  - Home keeps a call id for about a day or 500 calls (server/link-calls.ts). Pull needs its own lasting position for each agent, saved after the ledger line.
+  - Reading a whole chat is up to 200 rows or 512 KB a page, tool output too. Let the worker's plugin read its own chat and return only reports.
+  - Only notes and log lines fit. A leg change, a check, a question and each read need home's answer at once and stay direct.
+  - An archived chat takes no new report, so home reads it once more before it ends an agent.
 - A project manager on a worker: in the first proof or not? The project manager asks this one.
 - The exact Start and Retire words for p-recover. See evidence app/parked/list.md: do not replay the old commits.
 
