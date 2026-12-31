@@ -1,7 +1,7 @@
 // A scripted ACP agent for scripts/ops-matrix.ts: no model. It speaks ACP JSON-RPC on stdio (one JSON per line).
 // On session/new it writes what the session gave it (cwd, PATH, mission on PATH, MCP servers by name and type, any
 // system prompt or _meta it sees) to OPS_PROBE_OUT/<agent>-session.json. On session/prompt it runs the word the prompt
-// starts with ("tools", "shim", "commit", "cut"; JSON after it), writes OPS_PROBE_OUT/<agent>-<word>.json, and ends the turn.
+// starts with ("tools", "call", "say", "shim", "commit", "cut"; JSON after it), writes OPS_PROBE_OUT/<agent>-<word>.json, and ends the turn.
 // CommonJS, node: modules only. It never prints a header value of an MCP server.
 "use strict";
 const { spawnSync } = require("node:child_process");
@@ -93,6 +93,23 @@ async function doTools(s, arg) {
   return out;
 }
 
+// ops-plugin: every mission tool the session has, server by server, and the calls that were asked for, in order
+async function doCalls(s, arg) {
+  const out = { servers: [], calls: [] };
+  for (const server of s.mcpServers.filter((x) => x.type === "http" || x.type === "sse")) {
+    try {
+      const call = await mcp(server);
+      const tools = ((await call("tools/list", {})).tools || []).map((t) => t.name);
+      out.servers.push({ name: server.name, mission: tools.filter((n) => n.startsWith("mission_")) });
+      for (const c of arg.calls || []) if (tools.includes(c.name)) {
+        try { const r = await call("tools/call", { name: c.name, arguments: c.args }); out.calls.push({ name: c.name, isError: !!r.isError, text: textOf(r) }); }
+        catch (e) { out.calls.push({ name: c.name, isError: true, text: e.message }); }
+      }
+    } catch (e) { out.servers.push({ name: server.name, error: e.message }); }
+  }
+  return out;
+}
+
 // b-cut: one slow linked call, while the scratch cuts home's link to this host
 async function doCut(s, arg) {
   const out = { calls: {} };
@@ -155,6 +172,8 @@ async function prompt(id, p) {
       res = { error: "still allowed" };
     }
     else if (word === "shim") res = doShim(s, arg);
+    else if (word === "call") res = await doCalls(s, arg);
+    else if (word === "say") res = { said: arg.text };
     else if (word === "commit") res = doCommit(s, arg);
     else res = { said: text.slice(0, 200) };
   } catch (e) { res = { error: e.message }; }
@@ -178,7 +197,7 @@ async function prompt(id, p) {
     }
     put(marker, { launch, received: !!s, markers, ordered });
   } else put(word || "prompt", canary ? { ...res, launch } : res);
-  const reply = word === "views" ? [
+  const reply = word === "say" ? String(arg.text) : word === "views" ? [
     "Checkout review", "", "[Open source](example.ts:2)", "",
     "```ui",
     'Card("Workspace review", [File("example.ts", 2), Snippet("example.ts", 2, 3), Image("badge.png"), Changes("uncommitted", ["README"])])',

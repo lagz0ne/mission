@@ -909,6 +909,11 @@ to publish code authorizes a change to live daemons.
 - If the mobile Queue assertion times out under load, run the entire app gate
   with `VITEST_MAX_WORKERS=1 bunx tinker check --write` from app. This keeps all
   eight browser groups and the original timeouts.
+- Run `bun scripts/ops-plugin.ts` (root build, then `bun run build:client` and `bun run build:server` in app;
+  `MISSION_DAEMON_SERVER` as below) to check the plugin of origin/main on one scratch Paseo: git install, restart, the
+  panel in Paseo's own web app at 1440 and 390 px, lead tools, hooks, and Mission's app beside it. The chats are a
+  scripted ACP provider. Faults are printed and do not fail the run; `--strict` makes them fail it. `OPS_PLUGIN_REF` picks
+  another commit, `OPS_PLUGIN_OUT` the folder for the log, `result.json` and the pictures (they show the host's name).
 - After `bun run build`, run `bun run smoke:ops -- peers` for two integrated daemons
   and a standalone Paseo with the same plugin in fresh scratch homes. Home must
   subscribe to B for a temporary lead ID without a broker. The standalone must
