@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activate, settings, validateAuth } from "../login-layer/kit.ts";
 import { end, grant, issue, setRoute, setup, start, verify } from "../login-layer/layer.ts";
-import { outcomes } from "../login-layer/outcomes.ts";
+import { outcomes, stats } from "../login-layer/outcomes.ts";
 
 const archive = process.env.MISSION_LOGIN_PROXY;
 const real = test.skipIf(!archive);
@@ -219,6 +219,22 @@ real("real proxy: a success, a failed stream, a rate limit and a local denial ar
     ["p1", "a", "rejected", "model-denied", undefined],
   ]);
   expect(w.tokens()).toEqual({ a: Array(3).fill(account.a), b: [] });
+  // What the operator sees of it: forwarded, completed, failed, cancelled, incomplete, unknown, open, rejected.
+  const seen = () => stats(w.kit, "24h").split("\n").filter((l) => /^(a|b|p1|p2|-) /.test(l)).map((l) => l.trim().split(/ {2,}/));
+  expect(seen()).toEqual([["a", "3", "1", "2", "0", "0", "0", "0", "1"], ["p1", "a", "toy/one doer", "3", "1", "2", "0", "0", "0", "0", "1"]]);
+  // The profile gets the other login, for another mission too.
+  w.assign("p1", "b");
+  await (await w.post(key)).text();
+  end(w.kit, "p1");
+  w.assign("p1", "b", "two");
+  await (await w.post(w.session("p1"))).text();
+  expect(seen()).toEqual([
+    ["a", "3", "1", "2", "0", "0", "0", "0", "1"],
+    ["b", "2", "2", "0", "0", "0", "0", "0", "0"],
+    ["p1", "a", "toy/one doer", "3", "1", "2", "0", "0", "0", "0", "1"],
+    ["p1", "b", "toy/one doer", "1", "1", "0", "0", "0", "0", "0", "0"],
+    ["p1", "b", "toy/two doer", "1", "1", "0", "0", "0", "0", "0", "0"],
+  ]);
 });
 
 const blocked = ["p1", "a", "rejected", "blocked", undefined];
