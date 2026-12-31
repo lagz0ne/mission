@@ -466,8 +466,9 @@ fs.closeSync = (fd) => {
 
 test("records are there for 7 full days and go after that, at the start and when the day changes", async () => {
   const w = world(),
-    noon = new Date(new Date().toISOString().slice(0, 10) + "T12:00:00Z").getTime(),
     DAY = 86_400_000,
+    // Noon of tomorrow: the certificates of world() begin at the real time, so noon of today is too early for them after 12:00.
+    noon = new Date(new Date().toISOString().slice(0, 10) + "T12:00:00Z").getTime() + DAY,
     name = (days: number) => "outcomes-" + new Date(noon - days * DAY).toISOString().slice(0, 10) + ".jsonl",
     days = () => readdirSync(w.d).filter((f) => f.startsWith("outcomes-")).sort();
   setSystemTime(noon);
