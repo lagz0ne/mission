@@ -3,7 +3,7 @@
 // that neither moves an agent the other just moved, and neither sends one to an account the other saw run out.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { GO_LIMIT, LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS, SESSION_MS } from "mission-core/accounts.ts";
+import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS, SESSION_MS } from "mission-core/accounts.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem, PortUsage } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
@@ -445,7 +445,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const firsts = new Map<string, { asked: number; until: number; said: string; empty: boolean }>();
   const dated = async (host: string, read: Read, l: Limit, reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit> => {
     // over by its latest reading: also by an earlier one
-    if (!l.agent || !l.asked || !l.said || (l.until <= now() && !GO_LIMIT.test(l.said))) return l;
+    if (!l.agent || !l.asked || !l.said || l.until <= now()) return l;
     const key = keyOf(host, l.agent), first = firsts.get(key), was = first?.asked === l.asked && first.said === l.said ? first : undefined;
     const at = was?.empty ? 0 : await errorAt(key, read, l.agent, l.asked, l.changed, l.said);
     if (at) {

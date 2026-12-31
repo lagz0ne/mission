@@ -33,6 +33,13 @@ export const MODEL_LIMIT = new RegExp("^\\s*" + ONE_MODEL, "i");
 /** OpenCode Go's usage limit, as Pi gives it ("429: {…GoUsageLimitError… (weekly, resets in 4d 14h)…}"). It counts only with an end that
  *  reads whole: days, hours, minutes, seconds, each a number and its letter. That is a time from the stop on, not a time of day. */
 export const GO_LIMIT = /^\s*429: \{"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached \([^()"]*\bresets in (?=\d)(?:(\d{1,2})d)?(?: ?(\d{1,2})h)?(?: ?(\d{1,2})m)?(?: ?(\d{1,2})s)?\)/i;
+/** The time that such a text states, from the stop on, and its smallest unit: it drops what is less than one of those. */
+export function goTime(text: string): { ms: number; unit: number } | null {
+  const go = GO_LIMIT.exec(text);
+  if (!go) return null;
+  const shown = [DAY_MS, 3600_000, 60_000, 1000].flatMap((unit, i) => (go[i + 1] === undefined ? [] : [{ unit, n: Number(go[i + 1]) }]));
+  return { ms: shown.reduce((sum, x) => sum + x.n * x.unit, 0), unit: Math.min(...shown.map((x) => x.unit)) };
+}
 /** An account's usage limit, as the text of a turn's error starts: Claude's ("You've hit your weekly limit · resets …", "Claude AI
  *  usage limit reached|…") and Codex's ("You've hit your usage limit. …", "The usage limit has been reached"), also after "Error: "; and OpenCode Go's.
  *  Not the API's "(not your usage limit)", another service's rate limit, nor the limit of one model. */
@@ -116,11 +123,8 @@ export const limitReset = operation({
   label: "account.limit-reset",
   depends: { wallClock, zoneTime },
   run: (d, { input }: Operation.Ctx<{ text: string; at: number }>): number => {
-    const go = GO_LIMIT.exec(input.text);
-    if (go) {
-      const shown = [DAY_MS, 3600_000, 60_000, 1000].flatMap((unit, i) => (go[i + 1] === undefined ? [] : [{ unit, n: Number(go[i + 1]) }]));
-      return input.at + shown.reduce((sum, x) => sum + x.n * x.unit, 0) + Math.min(...shown.map((x) => x.unit));
-    }
+    const go = goTime(input.text);
+    if (go) return input.at + go.ms + go.unit;
     const epoch = /\|(\d{9,11})\b/.exec(input.text);
     if (epoch) return Number(epoch[1]) * 1000;
     const m = /resets (?:([A-Z][a-z]{2}) (\d{1,2}), (?:(\d{4}), )?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?: \(([^)]+)\))?/.exec(input.text);

@@ -733,9 +733,13 @@ Seen live on 12-30 at 09:56: three doers on Pi stopped on "429: {…GoUsageLimit
 
 - `GO_LIMIT` in `src/mission/accounts.ts` reads that text. A text with an end that does not read whole is no limit there: nothing is guessed.
 - The end is the time of the stop, plus the time in the text, plus one of its smallest unit. The text drops the rest: on 12-30 it was 3 minutes short of Monday 00:00 UTC. So the end is up to one such unit late (an hour for "4d 14h", a day for "4d"), never early.
-- The time of the stop is the error row of the agent's timeline (`stopOf` in `server/review-watch.ts`, the memory in `server/account-memory.ts`). When none shows, it is the agent's last change, and a later title or label moves that.
+- The time of the stop is the error row of the agent's timeline (`stopOf` in `server/review-watch.ts`, the memory in `server/account-memory.ts`). When none shows for 5 minutes (`LOOK_MS`), it is the agent's last change, and a later title or label moves that.
+- One stop gives one far word. Its end is kept in `stops` of `.review-wakes.json` and stays, whatever a later look reads, also over a restart (`counted`). An older controller reads that file and drops `stops`.
+- A stop is the same when the last message and the error text are the same and no newer error row shows. Paseo does not count the messages of agents as last message, so the row is what tells two stops with the same words apart.
+- The receipt of a word to go on keeps the words of the stop (`said`). The same words get a second one only when a turn failed after the first one.
+- With no rotation in the config a doer on Go is not told to go on. Its lead still hears the end.
 - Then the rules above hold: the lead hears a far end once at the stop, and the doer goes on once after it, if a leg still names it.
-- The same limit read again after a second stop can differ by up to an hour. The lead hears it as the same end.
+- The same limit read again after a second stop can differ by up to one of the smallest unit. The lead hears it as the same end.
 - Pi has no modes and is in no rotation. Only a provider in `doerOnly` is told to go on so, and only on this text (`goStop` in `server/doer-heal.ts`). It is never moved.
 - A second doer on the same provider that states a later end holds the first one back until then.
 

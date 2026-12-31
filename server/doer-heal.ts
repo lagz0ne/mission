@@ -473,6 +473,9 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     const prior = receipt?.startsWith("{") ? JSON.parse(receipt) : null;
     return hash([episode, proposal.to, prior?.taken ? prior.event : null]);
   };
+  // The end that a Go text states hangs on the time of its stop, and that can read differently at each look: then it tells no two stops apart
+  const said = !("to" in proposal) && goStop(a, c) ? hash([a.lastError, a.lastUserMessageAt ?? null]) : "";
+  const failed = said ? Math.max(0, ...((await port.timeline?.(id, 8).catch(() => null))?.entries ?? []).filter(r => r.error).map(r => Date.parse(r.at))) : 0;
   const minute = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16) + "Z" : "a time that does not read");
   /** Nothing goes out twice: not for one turn, and not again soon after. */
   const unsent = () => {
@@ -490,6 +493,8 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     if (prior.taken) return;
     const at = Date.parse(prior.at), asked = prior.target ? "its move to " + prior.target + " was asked for at " + minute(at) : "it was told to go on at " + minute(at);
     if ((prior.episode ?? prior.event) === episode) throw new Asked(asked + (a.status !== "running" ? ", and no turn of it ran since" : prior.target ? ": it goes when its turn ends" : ", in this same turn"));
+    // the same words again are another stop only when a turn failed after it was told
+    if (said && prior.said === said && !(failed > at)) throw new Asked(asked + ", and no turn of it is seen to fail since");
     // Each resume is itself a message, so a turn that fails at once looks like a new episode. The receipt's time
     // holds the next resume back, over a restart too. A move waits as long after another move: when both accounts fail
     // at once, with no reset time, the doer went to and fro at each look. It does not wait after a resume.
@@ -531,7 +536,7 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
       // If the process dies anywhere up to receipt commit, the intent remains.
       const event = eventOf(launchStore.read(marker));
       const intent = { version: 1, event, episode, binding: binding(a, host), at: new Date(now()).toISOString(), from: a.provider,
-        target: "to" in plan ? plan.to : null, mode: "to" in plan ? plan.mode : null };
+        target: "to" in plan ? plan.to : null, mode: "to" in plan ? plan.mode : null, ...(said ? { said } : {}) };
       launchStore.create(marker + ".tmp", JSON.stringify(intent));
       try {
         // a strategy that does not wait for the turn: its stop moves the doer too, under this same intent (server/interrupt.ts)

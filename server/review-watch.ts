@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { capsule, createScope, operation } from "@tinkered/core";
-import { GO_LIMIT, turnLimits } from "mission-core/accounts.ts";
+import { GO_LIMIT, goTime, turnLimits } from "mission-core/accounts.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 import { dependencies, needsWatch } from "../shared/review.ts";
 import type { MailPort } from "./mediator.ts";
@@ -70,36 +70,45 @@ const BACK_MS = 3 * 60_000;
 const NEAR_MS = 5 * 60 * 60_000;
 const limits = operation({ label: "review-watch.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) });
 const reads = capsule({ label: "review-watch", config: {}, exports: { limits } })({});
-/** The doers that stopped on a usage limit that says when it ends: until when the word on their legs waits, that end, and if it is far from the stop. near: that end was counted from
- *  the stop and can be up to an hour late, so the same one can read a little differently after the next stop. */
-type Rest = { until: number; end: number; far: boolean; near: boolean };
-/** The time of the row that the daemon wrote for the failed turn; its last change when none shows: a later title or label counts there. */
-async function stopOf(a: PortAgent, port?: PaseoPort): Promise<PortAgent> {
-  const rows = (await port?.timeline?.(a.id, 8).catch(() => null))?.entries ?? [], at = rows.findLast(r => r.error && Date.parse(r.at) >= Date.parse(a.lastUserMessageAt ?? ""))?.at;
-  return at ? { ...a, updatedAt: at } : a;
+/** How long the word on a stop waits for the time of it, when the timeline does not read or show it. A look comes each minute, and a daemon that starts again or a lost connection is back by then. */
+const LOOK_MS = 5 * 60_000;
+/** A doer that stopped on a usage limit that says when it ends: until when the word on its legs waits, that end, and if it is far from the stop. told: the lead heard of that end. */
+type Rest = { until: number; end: number; far: boolean; told?: boolean };
+/** The time of the row that the daemon wrote for the failed turn; NaN when it does not read or shows none. */
+async function stopOf(a: PortAgent, port?: PaseoPort): Promise<number> {
+  const rows = (await port?.timeline?.(a.id, 8).catch(() => null))?.entries ?? [];
+  return Date.parse(rows.findLast(r => r.error && Date.parse(r.at) >= Date.parse(a.lastUserMessageAt ?? ""))?.at ?? "");
 }
-async function waitsUntil(doers: PortAgent[], now: number, of: (a: PortAgent) => PaseoPort | undefined): Promise<Map<string, Rest>> {
-  const agents = await Promise.all(doers.filter(a => a.lastError && a.status !== "running" && a.busy !== true).map(a => (GO_LIMIT.test(a.lastError ?? "") ? stopOf(a, of(a)) : a)));
-  if (!agents.length) return new Map();
+async function waitsUntil(doers: PortAgent[], now: number, counted: (a: PortAgent) => Promise<Rest>): Promise<Map<string, Rest>> {
+  const stopped = doers.filter(a => a.lastError && a.status !== "running" && a.busy !== true), go = stopped.filter(a => GO_LIMIT.test(a.lastError ?? "")), agents = stopped.filter(a => !go.includes(a));
+  const back = new Map(await Promise.all(go.map(async a => [a.id, await counted(a)] as const)));
+  if (!agents.length) return back;
   const live = await createScope({ capsules: [reads] }).ready;
-  try { return new Map((await live.run(reads.limits, { input: { agents, now } })).flatMap(l => (l.stated && l.agent ? [[l.agent, { until: l.until + BACK_MS, end: l.until, far: l.until - (l.changed ?? now) > NEAR_MS, near: GO_LIMIT.test(l.said ?? "") }] as const] : []))); }
+  try { for (const l of await live.run(reads.limits, { input: { agents, now } })) if (l.stated && l.agent) back.set(l.agent, { until: l.until + BACK_MS, end: l.until, far: l.until - (l.changed ?? now) > NEAR_MS }); }
   finally { await live.close(); }
+  return back;
 }
 /** told: what needs no word any more on a leg (about); there: the one whose worker was seen after it; ran: the one after which it worked. ready, left: the line that brought the commit, or the
  *  blocker, that the lead heard of; far: the stop with a far end that it heard of. out: the sends that got no answer; a line in it is a mark "left <id>" or "far <id>" when it says only that. */
 type Out = { id: string; key: string; agent: string; at: number; cut: boolean; legs: [slot: string, line: string][] };
 type Known = { told?: string; there?: string; ran?: string; ready?: string; left?: string; far?: string };
-type Saved = { version: 1; since: number; legs: Record<string, Known>; out: Out[] };
+/** The last stop of a doer on an end that is counted from it (OpenCode Go). of: the last message to it and its error; at: its time, as first known; end: what it stated then, up to one unit late. That end stays,
+ *  whatever a later look reads. told: the lead heard of it; open: a newer stop whose time does not show yet, and since when it is looked for. An older version drops these. */
+type Stop = { of: string; at: number; end: number; unit: number; told?: boolean; open?: [of: string, since: number] };
+type Saved = { version: 1; since: number; legs: Record<string, Known>; out: Out[]; stops: Record<string, Stop> };
 /** What a file of this version holds, without the entries that are damaged; null: it is none. */
 function keptWakes(raw: unknown): Saved | null {
   const obj = (x: unknown): Record<string, unknown> => (x !== null && typeof x === "object" && !Array.isArray(x) ? { ...x } : {}), text = (x: unknown): x is string => typeof x === "string";
-  const { version, since, legs, out } = obj(raw);
+  const { version, since, legs, out, stops } = obj(raw);
   if (version !== 1 || typeof since !== "number" || !Number.isFinite(since)) return null;
   return { version, since, legs: Object.fromEntries(Object.entries(obj(legs)).map(([slot, l]) => [slot, Object.fromEntries(Object.entries(obj(l)).filter(([, v]) => text(v)))])),
     out: (Array.isArray(out) ? out : []).filter((x: unknown): x is Out => {
       const o = obj(x);
       return [o.id, o.key, o.agent].every(text) && Number.isFinite(o.at) && Math.abs(Number(o.at)) <= 8.64e15 && typeof o.cut === "boolean" && Array.isArray(o.legs) && o.legs.every((l) => Array.isArray(l) && l.length === 2 && l.every(text));
-    }) };
+    }), stops: Object.fromEntries(Object.entries(obj(stops)).filter((x): x is [string, Stop] => {
+      const s = obj(x[1]), open = s.open;
+      return text(s.of) && [s.at, s.end, s.unit].every(Number.isFinite) && (open === undefined || (Array.isArray(open) && text(open[0]) && Number.isFinite(open[1])));
+    })) };
 }
 
 export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void) {
@@ -123,7 +132,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     catch (e) { if (!(e instanceof SyntaxError) && (e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
     const had = keptWakes(raw);
     if (had) return saved = had;
-    const first: Saved = { version: 1, since, legs: {}, out: [] };
+    const first: Saved = { version: 1, since, legs: {}, out: [], stops: {} };
     save(first);
     return saved = first;
   };
@@ -137,8 +146,11 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     const heard = (slot: string, line: string, at: number): void => {
       const [, what, id] = /^(left|far) (.+)$/.exec(line) ?? [], l = legOf(slot);
       if (what === "left" || what === "far") known(slot)[what] = id;
+      const [worker, end] = what === "far" ? id!.split(" ") : [], stop = state.stops[key + " " + worker];
+      if (stop && String(stop.end) === end) stop.told = true;
+      if (what) return;
       // it says nothing of a line that came after it
-      else if (l && line === about(road, l)) Object.assign(known(slot), { told: line }, l.review === "ready" && l.ready ? { ready: l.ready.id } : {}, l.left && l.left.at <= at ? { left: l.left.id } : {});
+      if (l && line === about(road, l)) Object.assign(known(slot), { told: line }, l.review === "ready" && l.ready ? { ready: l.ready.id } : {}, l.left && l.left.at <= at ? { left: l.left.id } : {});
     };
     const sending = (slot: string, line: string): boolean => state.out.some(o => o.legs.some(([s, x]) => s === slot && x === line));
     let roster: Promise<PortAgent[]> | undefined;
@@ -190,7 +202,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         const same = verified(await daemon.agents("all"), key, role, worker);
         if (!same || same.id !== target.id) continue;
         const active = (a: PortAgent) => a.status === "running" || a.busy === true || !!a.asks?.length;
-        const before = JSON.stringify(state.legs), mine = (by?: string) => by !== undefined && writer(by) === short(same.id);
+        const before = JSON.stringify([state.legs, state.stops]), mine = (by?: string) => by !== undefined && writer(by) === short(same.id);
         const at = (id: string) => rows.find(a => a.id === id && a.status !== "archived");
         /** Whether a leg has something new for the lead. */
         const news = ({ slot, row, line, old }: Leg): boolean => {
@@ -225,18 +237,37 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           if (had?.there !== row.id) known(slot).there = row.id;
           if (ran && had?.ran !== row.id) known(slot).ran = row.id;
         }
+        /** The end that a doer on OpenCode Go waits for: one for each stop, whatever a later look reads of its time. */
+        const counted = async (a: PortAgent): Promise<Rest> => {
+          const on = port.owner(a.id), row = await stopOf(a, on ? port.at(on) : undefined), { ms, unit } = goTime(a.lastError ?? "")!;
+          const name = key + " " + a.id, had = state.stops[name], of = hash([a.lastUserMessageAt, a.lastError]).slice(0, 16);
+          // only a newer error row makes another stop of the same words: Paseo counts no message of an agent in lastUserMessageAt
+          const fresh = row > (had?.at ?? 0), says = (s: Stop): Rest => ({ until: s.end + BACK_MS, end: s.end, far: ms + unit > NEAR_MS, told: s.told });
+          if (had?.end && had.of === of && !fresh) return says(had);
+          const first = had?.open?.[0] === of ? had.open[1] : now();
+          if (!fresh && now() - first < LOOK_MS) {
+            state.stops[name] = { ...(had ?? { of: "", at: 0, end: 0, unit: 0 }), open: [of, first] };
+            due.set(quiet, now() + 60_000);
+            return { until: now() + 60_000, end: 0, far: false };
+          }
+          const stop = fresh ? row : Date.parse(a.updatedAt ?? "") || now(), end = stop + ms + unit;
+          // each text leaves up to one of its unit open: the same end when those times meet, but for the seconds between an answer and its row
+          const same = (x: number, more: number) => x - more <= end + 60_000 && end - unit <= x + 60_000;
+          if (had?.end && same(had.end, had.unit)) return says(state.stops[name] = { of, at: stop, end: had.end, unit: had.unit, told: had.told });
+          // no stop is known here, as after an older version: the word itself says what the lead heard, on a leg or in a send with no answer
+          const marks = [...Object.entries(state.legs).flatMap(([s, k]) => (s.startsWith(key + "/") ? k.far ?? [] : [])), ...state.out.flatMap(o => o.legs.map(([, x]) => x.slice(4)))];
+          const mark = had?.end ? undefined : marks.filter(m => m.startsWith(a.id + " ")).map(m => Number(m.split(" ")[1])).find(x => same(x, unit));
+          return says(state.stops[name] = { of, at: stop, end: mark ?? end, unit });
+        };
         // a doer that waits for a stated end can do nothing before it: one word for all its legs, after it
-        const back = cut || active(same) ? new Map<string, Rest>() : await waitsUntil([...new Set([...group, ...held].flatMap(g => at(g.row.worker) ?? []))], now(), a => { const on = port.owner(a.id); return on ? port.at(on) : undefined; });
+        const back = cut || active(same) ? new Map<string, Rest>() : await waitsUntil([...new Set([...group, ...held].flatMap(g => at(g.row.worker) ?? []))], now(), counted);
         const rest = ({ row }: Leg): Rest | undefined => { const r = row.stopped === undefined ? back.get(row.worker) : undefined; return r && r.until > now() ? r : undefined; };
-        /** The worker and the end as a far word names them: one that was told or sent before, when it is the same end. */
-        const heardEnd = (worker: string, r: Rest): string => (r.near ? [...Object.values(state.legs).flatMap(k => k.far ?? []), ...state.out.flatMap(o => o.legs.flatMap(([, x]) => (x.startsWith("far ") ? [x.slice(4)] : [])))]
-          .find(m => m.startsWith(worker + " ") && Math.abs(Number(m.split(" ")[1]) - r.end) <= 60 * 60_000) : undefined) ?? worker + " " + r.end;
         /** What the lead hears of a leg before that end: what it can act on alone and did not hear of, or write on after it; and one time that the end is far. */
         const early = ({ slot, row, line }: Leg, r: Rest): string[] => {
-          const had = state.legs[slot], open = (b?: Back) => b && b.at >= state.since && !b.since.some(mine), far = "far " + heardEnd(row.worker, r), left = "left " + row.left?.id;
+          const had = state.legs[slot], open = (b?: Back) => b && b.at >= state.since && !b.since.some(mine), far = "far " + row.worker + " " + r.end, left = "left " + row.left?.id;
           return [...(row.review === "ready" && open(row.ready) && had?.told !== line && had?.ready !== row.ready?.id ? [line] : []),
             ...(open(row.left) && had?.left !== row.left?.id ? [left] : []),
-            ...(r.far && !Object.entries(state.legs).some(([s, k]) => s.startsWith(key + "/") && "far " + k.far === far) ? [far] : [])].filter(x => !sending(slot, x));
+            ...(r.far && !r.told && !state.out.some(o => o.key === key && o.legs.some(([, x]) => x === far)) && !Object.entries(state.legs).some(([s, k]) => s.startsWith(key + "/") && "far " + k.far === far) ? [far] : [])].filter(x => !sending(slot, x));
         };
         const says: [slot: string, line: string][] = cut ? group.map(g => [g.slot, g.line]) : [];
         if (!cut && !active(same)) {
@@ -252,9 +283,11 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
             if (!lines.length) due.set(g.slot + g.line, Math.min(r.until, now() + REST_MS));
           }
         }
-        if (JSON.stringify(state.legs) !== before) {
+        if (JSON.stringify([state.legs, state.stops]) !== before) {
           // a leg that is gone or done needs no memory
           for (const slot of Object.keys(state.legs)) if (slot.startsWith(key + "/") && ["done", undefined].includes(road.get(slot.slice(key.length + 1))?.state)) delete state.legs[slot];
+          // nor is the stop of a doer that is gone for long
+          for (const [name, s] of Object.entries(state.stops)) if (name.startsWith(key + " ") && !at(name.split(" ")[1]!) && s.end + 30 * 24 * 60 * 60_000 < now()) delete state.stops[name];
           save(state);
         }
         if (!says.length) continue;
