@@ -7,7 +7,7 @@ Do not delete a branch or its worktree under `$cache` or `.worktrees`.
 Release 52 shipped at c51e0503, build 2026.12.29-1446, verified at 22:53 UTC. Both running command pins use 9024c965.
 Release 51 at 94198eb5, build 0550 with both fbb524e1 pins, remains intact for rollback.
 Read the road and newest doers-in-list notes. Verify the owner and subscribe before assigning work.
-Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29)
+Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29); second: bffe3114-c7e0-4ee7-a048-55e84fae6c35 (2026-12-31) plugin work only, the human's A to Q87, until mission/plugin-paseo takes it
 Only use m-app on branch m-app. Older branch and worker instructions below are historical.
 Before each ship run git fetch then git rebase origin/main. Check the integrated candidate before shipping.
 Q83 A and Q84 B are approved. The earlier sign-in trial rolled back. The separate release decisions on command-52 and role-sweep-scope-52 are both spent.
