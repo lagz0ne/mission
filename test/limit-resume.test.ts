@@ -5,6 +5,7 @@ import { afterEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { accountMemory, memoryFile } from "../server/account-memory.ts";
 import { resting } from "../server/doer-heal.ts";
 import { moveFiles } from "../server/interrupt.ts";
 import { keepMail } from "../server/mediator.ts";
@@ -53,7 +54,7 @@ function world() {
     send: async (to: string, text: string, how: { from: string }) => { sent.push({ to: rows.find((a) => a.id === to)!.labels.role!, text, from: how.from, at: iso().slice(11, 16) }); if (f.lost) throw new Error("no answer"); return {}; } } as unknown as PaseoPort;
   const cfg: Config = { projects: { p: dir }, ledgerDir: dir, lead: "claude", mode: "", thinking: "", reporterThinking: "", ctxMax: 1, checkTimeout: "1", checkTimeoutRun: "1", home: dir, paseoHome: dir, claudeHome: dir, cacheDir: dir, worktrees: {},
     rotation: { accounts: ["claude", "other"], switchAt: 95 }, rotationStrategy: { fallback: "same-family-first", running: "interrupt", recover: "stay" } } as Config;
-  const accounts = () => keepAccounts({ cfg, moves: moveFiles(dir), say: (l) => logs.push(l), now: () => box.now, everyMs: 0, ports: async () => ({ ports: [{ id: "home", name: "home", port }], close: async () => {} }) });
+  const accounts = () => keepAccounts({ cfg, moves: moveFiles(dir), memory: accountMemory(() => box.now, memoryFile(join(dir, ".account-memory.json"))), say: (l) => logs.push(l), now: () => box.now, everyMs: 0, ports: async () => ({ ports: [{ id: "home", name: "home", port }], close: async () => {} }) });
   const mail = () => keepMail({ cfg: () => ({ mediator: "on" }), ledgerDir: dir, everyMs: 0, now: () => box.now, say: (l) => { logs.push(l); }, port: async () => ({ port, owner: () => "home", at: () => port, tokened: () => false, close: async () => {} }) });
   let keeper = accounts(), watch = mail();
   return { dir, box, lead, doer, reader, rows, f, sent, moved, logs, put, step, leg, book,
@@ -112,6 +113,27 @@ test("the same limit on a later day is another one: each is told once for each e
   expect(told(w)).toHaveLength(2);
   for (const t of ["03:41", "03:42"]) { w.box.now = Date.parse("2027-01-01T" + t + ":00Z"); await w.resume(); }
   expect(told(w)).toHaveLength(4);
+});
+
+test("a reviewer in a mode that Mission starts no doer in is not told to go on: its lead hears why, once, after the end", async () => {
+  for (const shut of [true, false]) {
+    const w = world(), heard = () => w.sent.filter((s) => s.to === "lead" && s.text.startsWith("Reviewer ccccccc")).map((s) => s.at + " " + s.text);
+    w.reader.mode = "plan";
+    if (shut) w.close();
+    for (const t of ["01:40:00", "03:39:00"]) await w.at(t);
+    expect(heard()).toEqual([]);
+    for (const t of ["03:41:00", "03:42:00"]) await w.at(t);
+    w.restart();
+    for (const t of ["03:50:00", "05:00:00"]) await w.at(t);
+    expect([shut, heard()]).toEqual([shut, ["03:41 Reviewer ccccccc stopped on its account. Account recovery cannot resume it because its mode plan is not one that is allowed for doers."]]);
+    expect(told(w).filter((s) => s.startsWith("reviewer"))).toEqual([]);
+    // one that a person stopped needs no word
+    const x = world();
+    x.reader.mode = "plan"; if (shut) x.close();
+    x.step("decided: reviewer " + READER + " stop: done");
+    for (const t of ["03:41:00", "03:45:00"]) await x.at(t);
+    expect(x.sent.filter((s) => s.text.startsWith("Reviewer"))).toEqual([]);
+  }
 });
 
 const both: [string, (w: ReturnType<typeof world>) => void][] = [
@@ -199,8 +221,9 @@ const lateLegs = async (w: ReturnType<typeof world>) => {
   await mails(w, "01:38:10", "01:44:20"); w.lead.status = "idle";
 };
 const BACK = "1776bbb0" + "0".repeat(32);
-/** The lead writes on a leg what it did with what came back. */
-const answer = (w: ReturnType<typeof world>, leg: string) => w.put({ kind: "note", leg, by: ME, text: "decided: read, and what comes next" });
+/** The lead writes on a leg what it did with what came back: a new leg line, as only that answers a return. */
+const answer = (w: ReturnType<typeof world>, leg: string) => w.leg(leg, "now", "building", "read, and what comes next", { by: ME });
+const noted = (w: ReturnType<typeof world>, leg: string, text = "decided: read, and what comes next") => w.put({ kind: "note", leg, by: ME, text });
 const wakes = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.from === "mission").map((s) => s.to + " " + s.at);
 
 test("while the doer waits for a stated end its lead hears nothing of the legs that it answered or cannot act on, and then one word for them all", async () => {
@@ -221,7 +244,7 @@ test("after the end no word comes on work that the lead answered, or heard of wi
     await lateLegs(w);
     if (what === "answered") { answer(w, "first"); answer(w, "second"); }
     await mails(w, "01:44:30", "02:20:00", 30_000);
-    w.leg("second", "now", "building", "the same"); w.leg("second", "now", "ready", "ready for check " + BACK);
+    if (what === "heard") w.leg("second", "now", "ready", "ready for check " + BACK);
     await mails(w, "02:20:10", "03:40:00", 60_000);
     Object.assign(w.doer, { status: "running", lastError: undefined });
     await mails(w, "03:41:00", "04:20:00", 60_000);
@@ -233,13 +256,13 @@ test("after the end no word comes on work that the lead answered, or heard of wi
   }
 });
 
-test("work that came back wakes the lead once while the doer waits: one word for all of it, not again for the same commit, and again for another one", async () => {
+test("work that came back wakes the lead once while the doer waits: one word for all of it, not again for the same line, and again for each new return", async () => {
   const w = world();
   await lateLegs(w);
   await mails(w, "01:44:30", "02:20:00");
   expect(wakes(w)).toEqual(["lead 01:44"]);
-  // a correction of the human makes it build again, and it comes back with the same commit
-  w.leg("second", "now", "building", "the same"); w.leg("second", "now", "ready", "ready for check " + BACK);
+  // the same line said twice is one return
+  w.leg("second", "now", "ready", "ready for check " + BACK);
   await mails(w, "02:20:10", "02:40:00");
   w.restart();
   await mails(w, "02:40:10", "02:55:00");
@@ -272,9 +295,48 @@ test("a blocker that the lead answered wakes nobody in the wait", async () => {
   const w = world();
   await lateLegs(w);
   answer(w, "first"); answer(w, "second");
-  w.put({ kind: "note", leg: "third", by: HIS, text: "question: which form" }); answer(w, "third");
+  w.put({ kind: "note", leg: "third", by: HIS, text: "question: which form" }); noted(w, "third");
   await mails(w, "01:44:30", "03:39:00", 60_000);
   expect(wakes(w)).toEqual([]);
+});
+
+/** A return of the commit that the leg had before. It was lost for good: the lead's order to ship it came before it, and counted as its answer. */
+const again: [string, (w: ReturnType<typeof world>) => void, number][] = [
+  ["the lead accepted it, and the doer shipped it", (w) => { w.leg("second", "now", "building", "ship it", { by: ME }); w.leg("second", "now", "shipping", "shipping " + BACK); w.leg("second", "now", "ready", "ready for check " + BACK); }, 1],
+  ["the lead asked for more proof on it", (w) => { w.leg("second", "now", "building", "prove it", { by: ME }); w.leg("second", "now", "ready", "ready for check " + BACK); }, 1],
+  ["the lead sent it back", (w) => { w.leg("second", "next", "back", "prove it", { by: ME }); w.leg("second", "now", "building", "prove it"); w.leg("second", "now", "ready", "ready for check " + BACK); }, 1],
+  ["words of the human made it build again", (w) => { noted(w, "second", "human: 'the first form'"); w.leg("second", "now", "building", "the same"); w.box.now += 5000; w.leg("second", "now", "ready", "ready for check " + BACK); }, 1],
+  ["another commit came between", (w) => { w.leg("second", "now", "ready", "ready for check deadbeef"); w.leg("second", "now", "ready", "ready for check " + BACK); }, 1],
+  ["and the lead answered this one too", (w) => { for (let i = 0; i < 2; i++) { w.leg("second", "now", "building", "ship it", { by: ME }); if (!i) w.leg("second", "now", "ready", "ready for check " + BACK); } }, 0],
+];
+for (const [what, change, n] of again) test("the same commit brought back a second time wakes the lead " + (n ? "once" : "never") + ": " + what, async () => {
+  for (const heard of [false, true]) {
+    const w = world();
+    await lateLegs(w); answer(w, "first");
+    // heard: the lead was told of the first return while the doer waited
+    if (heard) await mails(w, "01:44:30", "01:55:00");
+    expect(wakes(w)).toHaveLength(heard ? 1 : 0);
+    change(w);
+    await mails(w, heard ? "01:55:10" : "01:44:30", "02:20:00"); w.restart();
+    await mails(w, "02:20:10", "03:39:00", 60_000);
+    expect([heard, wakes(w).length]).toEqual([heard, heard ? 1 + n : n]);
+  }
+});
+
+test("a note of the lead answers a blocker and no return; the words of the human that it writes down answer neither", async () => {
+  for (const [text, back, left] of [["decided: read, and what comes next", 1, 0], ["human: 'go on with the first form'", 1, 1], ["Human: go on", 1, 1]] as const) {
+    const w = world();
+    await lateLegs(w); answer(w, "first"); noted(w, "second", text);
+    await mails(w, "01:44:30", "02:10:00"); w.restart();
+    await mails(w, "02:10:10", "03:39:00", 60_000);
+    expect([text, wakes(w).length]).toEqual([text, back]);
+    const x = world();
+    await lateLegs(x); answer(x, "first"); answer(x, "second");
+    x.put({ kind: "note", leg: "third", by: HIS, text: "question: which form" }); noted(x, "third", text);
+    await mails(x, "01:44:30", "02:10:00"); x.restart();
+    await mails(x, "02:10:10", "03:39:00", 60_000);
+    expect([text, wakes(x).length]).toEqual([text, left]);
+  }
 });
 
 test("what the lead heard of before the limit does not wake it in the wait: a blocker and a commit, also from the file of an older version", async () => {

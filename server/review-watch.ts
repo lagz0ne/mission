@@ -12,7 +12,7 @@ import type { MailPort } from "./mediator.ts";
 /** One leg as its last line says it. id: that line's own mark, the same after a restart; by, at: who wrote it, and when; n: its place among the lines of the road. stopped: who
  *  stopped its worker; corrected: who wrote a correction of the human on it, whose new leg line names the doer. ready: the commit that came back; left: the last blocker or question of its worker. */
 export type WatchRow = { state: string; waits: string[]; worker: string; review: string; id: string; by: string; at: number; n: number; stopped?: string; corrected?: { t: string; by: string }; ready?: Back; left?: Back };
-/** What a doer brought to its lead. is: the commit, or a mark of its words; id: the line that brought it first; since: who wrote on the leg from then on. */
+/** What a doer brought to its lead. is: the commit, or a mark of its words; id: the line that brought it; since: who wrote what can answer it from then on. */
 type Back = { is: string; id: string; at: number; since: string[] };
 export type WatchRoad = Map<string, WatchRow>;
 /** The lines this reads beside those of a leg: a correction of the human, a blocker of the doer, an answer of the lead. */
@@ -27,7 +27,8 @@ export function track(road: WatchRoad, line: Line) {
   const old = road.get(line.leg);
   if (line.kind === "note" && old && /^human:\s*\S/i.test(text)) old.corrected = { t, by };
   if (line.kind === "note" && old) {
-    for (const b of [old.ready, old.left]) b?.since.push(by);
+    // the lead's note answers a blocker, not when it only writes down what the human said; no note answers a return
+    if (!/^human:/i.test(text)) old.left?.since.push(by);
     const is = hash(text);
     if (LEFT.test(text) && writer(by) === short(old.worker) && old.left?.is !== is) old.left = { is, id: hash([t, by, line.leg, text]), at: Date.parse(t), since: [] };
   }
@@ -36,8 +37,8 @@ export function track(road: WatchRoad, line: Line) {
   const waits = line.state === "cut" ? [] : typeof line.waits === "string" ? dependencies(line.waits) : old?.state === "cut" ? [] : old?.waits ?? [];
   const worker = typeof line.worker === "string" ? line.worker : "", review = typeof line.review === "string" ? line.review : "";
   const id = hash([t, by, line.leg, line.state, review, worker, waits, text]).slice(0, 16), at = Date.parse(t);
-  // a leg that left now was sent back: the same commit, or the same words, are a new answer then
-  let ready = line.state === "now" ? old?.ready : undefined;
+  // any other leg line between two ready lines makes the second one a new return, also of the same commit; a leg that left now was sent back, so the same words are new then
+  let ready = review === "ready" && old?.review === "ready" ? old.ready : undefined;
   const left = line.state === "now" ? old?.left : undefined, is = /^ready for check ([0-9a-f]{7})/i.exec(text)?.[1]?.toLowerCase() ?? id;
   for (const b of [ready, left]) b?.since.push(by);
   if (review === "ready" && ready?.is !== is) ready = { is, id, at, since: [by] };

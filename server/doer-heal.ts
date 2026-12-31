@@ -48,6 +48,7 @@ const tagged = (a: PortAgent) => {
 /** A recovery refusal about the doer itself, unlike a wait for room or a turn. */
 export class Unplaced extends Stays {}
 const refused = (why: string): never => { throw new Unplaced(why); };
+const unfit = (a: PortAgent) => "its mode " + (a.mode || "(none)") + " is not one that is allowed for doers";
 
 /** Only leads on the same daemon and pages readable at home are covered.
  *  The current lead hears it, even after adoption or a change of lead.
@@ -57,14 +58,16 @@ const refused = (why: string): never => { throw new Unplaced(why); };
 export function missedDoers(c: Config, name: string, host: string, port: PaseoPort, memory: AccountMemory,
   leads: PortAgent[], plans: Plan[], once: (a: PortAgent, line: string, reason?: string) => void) {
   return async (a: PortAgent, why: string): Promise<boolean> => {
-    if (!stoppedOnAccount(a)) return false;
+    // no page names a reviewer: the lead of its own mission hears it, when only its mode keeps it from going on after the end
+    const his = reads(a) && limitStop(a) && why === unfit(a);
+    if (!his && !stoppedOnAccount(a)) return false;
     // Delivery is per host, doer and failure. Only an unsent warning needs
     // the current lead, whose page lookup can read an entire ledger.
     const failure = hash([a.lastUserMessageAt ?? "", a.lastError]), state = memory.warning(host, a.id, failure);
     if (state === "sent") return true;
     const lead = leads.find(l => {
       const { project: p, mission: s } = l.labels;
-      return l.status !== "closed" && !!p && !!s && s !== "reporter" && pageHand(a, p, s, pageHands(c, p, s), true);
+      return l.status !== "closed" && !!p && !!s && s !== "reporter" && (his ? keyOf(l) === keyOf(a) : pageHand(a, p, s, pageHands(c, p, s), true));
     });
     if (!lead) return false;
     const text = (reads(a) ? "Reviewer " : "Doer ") + short(a.id) + " stopped on its account. Account recovery cannot resume it because " + why + ".";
@@ -283,7 +286,7 @@ function legs(work: Line[], from: number, id: string, by: string): [string, numb
 /** Why this plan is not safe for a doer; "" when it is. */
 export function unsafe(a: PortAgent, plan: Plan, c: Config, bases: Record<string,string>, modes: Record<string,string[]>, usage: PortUsage[]): string {
   const cap = c.doerModes ?? DOER_MODES;
-  if (!a.mode || !cap.includes(a.mode)) return refused("its mode " + (a.mode || "(none)") + " is not one that is allowed for doers");
+  if (!a.mode || !cap.includes(a.mode)) return refused(unfit(a));
   const next = "to" in plan ? plan.to : plan.account;
   if (!a.provider || usage.filter(u => u.id === a.provider).length > 1) return "the usage of its account does not read";
   const reports = usage.filter(u => u.id === next);

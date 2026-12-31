@@ -104,8 +104,8 @@ or later and npm.
    idle hour. A doer needs a leg that it still works on. A reviewer needs a leg that waited for a check then and waits still.
    One that ended its turn, was stopped, lost its leg or belongs to a parked mission is left alone. A reviewer is never moved.
    While a doer waits for an end that its error states, its lead gets one recovery message after that end, for all its legs. Before it
-   the lead hears once of work it can act on alone: a new commit that is ready for a check, or a blocker or question that the doer left as a note.
-   What the lead wrote on after it gives no message. An end more than 5 hours after the stop is told once at the stop, with the end.
+   the lead hears once of work it can act on alone: work that came back ready for a check, or a blocker or question that the doer left as a note.
+   A new leg line of the lead answers both. A note of the lead answers a blocker only, and not when it writes down words of the human. An end more than 5 hours after the stop is told once at the stop, with the end.
 
    A project's chat and a doer start as the lead does unless the config gives them words of their own: `"reporter"`
    (`<provider>/<model>`) and `"reporterMode"` for a new project chat (its effort is `"reporterThinking"`), and `"doer"`

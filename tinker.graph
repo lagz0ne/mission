@@ -9,7 +9,7 @@ account.modelOuts exits{value} faults{} reads{?} writes{?} calls{} uses{?} needs
 account.moves exits{value} faults{} reads{?} writes{?} calls{account.pick,account.rooms} uses{} needs{given} tables{} tree{?? ?:(??) .flatMap(account.rooms .find(&&) || &&(.some(??)) if ?? fn(account.pick ?? ?? ?:(.filter)) && while || if(if(?:)) ?: ?? && ?:(&& ?:) && ?: ??(&& ?:) if(fn || if(?:) if(&& if ??) else(|| ?:) else(?:)) || && if ?? ?? ??)} own{70} depth{6} reach{3} weight{238}
 account.pick exits{value} faults{} reads{?} writes{?} calls{account.rooms} uses{} needs{} tables{} tree{?? ?? && if(fn(account.rooms .filter(&&) .filter) .sort(?? ??) if(?:) ?? if if(??) if(?:(?: ??))) account.rooms ?? fn(?:(account.rooms .find(&& if &&))) fn(?:) if(?:) .map(?:(?:)) .sort(if if(||(|| ||)) ||(?? ??)) if ?: if if ?: ?:} own{53} depth{5} reach{2} weight{105}
 account.refusalOuts exits{value} faults{} reads{?} writes{?} calls{} uses{?} needs{given} tables{} tree{if ?? catch && ?: ?: .flatMap(|| if || if)} own{11} depth{2} reach{0} weight{11}
-account.resumes exits{value} faults{} reads{?} writes{?} calls{account.rooms} uses{} needs{} tables{} tree{?:(??) .flatMap(account.rooms .find || if ?? if(.find ||(??) if) &&(??) if ?:)} own{15} depth{6} reach{2} weight{82}
+account.resumes exits{value} faults{} reads{?} writes{?} calls{account.limit-reset,account.rooms} uses{} needs{} tables{} tree{?:(??) .flatMap(account.rooms .find || if ?? if(.find ||(??) if) &&(??) if ?: ?? &&(??) ?:(account.limit-reset ??))} own{18} depth{6} reach{5} weight{118}
 account.role exits{value} faults{} reads{?} writes{?} calls{account.fullOuts,account.heartbeatAnswers,account.heartbeatOuts,account.limits,account.modelOuts,account.refusalOuts,account.rooms-at} uses{?} needs{await,given} tables{} tree{&& if if(?? catch) if || && if || if && ?:(.catch && ?:(.catch)) if ??(&& ?:(.catch)) .catch .catch .catch .catch if ??(.filter) ?? .filter && if(.sort) ?? ??(?? .catch) account.heartbeatAnswers account.limits account.heartbeatOuts account.modelOuts account.refusalOuts account.fullOuts ??(??) ?? ?:(??(.catch .find)) for(||(??) if && || if && if && if .catch ??(.find .find) if(if(?:)) account.rooms-at if(if) ?: ?:(?? ??) ??(?: ?:) ?:(?:) ??(?:) ?:(?? doerMode .catch) .catch || && if(if) ?:)} own{77} depth{5} reach{11} weight{258}
 account.rooms exits{value} faults{} reads{?} writes{?} calls{account.rooms-at} uses{} needs{} tables{} tree{?:(account.rooms-at ??)} own{1} depth{5} reach{1} weight{52}
 account.rooms-at exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{fn(.find if if(||) .filter .filter(||) .flatMap(?:(?:)) .filter(??) ??(.map .filter .sort) || ?: ?:(.map)) .filter(||) .map(?? .filter(&& ||) .map if .some if(&& ?:) && ?: .find ||(?:) && ?:)} own{38} depth{4} reach{0} weight{38}
@@ -331,9 +331,9 @@ outside . files{3} lines{24}
 outside app files{794} lines{192256}
 outside bin files{5} lines{517}
 outside client files{3} lines{160}
-outside login-layer files{2} lines{740}
+outside login-layer files{5} lines{1519}
 outside scripts files{59} lines{7019}
-outside server files{111} lines{15838}
+outside server files{111} lines{15924}
 outside shared files{41} lines{2894}
-outside test files{227} lines{45508}
+outside test files{233} lines{49506}
 outside tla files{12} lines{467}
