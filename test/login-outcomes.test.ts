@@ -420,6 +420,7 @@ test("a full disk for the notes on limits and usage takes no end record and no a
 // The file is written, and then its close says EIO.
 for (const [what, path] of [
   ["note of a request", /\/pending-[^/]+$/],
+  ["record", /\/outcomes-[^/]+\.jsonl$/],
 ] as const)
   test("a " + what + " that is whole and fails to close still gives an answer, one first row and one end", async () => {
     const w = world(),

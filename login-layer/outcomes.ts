@@ -23,7 +23,11 @@ function add(path: string, row: object, fresh = false) {
     const line = Buffer.from("\n" + JSON.stringify(row));
     if (writeSync(fd, line) !== line.length) throw Error("The row is cut.");
   } finally {
-    closeSync(fd);
+    try {
+      closeSync(fd);
+    } catch {
+      /* The write tells whether the row is there. To take a whole one for lost would refuse its request or write it twice. */
+    }
   }
 }
 /** The requests of one file, each once. The first end counts. */
