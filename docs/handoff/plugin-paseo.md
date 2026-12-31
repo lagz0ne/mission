@@ -914,6 +914,10 @@ to publish code authorizes a change to live daemons.
   panel in Paseo's own web app at 1440 and 390 px, lead tools, hooks, and Mission's app beside it. The chats are a
   scripted ACP provider. Faults are printed and do not fail the run; `--strict` makes them fail it. `OPS_PLUGIN_REF` picks
   another commit, `OPS_PLUGIN_OUT` the folder for the log, `result.json` and the pictures (they show the host's name).
+  Each judging row also gets a broken version that must fail. Both ports are loopback and want a secret of the run: a
+  cookie at the door before Paseo's web app, the sign-in of Mission's app. Limits: the door asks at the first request of
+  a connection only, and holds off neither root nor the same user. The browser may reach these two ports only, because
+  Paseo's web app tries `localhost:6767` by itself, which can be a live Paseo.
 - After `bun run build`, run `bun run smoke:ops -- peers` for two integrated daemons
   and a standalone Paseo with the same plugin in fresh scratch homes. Home must
   subscribe to B for a temporary lead ID without a broker. The standalone must

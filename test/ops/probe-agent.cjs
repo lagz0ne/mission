@@ -102,8 +102,10 @@ async function doCalls(s, arg) {
       const tools = ((await call("tools/list", {})).tools || []).map((t) => t.name);
       out.servers.push({ name: server.name, mission: tools.filter((n) => n.startsWith("mission_")) });
       for (const c of arg.calls || []) if (tools.includes(c.name)) {
-        try { const r = await call("tools/call", { name: c.name, arguments: c.args }); out.calls.push({ name: c.name, isError: !!r.isError, text: textOf(r) }); }
-        catch (e) { out.calls.push({ name: c.name, isError: true, text: e.message }); }
+        // with its mission: the reader finds a call by what it was, never by its place
+        const row = { name: c.name, mission: c.args?.mission };
+        try { const r = await call("tools/call", { name: c.name, arguments: c.args }); out.calls.push({ ...row, isError: !!r.isError, text: textOf(r) }); }
+        catch (e) { out.calls.push({ ...row, isError: true, text: e.message }); }
       }
     } catch (e) { out.servers.push({ name: server.name, error: e.message }); }
   }
