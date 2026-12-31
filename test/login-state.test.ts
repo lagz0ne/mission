@@ -228,7 +228,8 @@ test("the end of full: its time, or a good answer below 100 %, and not an answer
   const w = world(),
     at = soon(HOUR);
   await w.turn(() => tooMany({ resets_at: at / 1000 }));
-  for (const answer of [() => good(), () => good({ primary: 100 }), () => new Response(words, { status: 500, headers: windows({ primary: 1 }) })]) {
+  // Also with one window below, as long as the other one says 100 %.
+  for (const answer of [() => good(), () => good({ primary: 100, secondary: 3 }), () => good({ primary: 3, secondary: 100 }), () => new Response(words, { status: 500, headers: windows({ primary: 1 }) })]) {
     await w.turn(answer);
     expect(await w.state()).toEqual(["full", at]);
   }
