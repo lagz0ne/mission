@@ -165,6 +165,25 @@ test("a full login refuses no session and no request, so a builder that runs can
   expect(await w.state()).toEqual(["full", at]);
 });
 
+test("check: a login that is not on the list any more is no-route, and a list that cannot be read is unknown", async () => {
+  const w = world(),
+    list = join(w.d, "logins.json"),
+    before = readFileSync(list, "utf8");
+  setup(w.d, [{ name: "b", provider: "codex" }]);
+  const res = await w.check();
+  expect([res.status, await res.json()]).toEqual([200, { project: "toy", mission: "one", role: "doer", models: ["gpt-5.4"], state: "no-route" }]);
+  expect(await w.state(w.tickets.p2)).toEqual(["ready"]);
+  let asked = 0;
+  await w.turn(() => (asked++, good()));
+  expect(asked).toBe(0);
+  for (const text of ["", "[]", "{"]) {
+    writeFileSync(list, text);
+    expect(await w.state()).toEqual(["unknown"]);
+  }
+  writeFileSync(list, before);
+  expect(await w.state()).toEqual(["ready"]);
+});
+
 for (const [what, windowsOf] of [
   ["its first window", (at: number) => ({ primary: 100, secondary: 5, at })],
   ["its second window", (at: number) => ({ primary: 5, secondary: 100, at: at - HOUR / 2, at2: at })],

@@ -426,8 +426,9 @@ function builderCall(d: string, call: string, token: string | null, stateFor: (l
     // The assignment of this ticket only. Whoever has the name now is none of its business.
     const route = live(d, g);
     if (!route) return local(401, "unauthorized");
-    const { login, ...assignment } = checked(d, route);
-    return Response.json({ ...assignment, ...stateFor(login) }, { headers: { "cache-control": "no-store" } });
+    // Its login can be off the list by now. That is a state, and no reason to give no answer.
+    const { login: _, ...assignment } = checked(d, { ...route, login: "" });
+    return Response.json({ ...assignment, ...stateFor(route.login) }, { headers: { "cache-control": "no-store" } });
   }
   const key = issue(d, g);
   // The operator can end or replace the grant while the key is written. The key is dead then: say so.
@@ -709,6 +710,8 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
   const stateFor = (login: string) => {
     if (!login) return { state: "no-route" };
     try {
+      // No request can use a login that is not on the list, and the operator gives the profile another one in the same way.
+      if (!loginsOf(d).has(login)) return { state: "no-route" };
       if (!look(d, login, mine)) return { state: "blocked" };
       const until = fulls.until(login);
       return until ? { state: "full", until: new Date(until).toISOString() } : { state: "ready" };
