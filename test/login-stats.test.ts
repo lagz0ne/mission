@@ -181,6 +181,18 @@ test("stats: a kit that has all 7 days does not say that they cover less", () =>
   expect(head.slice(1)).toEqual(["The first record is of 2026-12-13 11:00:00 UTC. For the time before it there is none: no request, or no records yet."]);
 });
 
+test("stats: a forwarded row that begins with an outcome that is none is not counted", () => {
+  const w = world(),
+    odd = ["", 0, false, null];
+  w.put(NOW - 30 * HOUR, "completed");
+  w.put(NOW - HOUR, "completed");
+  for (const outcome of odd) w.add(NOW - HOUR, w.row(NOW - HOUR, { outcome }));
+  w.put(NOW - HOUR);
+  const { head, accounts } = w.read();
+  expect(head.slice(1)).toEqual(["NOT COUNTED: 4 damaged rows in outcomes-2026-12-20.jsonl. A request can be missing, or stand under OPEN."]);
+  expect(accounts).toEqual({ a: { forwarded: 2, completed: 1, open: 1 } });
+});
+
 test("stats: an end that comes twice counts once, and the first one counts", () => {
   const w = world();
   w.put(NOW - 30 * HOUR, "completed");

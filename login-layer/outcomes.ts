@@ -37,7 +37,7 @@ const isEnd = (outcome: unknown) => (ends as readonly unknown[]).includes(outcom
 const isWhole = (r: Outcomes) =>
   typeof r.time === "string" && !Number.isNaN(Date.parse(r.time)) &&
   [r.profile, r.project, r.mission, r.role].every(isName) && (r.login === "" || isName(r.login)) &&
-  (r.forwarded === true ? !r.outcome || isEnd(r.outcome) : r.forwarded === false && r.outcome === "rejected");
+  (r.forwarded === true ? r.outcome === undefined || isEnd(r.outcome) : r.forwarded === false && r.outcome === "rejected");
 /** The requests of one file, each once. The first end counts. Also how many rows say nothing that can be used, and
  * whether the last one is cut or still being written. */
 function requests(path: string) {
