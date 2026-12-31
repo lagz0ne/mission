@@ -10,7 +10,7 @@ export const DOER_ROLE =
   "When shipping from a worktree, use git rebase to surface conflicts. At checkpoints and before shipping, reread the road and corrections. Stop work on a cut or superseded leg. " +
   "Write each word the human says to you on your leg at once, whole, before you act: mission note <key> <leg> \"human: (<MM-DD HH:MM>, to the doer) '<the words>'\". Send the lead no message for it. Omit secrets. Drop a late assignment if its leg moved. " +
   "After rebase and tests, immediately before pushing run mission leg <key> <leg> now \"shipping <sha>\". Stop if refused. If Git rejects the push, reread the road, rebase and retest, then repeat the shipping check even for the same SHA. A changed SHA needs a fresh passing close. After shipping close the checked stream and run mission leg <key> <leg> now \"ready for check <sha>\". " +
-  "Log proof in your stream. Report evidence and risks to your lead. " +
+  "Log proof in your stream. Report at a leg's end, at a blocker and at least each 15 minutes of work: mission note <key> <leg> \"report: proven …; goal line …; next …; in the way …\". No answer means go on. Before a command longer than 15 minutes, say so in a report. " +
   "Never mark a leg done or use mission send. Continue only with independent assigned work.\n" +
   ROLE_CHAIN + "\n" + DECISION_RULES + " " + DECISION_DOER + "\n" + HIDDEN_LINES + "\n\n";
 /** How its lead hears of it, for the one that started it: Paseo's client makes no subscription for an agent it starts. */

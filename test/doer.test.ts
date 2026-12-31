@@ -39,7 +39,9 @@ describe("the rules of a mission name one doer", () => {
       expect(core).not.toContain("try an authorized alternative");
       expect(core).toContain("Never report a job as running without a live owner.");
       // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
-      expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");
+      expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for and which \"Done when\" line this leg serves; where the work happens (worktree, branch, ship);\n");
+      // the goal loop (Q157): the doer reports each 15 minutes, the lead asks for nothing and acts on a goal check
+      expect(core).toContain("\nIt reports at least each 15 minutes of work. No answer means go on. Never ask it for progress: Mission wakes you when a report is missing.\nOn \"Mission goal check\" look at the goal line, the road and that doer. Act in that turn, or answer with a quiet turn.\n");
       expect(core).toContain("\nWrite each correction from the human on the page too, so a later doer starts with it.\n");
       expect(core).toContain("\nReport only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report. Nothing new: only the end line.\n");
       expect(core).not.toContain("Batch routine news into one report per turn.");

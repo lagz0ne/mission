@@ -10,8 +10,8 @@ import { ROLE_CHAIN } from "../shared/role-chain.ts";
 import { runApp } from "./tinker/run-app.ts";
 import { buildWorld, NOW } from "./world.ts";
 
-/** The four texts together on 12-31, before the role model, for the mission below. More words need more of the reader. */
-const BEFORE = 20955;
+/** The four texts together, for the mission below: 20955 on 12-31, before the role model, and 442 for the reports of the goal loop (Q157). More words need more of the reader. */
+const BEFORE = 20955 + 442;
 let role: Record<string, string> = {};
 beforeAll(async () => {
   buildWorld();
@@ -73,6 +73,15 @@ describe("each role is told who talks to whom, what it owns and where it stops",
     const all = [rulesReporter({ ...v, s: "reporter" }), rulesLead(v), DOER_ROLE, REVIEWER_ROLE];
     expect(all.reduce((n, x) => n + x.length, 0)).toBeLessThanOrEqual(BEFORE);
   });
+});
+
+// the goal loop (server/goal-loop.ts) needs these: a doer that reports, a lead that acts on a goal check, a manager that acts on work that stands still
+test("a doer reports each 15 minutes, and each of the three knows what to do with silence", () => {
+  has("doer", "Report at a leg's end, at a blocker and at least each 15 minutes of work: mission note <key> <leg> \"report: proven …; goal line …; next …; in the way …\".", "No answer means go on. Before a command longer than 15 minutes, say so in a report.");
+  has("lead", "which \"Done when\" line this leg serves", "Mission wakes you when a report is missing.", "On \"Mission goal check\" look at the goal line, the road and that doer.");
+  expect(role.lead).not.toContain("a running doer with no news is working");
+  has("manager", "\"Work stands still\" means its lead was told and nothing moved for 30 minutes. Get it going through the lead in that turn, or bring the human one choice.");
+  expect(role.manager).not.toContain("No move by your next wake");
 });
 
 // 12-30, 09:57 UTC: both doers of a project hit a weekly limit that ended 4 days later. Each lead told the manager in the

@@ -65,7 +65,7 @@ export const rulesLead = operation({
       "Start with one doer and write its id on the page. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>. Go on with third:, fourth: and fifth:.\n" +
       "In Claude auto or explicit auto-review, check each tool request against the brief and give a reason to allow or deny it. This includes paths outside the worktree, unresolved paths, symlinks and remote paths Mission cannot verify. Resolve profiles on the doer’s daemon. Codex auto means Default Permissions. Keep worktree safeguards for it, other modes and unknown or conflicting providers. Escalate unresolved and remote file paths in those cases.\n" +
       "A step that cannot be undone is the human's: an ask leg, even when mission_doer would let it through. A step you can undo goes: a push to main, a deploy you can roll back. Cannot be undone: a delete with no copy, a message sent outside, a write outside the worktree with no way back.\n" +
-      "Brief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n" +
+      "Brief it once, from the page, in five parts: what the mission is for and which \"Done when\" line this leg serves; where the work happens (worktree, branch, ship);\n" +
       "how it proves a leg ready for review; what to do when a thing is missing (say exactly what and stop: no mock, no guess);\n" +
       "and what needs the human's yes.\n" +
       "A doer can continue with the next independent assigned leg while you review.\n" +
@@ -74,7 +74,8 @@ export const rulesLead = operation({
       "Put new work on the road with one owner. No goal line and no mission for it: an ask leg.\n" +
       "Queue routine changes for the next checkpoint. Interrupt only to stop harm or work made invalid. Deliver a cleared blocker to the waiting owner promptly.\n" +
       "Write each correction from the human on the page too, so a later doer starts with it.\n" +
-      "Never ask it for progress: a running doer with no news is working.\n" +
+      "It reports at least each 15 minutes of work. No answer means go on. Never ask it for progress: Mission wakes you when a report is missing.\n" +
+      "On \"Mission goal check\" look at the goal line, the road and that doer. Act in that turn, or answer with a quiet turn.\n" +
       "Only you mark a leg done, after verification. Only you use mission send for this mission.\n" +
       "At a handoff, check the latest human notes, the evidence and the diff at the ready SHA against the goal. Return a failed check to the same owner with next and one list: each failure and the expected result. After two failed tries at the same step, stop and question the plan with the human.\n" +
       "When the human changes the goal, update the page and record a note in this form: decided: mission changed: <new goal>. Recheck completed legs against the new goal in dependency order. Mark each verified result done again or return it for work.\n" +
