@@ -33,7 +33,7 @@ function world() {
   symlinkSync(process.execPath, join(bin, "bun"));
   // The operator's folder as prepare.sh leaves it, without the proxy binary.
   setup(services, [{ name: "a", provider: "codex" }]);
-  for (const f of ["kit.ts", "layer.ts", "common.ts", "control", "certificates.sh"]) copyFileSync(join(from, f), join(services, f));
+  for (const f of ["kit.ts", "layer.ts", "outcomes.ts", "common.ts", "control", "certificates.sh"]) copyFileSync(join(from, f), join(services, f));
   symlinkSync(process.execPath, join(services, "bun"));
   execFileSync("bash", [join(services, "certificates.sh")], { stdio: "pipe" });
   writeFileSync(join(services, "auth", "a.json"), json({ type: "codex", access_token: "made-up", refresh_token: "made-up", prefix: "a" }), { mode: 0o600 });
@@ -143,9 +143,9 @@ test("a builder starts, works and stops with the services' folder shut to it", a
   });
   expect(codex.env.MISSION_ROUTE_KEY).toMatch(/^one\.[0-9a-f]{64}$/);
   for (const hidden of ["secret", "HTTPS_PROXY", given.ticket]) expect(json(codex.env)).not.toContain(hidden);
-  // The session is over and left nothing with the services but the layer's own note on limits.
+  // The session is over and left nothing with the services but the layer's own note on limits and its record of the request.
   expect(readdirSync(join(w.services, "keys"))).toEqual([]);
-  expect(files(w.services).filter(([f]) => f !== "limits.jsonl")).toEqual(before);
+  expect(files(w.services).filter(([f]) => f !== "limits.jsonl" && !/^outcomes-.*\.jsonl$/.test(f!))).toEqual(before);
 
   const config = readFileSync(join(w.side, "profiles", "one", "config.toml"), "utf8");
   for (const line of ["supports_websockets = false", 'exclude = ["MISSION_ROUTE_KEY", "CODEX_CA_CERTIFICATE"]']) expect(config).toContain(line);

@@ -884,7 +884,7 @@ console.log(String(start(${json(d)}, 0, ${server.port}).url));`,
   };
   /** The operator's own command. */
   const control = async (...args: string[]) => {
-    for (const f of ["kit.ts", "layer.ts", "common.ts", "control"]) copyFileSync(join(import.meta.dir, "../login-layer", f), join(d, f));
+    for (const f of ["kit.ts", "layer.ts", "outcomes.ts", "common.ts", "control"]) copyFileSync(join(import.meta.dir, "../login-layer", f), join(d, f));
     if (!existsSync(join(d, "bun"))) symlinkSync(process.execPath, join(d, "bun"));
     const child = Bun.spawn([join(d, "control"), ...args], { stdin: "ignore", stdout: "ignore", stderr: "pipe" });
     return { code: await child.exited, err: (await new Response(child.stderr).text()).trim() };

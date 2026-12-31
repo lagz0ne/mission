@@ -21,7 +21,7 @@ tar -xOzf "$archive" cli-proxy-api > "$dest/cli-proxy-api"
 echo "d0a29b1f0d11833b98b368a20cba7a3c540c7f6c6741e15e368e862d452c8572  $dest/cli-proxy-api" | sha256sum --check --status
 chmod 700 "$dest/cli-proxy-api"
 src=$(dirname "$0")
-cp "$src/kit.ts" "$src/layer.ts" "$src/common.ts" "$src/control" "$src/certificates.sh" "$dest/"
+cp "$src/kit.ts" "$src/layer.ts" "$src/outcomes.ts" "$src/common.ts" "$src/control" "$src/certificates.sh" "$dest/"
 chmod 700 "$dest/control" "$dest/certificates.sh"
 ln -s "$bun" "$dest/bun"
 "$dest/control" init "$3"

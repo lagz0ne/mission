@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { LAYER, locked, privateDir, PROXY, random, save, valid } from "./common.ts";
+import { type Asked, recorder } from "./outcomes.ts";
 
 // React Native contributes a different signal type to Request and fetch in the
 // full project. This file runs in Bun, where both factories produce request signals.
@@ -390,14 +391,15 @@ function bearer(headers: Headers) {
     return null;
   return /^Bearer ([a-zA-Z0-9][a-zA-Z0-9_-]{0,79}\.[a-f0-9]{64})$/i.exec(headers.get("authorization") ?? "")?.[1] ?? null;
 }
-/** The route of this session, at one moment when the session, its ticket and the assignment were all valid. Whatever
- * cannot be read or does not agree gives null. */
+/** The route of this session and its profile, at one moment when the session, its ticket and the assignment were all
+ * valid. Whatever cannot be read or does not agree gives null. */
 function lookup(d: string, key: string | null) {
   if (!key) return null;
   try {
-    const route = live(d, JSON.parse(read(keyPath(d, key))) as Granted);
+    const g = JSON.parse(read(keyPath(d, key))) as Granted,
+      route = live(d, g);
     // As with the ticket: a session that is still there was there at the moment of the route.
-    return route && found(keyPath(d, key)) ? checked(d, route) : null;
+    return route && found(keyPath(d, key)) ? { ...checked(d, route), profile: g.agent } : null;
   } catch {
     return null;
   }
@@ -571,23 +573,30 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         return local(404, "http-responses-only");
       const key = bearer(req.headers);
       // Read no body for a stranger.
-      if (!lookup(d, key)) return local(401, "unauthorized");
+      const before = lookup(d, key);
+      if (!before) return local(401, "unauthorized");
+      // From here on each request gets one outcome.
+      const denied = ({ profile, login, project, mission, role }: Asked, code: number, mark: string) => {
+        records.reject({ profile, login, project, mission, role }, mark);
+        return local(code, mark);
+      };
       let body;
       try {
         body = (await req.json()) as { model: string; stream: boolean; reasoning?: { effort?: string } };
       } catch {
-        return local(400, "bad-request");
+        // The caller left before its request was here: there is none.
+        return req.signal.aborted ? local(400, "bad-request") : denied(before, 400, "bad-request");
       }
-      if (!body || body.stream !== true) return local(400, "stream-required");
+      if (!body || body.stream !== true) return denied(before, 400, "stream-required");
       // The body can take long, and the operator can change things meanwhile. The request is let in here, at the moment
       // that lookup finds. The login, the block and the counts all use the route of that moment, and nothing waits
       // between here and the proxy. What the operator does later is for the next request.
       const route = lookup(d, key);
-      if (!route) return local(401, "unauthorized");
-      const { login, project, mission, role } = route;
-      if (!login) return local(503, "no-route");
+      if (!route) return denied(before, 401, "unauthorized");
+      const { profile, login, project, mission, role } = route;
+      if (!login) return denied(route, 503, "no-route");
       const model = body.model;
-      if (!route.models.includes(model)) return local(403, "model-denied");
+      if (!route.models.includes(model)) return denied(route, 403, "model-denied");
       const level = body.reasoning?.effort;
       const effort =
         typeof level === "string" && ["none", "minimal", "low", "medium", "high", "xhigh", "max"].includes(level)
@@ -612,11 +621,11 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         note = admit(d, login, mine, owner);
       } catch {
         console.error("block-state-unknown");
-        return local(503, "block-state-unknown");
+        return denied(route, 503, "block-state-unknown");
       }
       if (!note) {
         await settled(login);
-        return local(403, "blocked");
+        return denied(route, 403, "blocked");
       }
       const { file, fd } = note;
       /** The request has its answer. This goes into the open note, so it needs no right on any folder. */
@@ -632,18 +641,32 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
           closeSync(fd);
         }
       };
+      // Without a record it does not go on.
+      let ended: ReturnType<typeof records.forward>;
+      try {
+        ended = records.forward({ profile, login, project, mission, role, model });
+      } catch {
+        answered("d");
+        console.error("outcome-not-saved");
+        return local(503, "outcome-not-saved");
+      }
       server.timeout(req, 0);
       const timeout = new AbortController();
       const abort = () => timeout.abort();
+      const failed = (code: number, mark: string) => {
+        ended("failed", mark);
+        return local(code, mark);
+      };
       const failedStart = () => {
+        if (req.signal.aborted && !timeout.signal.aborted) ended("cancelled");
         const error = validity("proxy", proxy);
         if (error) {
           console.error(error);
-          return local(503, error);
+          return failed(503, error);
         }
-        if (!timeout.signal.aborted) return local(503, "proxy-down");
+        if (!timeout.signal.aborted) return failed(503, "proxy-down");
         console.error("proxy-first-byte-timeout");
-        return local(504, "proxy-first-byte-timeout");
+        return failed(504, "proxy-first-byte-timeout");
       };
       const firstTimer = setTimeout(abort, deadlines.firstMs);
       let response;
@@ -672,6 +695,10 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         answered(status === 401 ? "1" : "3");
         await settled(login);
       } else answered("d");
+      if (!response.ok) {
+        const reason = refused ? "refused" : status === 401 || status === 403 ? "proxy-refused" : status === 429 ? "rate-limited" : "http-error";
+        ended("failed", reason, status);
+      }
       const out = new Headers();
       for (const [k, v] of response.headers)
         if (limitField.test(k) || k === "content-type" || k === "x-cpa-trace-id") out.set(k, v);
@@ -687,6 +714,7 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       if (status === 429) out.set("x-mission", "full");
       if (!response.body) {
         clearTimeout(firstTimer);
+        ended("failed", "stream-cut", status);
         limits(login, id);
         return new Response(response.body, { status, headers: out });
       }
@@ -716,8 +744,10 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
         } catch {
           return;
         }
+        if (event?.type === "response.failed") ended("failed", "response-failed", status);
         if (event?.type !== "response.completed" && event?.type !== "response.incomplete") return;
         completed = true;
+        ended(event.type === "response.completed" ? "completed" : "incomplete", undefined, status);
         const u = event.response?.usage;
         append(d, "usage", {
           login,
@@ -743,6 +773,7 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
               timeout.signal.throwIfAborted();
               if (chunk.done) {
                 inspect(tail + decoder.decode());
+                ended("failed", "stream-cut", status);
                 limits(login, id);
                 controller.close();
                 return;
@@ -752,6 +783,9 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
               tail = lines.pop() ?? "";
               for (const line of lines) inspect(line);
             } catch {
+              if (timeout.signal.aborted) ended("failed", "proxy-idle-timeout", status);
+              else if (req.signal.aborted) ended("cancelled", undefined, status);
+              else ended("failed", "stream-cut", status);
               limits(login, id);
               if (timeout.signal.aborted) {
                 // The status is already on the wire. End the SSE stream with a
@@ -773,6 +807,7 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
             }
           },
           cancel() {
+            ended("cancelled", undefined, status);
             return reader.cancel();
           },
         }),
@@ -780,7 +815,9 @@ export function start(d: string, port = LAYER, upstream = PROXY, deadlines = { f
       );
     },
   });
-  // The port is ours, so no other layer has requests. Notes of before that are done, or were never put in place, can go.
+  // The port is ours, so no other layer has requests, and this one has had no turn to take any. Records that are still open
+  // are closed. Notes of before that are done, or were never put in place, can go.
+  const records = recorder(d);
   try {
     for (const f of readdirSync(d)) if (/^note-[0-9a-f]{64}$/.test(f) || (f.startsWith("pending-") && read(join(d, f)) === "d")) rmSync(join(d, f), { force: true });
   } catch {
