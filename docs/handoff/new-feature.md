@@ -36,9 +36,10 @@ Astra's review files are in the evidence folder named on leg block-state.
 ## Done
 - Baseline routing and profile selection at `4bcfeafa935c59708ce962e8a227eec8e10b8471`. 125 tests passed with stand-ins.
 - Isolate and block-state on main at `078d6216`. Astra passed isolate at `e5f4a90f`, Fable passed block-state at `3cd4ac52`. All 160 login tests and the build pass on main.
+- Route on main at `9f4b74a8`. Fable passed `0f91a2d5` with the real CLIProxyAPI 8.1.40. 182 login tests and 11 real-proxy tests pass on main.
 
 ## In flight
-Route passed Fable review at `0f91a2d5` with the real CLIProxyAPI 8.1.40. Doer d79efd0f ships it. Next is profiles-layer, with the four low findings of that review.
+Profiles-layer, with doer d79efd0f. It starts with the four low findings of the route review.
 
 ## Next steps
 1. profiles-layer: the layer says if a profile can start (ready, no route, blocked, unknown, full). Design in the notes of leg profiles.
