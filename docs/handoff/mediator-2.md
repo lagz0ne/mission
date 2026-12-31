@@ -733,9 +733,10 @@ Seen live on 12-30 at 09:56: three doers on Pi stopped on "429: {…GoUsageLimit
 
 - `GO_LIMIT` in `src/mission/accounts.ts` reads that text. A text with an end that does not read whole is no limit there: nothing is guessed.
 - The end is the time of the stop, plus the time in the text, plus one of its smallest unit. The text drops the rest: on 12-30 it was 3 minutes short of Monday 00:00 UTC. So the end is up to one such unit late (an hour for "4d 14h", a day for "4d"), never early.
-- The time of the stop is the error row of the agent's timeline (`stopOf` in `server/review-watch.ts`, the memory in `server/account-memory.ts`). When none shows for 5 minutes (`LOOK_MS`), it is the agent's last change, and a later title or label moves that.
-- One stop gives one far word. Its end is kept in `stops` of `.review-wakes.json` and stays, whatever a later look reads, also over a restart (`counted`). An older controller reads that file and drops `stops`.
-- A stop is the same when the last message and the error text are the same and no newer error row shows. Paseo does not count the messages of agents as last message, so the row is what tells two stops with the same words apart.
+- The time of the stop is the error row of the agent's timeline. One place decides which row that is: `server/go-stop.ts`, for the watch of a leg, the memory of the accounts and the word to go on. When none shows for 5 minutes (`LOOK_MS`), it is the agent's last change.
+- A row is of this stop only when it has the words of the agent's last error, when no turn came after it, and when it is no older than the last change by more than the smallest unit of the text (an hour for "4d 14h"). So a title set more than an hour after a stop that Mission did not see yet makes the end late by that time, never early.
+- One stop gives one far word. Its end is kept in `stops` of `.review-wakes.json`, and for the word to go on in `stops` of `.account-memory.json`. It stays, whatever a later look reads, also over a restart. An older controller reads those files and drops `stops`.
+- A stop is the same when the last message and the error text are the same, no newer row with that text shows, and no turn came after it. Paseo does not count the messages of agents as last message, so the timeline is what tells two stops with the same words apart.
 - The receipt of a word to go on keeps the words of the stop (`said`). The same words get a second one only when a turn failed after the first one.
 - With no rotation in the config a doer on Go is not told to go on. Its lead still hears the end.
 - Then the rules above hold: the lead hears a far end once at the stop, and the doer goes on once after it, if a leg still names it.

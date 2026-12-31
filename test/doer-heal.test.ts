@@ -1090,7 +1090,7 @@ test("a doer's move goes by the time of the error, not by a title set after it: 
   home.push({ ...a, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", provider: "other", status: "error", busy: false, labels: { role: "reporter" }, metadata: {},
     lastError: "You've hit your weekly limit · resets 7am (UTC)", lastUserMessageAt: iso(-95), updatedAt: iso(-1) });
   let reads = 0;
-  local.timeline = async (who) => { reads++; return { whole: true, entries: who[0] === "c" ? [{ type: "user_message", at: iso(-95) }, { type: "assistant_message", at: iso(-90), error: true }] : [] }; };
+  local.timeline = async (who) => { reads++; return { whole: true, entries: who[0] === "c" ? [{ type: "user_message", at: iso(-95) }, { type: "assistant_message", at: iso(-90), error: true, said: "You've hit your weekly limit · resets 7am (UTC)" }] : [] }; };
   await keeper().look();
   expect(events.map((e) => e.opts.provider)).toEqual(["other"]);
   expect(reads).toBe(1);

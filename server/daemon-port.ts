@@ -509,7 +509,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     timeline: (id, limit) => as("Failed to fetch the agent timeline", async () => {
       const { entries, whole } = await timelinePage(id, limit);
       return { whole, entries: entries.map((e: any) => ({ type: String(e.item?.type ?? ""), at: String(e.timestamp ?? ""), ...replyProof(e),
-          ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const } : {}),
+          ...(e.item?.type === "assistant_message" && /^\s*\[System Error\]/.test(String(e.item.text ?? "")) ? { error: true as const, said: String(e.item.text).replace(/^\s*\[System Error\]/, "").trim() } : {}),
           ...(e.item?.type === "user_message" ? { messageId: e.item.clientMessageId ?? e.item.messageId } : {}),
           ...(e.item?.type === "provider_switch" ? { to: String(e.item.toProvider ?? "") } : {}),
           // no input and no output of a call leaves this place

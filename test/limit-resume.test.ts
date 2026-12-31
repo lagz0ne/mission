@@ -447,7 +447,7 @@ const GO = goSays("weekly, resets in 4d 14h"), PI = { pi: { models: ["opencode-g
 const GO_END = Date.parse("2027-01-04T16:38:07.000Z");
 /** The mission with its doer on Pi, which has no modes: a provider for doers only, in no rotation. shows: the daemon's own row of the failed turn. */
 function goWorld(text = GO, shows = true) {
-  const w = world(), entries = shows ? [{ type: "assistant_message", at: "2026-12-31T01:38:07.000Z", error: true as const }] : [];
+  const w = world(), entries = shows ? [{ type: "assistant_message", at: "2026-12-31T01:38:07.000Z", error: true as const, said: text }] : [];
   Object.assign(w.doer, { provider: "pi", mode: null, model: "opencode-go/deepseek-v4.1-flash", lastError: text });
   w.cfg.doerOnly = structuredClone(PI);
   w.port.timeline = async () => ({ whole: true, entries: [{ type: "user_message", at: "2026-12-31T00:43:53.000Z" }, ...entries] });
@@ -488,16 +488,59 @@ test("a doer stopped by the weekly limit of OpenCode Go: its lead hears it once,
 test("the end that the lead hears is that of the stop, not of the look or of a later change", async () => {
   const w = goWorld();
   await lateLegs(w); answer(w, "first"); answer(w, "second");
-  w.doer.updatedAt = "2026-12-31T09:12:00.000Z";
   w.box.now = day("09:20:00"); await w.watch(); w.box.now += 61_000; await w.watch();
   expect([farWords(w).length, farWords(w)[0]?.includes(FAR)]).toEqual([1, true]);
+  // a change 7 hours after a stop that was not known yet reads as a new stop with the same words: the end is late by those hours, never early
+  const x = goWorld();
+  await lateLegs(x); answer(x, "first"); answer(x, "second");
+  x.doer.updatedAt = "2026-12-31T09:12:00.000Z";
+  await looks(x, day("09:20:00"), 10);
+  expect([farWords(x).length, farWords(x)[0]?.includes("until 2027-01-05 00:12 UTC")]).toEqual([1, true]);
+});
+
+test("an older error row is not the row of this stop, with other words or with the same; the row that shows later gives no second word", async () => {
+  const OLD = "2026-12-30T22:38:00.000Z", NEW = "2026-12-31T01:38:00.000Z", end = Date.parse("2027-01-04T16:38:00.000Z");
+  for (const [said, at] of [[goSays("weekly, resets in 4d 17h"), OLD], ["the network was gone", OLD], ["the network was gone", "2026-12-31T01:10:00.000Z"], [GO, OLD]] as const) for (const again of [false, true]) {
+    const w = goWorld(), person = { type: "user_message", at: "2026-12-30T07:00:00.000Z" }, old = { type: "assistant_message", at, error: true as const, said }, go = async (from: number, minutes: number) => { if (again) w.restart(); for (let i = 0; i < minutes; i++) { w.box.now = from + i * MIN; await w.watch(); await w.resume(); } };
+    w.f.room = true;
+    Object.assign(w.doer, { lastUserMessageAt: person.at, updatedAt: NEW });
+    w.port.timeline = async () => ({ whole: true, entries: [person, old] });
+    await lateLegs(w); answer(w, "first"); answer(w, "second");
+    await go(Date.parse(NEW) + MIN, 8); await go(Date.parse(NEW) + 11 * MIN, 3);
+    expect([said, again, farWords(w).length, farWords(w)[0]?.includes("until 2027-01-04 16:38 UTC")]).toEqual([said, again, 1, true]);
+    w.port.timeline = async () => ({ whole: true, entries: [person, old, { type: "assistant_message", at: NEW, error: true, said: GO }] });
+    await go(Date.parse(NEW) + 25 * MIN, 4); await go(end - 183 * MIN, 5); await go(end - 4 * MIN, 4);
+    expect([said, again, farWords(w).length, doerTold(w)]).toEqual([said, again, 1, 0]);
+    await go(end + MIN, 2);
+    expect([said, again, farWords(w).length, doerTold(w)]).toEqual([said, again, 1, 1]);
+  }
+});
+
+test("a stop that is known, and the same words again: a touch keeps the end, a turn after it makes another one", async () => {
+  const row = { type: "assistant_message", at: ROW, error: true as const, said: GO }, turn = { type: "tool_call", at: "2026-12-31T04:36:00.000Z" };
+  for (const again of [false, true]) for (const how of ["touch", "turn", "row", "work"] as const) {
+    const w = goWorld(), go = async (from: number, minutes: number) => { for (let i = 0; i < minutes; i++) { w.box.now = from + i * MIN; await w.watch(); await w.resume(); } };
+    w.f.room = true;
+    await lateLegs(w); answer(w, "first"); answer(w, "second");
+    await go(day("01:45:00"), 10); expect(farWords(w)).toHaveLength(1);
+    // it is seen at work, and its timeline does not show that
+    if (how === "work") { Object.assign(w.doer, { status: "running", lastError: undefined }); await go(day("04:20:00"), 12); Object.assign(w.doer, { status: "error", lastError: GO }); }
+    w.doer.updatedAt = "2026-12-31T04:38:07.000Z"; if (again) w.restart();
+    w.port.timeline = async () => ({ whole: true, entries: [row, ...(how === "touch" || how === "work" ? [] : [turn]), ...(how === "row" ? [{ ...row, at: "2026-12-31T04:38:07.000Z" }] : [])] });
+    await go(day("04:40:00"), 20);
+    expect([again, how, farWords(w).length, farWords(w).at(-1)?.includes(how === "touch" ? FAR : "until 2027-01-04 19:38 UTC")]).toEqual([again, how, how === "touch" ? 1 : 2, true]);
+    await go(GO_END + MIN, 2);
+    expect([again, how, doerTold(w)]).toEqual([again, how, how === "touch" ? 1 : 0]);
+    if (how !== "touch") await go(GO_END + 181 * MIN, 2);
+    expect([again, how, doerTold(w)]).toEqual([again, how, 1]);
+  }
 });
 
 test("a doer that was told to go on by hand and stopped on the same Go limit again gives no second word; the limit of the next week does", async () => {
   const w = goWorld();
   await lateLegs(w); answer(w, "first"); answer(w, "second");
   await mails(w, "01:44:30", "01:50:00");
-  const stopAgain = (at: string, said: string) => { Object.assign(w.doer, { status: "error", lastUserMessageAt: at, updatedAt: at, lastError: goSays(said) }); w.port.timeline = async () => ({ whole: true, entries: [{ type: "assistant_message", at, error: true }] }); };
+  const stopAgain = (at: string, said: string) => { Object.assign(w.doer, { status: "error", lastUserMessageAt: at, updatedAt: at, lastError: goSays(said) }); w.port.timeline = async () => ({ whole: true, entries: [{ type: "assistant_message", at, error: true, said: goSays(said) }] }); };
   stopAgain("2026-12-31T04:10:00.000Z", "weekly, resets in 4d 11h");
   await mails(w, "04:10:10", "05:00:00", 60_000);
   expect(farWords(w)).toHaveLength(1);
@@ -517,10 +560,12 @@ test("the doer on Go goes on once after that end, not before it, closed or not, 
   for (const [shut, touched] of [[true, false], [false, false], [true, true]]) {
     const w = goWorld();
     if (shut) w.close();
-    if (touched) w.doer.updatedAt = "2026-12-31T09:12:00.000Z";
     w.f.room = true;
     const at = async (ms: number) => { w.box.now = ms; await w.resume(); };
-    for (const t of [day("01:40:00"), day("03:41:00"), GO_END - 3 * 24 * 60 * MIN, GO_END - 60 * MIN, GO_END - MIN]) await at(t);
+    // its stop is known before it is touched, and stays that over a restart
+    await at(day("01:40:00"));
+    if (touched) { w.doer.updatedAt = "2026-12-31T09:12:00.000Z"; w.restart(); }
+    for (const t of [ day("03:41:00"), GO_END - 3 * 24 * 60 * MIN, GO_END - 60 * MIN, GO_END - MIN]) await at(t);
     expect([shut, touched, doerTold(w)]).toEqual([shut, touched, 0]);
     w.restart(); await at(GO_END + MIN);
     expect([shut, touched, doerTold(w)]).toEqual([shut, touched, 1]);
@@ -574,35 +619,35 @@ test("the plan to go on, for a provider for doers only: only on a Go text, only 
 
 test("an error row from before the last message to the doer is not its stop: the last change counts then", async () => {
   const w = goWorld();
-  w.port.timeline = async () => ({ whole: true, entries: [{ type: "assistant_message", at: "2026-12-30T20:10:00.000Z", error: true }, { type: "user_message", at: "2026-12-31T00:43:53.000Z" }] });
+  w.port.timeline = async () => ({ whole: true, entries: [{ type: "assistant_message", at: "2026-12-30T20:10:00.000Z", error: true, said: GO }, { type: "user_message", at: "2026-12-31T00:43:53.000Z" }] });
   await lateLegs(w); answer(w, "first"); answer(w, "second");
   await mails(w, "01:44:30", "01:51:00");
   expect([farWords(w).length, farWords(w)[0]?.includes(FAR)]).toEqual([1, true]);
 });
 
 /** How the timeline of the doer reads: it fails, it shows no error, or it shows the row of the failed turn at that time. */
-const reads = (w: ReturnType<typeof world>, how: "fail" | "empty" | (string & {})) => { w.port.timeline = async () => { if (how === "fail") throw new Error("no answer"); return { whole: true, entries: how === "empty" ? [] : [{ type: "assistant_message", at: how, error: true }] }; }; };
-const ROW = "2026-12-31T01:38:07.000Z", LATER = "2026-12-31T03:38:07.000Z", LATE_FAR = "until 2027-01-04 18:38 UTC";
-/** The doer stopped at ROW and changed at LATER; its lead rests from 04:00 on and answered what came back. */
-const touchedWorld = async () => { const w = goWorld(); await lateLegs(w); answer(w, "first"); answer(w, "second"); w.doer.updatedAt = LATER; return w; };
+const reads = (w: ReturnType<typeof world>, how: "fail" | "empty" | (string & {}), said = w.doer.lastError ?? "") => { w.port.timeline = async () => { if (how === "fail") throw new Error("no answer"); return { whole: true, entries: how === "empty" ? [] : [{ type: "assistant_message", at: how, error: true, said }] }; }; };
+const ROW = "2026-12-31T01:38:07.000Z", SOON = "2026-12-31T02:08:07.000Z", LATER = "2026-12-31T03:38:07.000Z", LATE_FAR = "until 2027-01-04 18:38 UTC";
+/** The doer stopped at ROW and changed after it; its lead rests from 04:00 on and answered what came back. SOON is within the hour that the text leaves open, LATER is not. */
+const touchedWorld = async (at = SOON) => { const w = goWorld(); await lateLegs(w); answer(w, "first"); answer(w, "second"); w.doer.updatedAt = at; return w; };
 /** A look each minute, from a time and for so many minutes. */
 const looks = async (w: ReturnType<typeof world>, from: number, minutes: number) => { for (let i = 0; i < minutes; i++) { w.box.now = from + i * MIN; await w.watch(); } };
 
 test("one stop gives one far word when the timeline fails, reads and is empty in turn, also with a restart between", async () => {
-  for (const again of [false, true]) {
-    const w = await touchedWorld();
+  for (const touched of [SOON, LATER]) for (const again of [false, true]) {
+    const w = await touchedWorld(touched);
     for (const [i, how] of ["fail", ROW, "empty", ROW, "fail", ROW, "fail", "empty"].entries()) { reads(w, how); if (again) w.restart(); await looks(w, day("04:00:00") + i * 12 * MIN, 12); }
     expect([again, farWords(w).length]).toEqual([again, 1]);
     // and with a flip at each look
-    const x = await touchedWorld();
+    const x = await touchedWorld(touched);
     for (let i = 0; i < 90; i++) { reads(x, ["fail", ROW, "empty", ROW][i % 4]!); if (again) x.restart(); await looks(x, day("04:00:00") + i * MIN, 1); }
-    expect([again, farWords(x).length, farWords(x)[0]?.includes(FAR), wakes(x).length]).toEqual([again, 1, true, 1]);
+    expect([again, farWords(x).length, farWords(x)[0]?.includes(touched === SOON ? FAR : LATE_FAR), wakes(x).length]).toEqual([again, 1, true, 1]);
   }
 });
 
 test("a timeline that does not read is asked again for 5 minutes, also over a restart; then the last change counts, and that end stays", async () => {
   for (const how of ["fail", "empty"]) {
-    const w = await touchedWorld();
+    const w = await touchedWorld(LATER);
     reads(w, how);
     await looks(w, day("04:00:00"), 3); w.restart(); await looks(w, day("04:03:00"), 2);
     expect([how, wakes(w)]).toEqual([how, []]);
@@ -636,7 +681,7 @@ test("one stop gives one far word also when the leg with that word is done, and 
   w.leg("fourth", "now", "building", "a new one", { by: ME }); finish("first", "second", "third"); await looks(w, day("04:05:00"), 5); w.restart(); await looks(w, day("04:10:00"), 60);
   expect(farWords(w)).toHaveLength(1);
   // nor for a second stop with the same end
-  reads(w, "2026-12-31T06:00:00.000Z"); Object.assign(w.doer, { updatedAt: "2026-12-31T06:00:00.000Z", lastError: goSays("weekly, resets in 4d 10h") }); await looks(w, day("06:01:00"), 15);
+  Object.assign(w.doer, { updatedAt: "2026-12-31T06:00:00.000Z", lastError: goSays("weekly, resets in 4d 10h") }); reads(w, "2026-12-31T06:00:00.000Z"); await looks(w, day("06:01:00"), 15);
   w.leg("fifth", "now", "building", "one more", { by: ME }); finish("fourth"); await looks(w, day("06:16:00"), 30);
   expect(farWords(w)).toHaveLength(1);
   const x = await touchedWorld();
@@ -646,7 +691,7 @@ test("one stop gives one far word also when the leg with that word is done, and 
 });
 
 test("a new stop: none for the same end, also in days only; one for another end, also when the words and the last message are the same", async () => {
-  const w = await touchedWorld(), stop = (at: string, said: string) => { reads(w, at); Object.assign(w.doer, { updatedAt: at, lastError: goSays(said) }); };
+  const w = await touchedWorld(), stop = (at: string, said: string) => { Object.assign(w.doer, { updatedAt: at, lastError: goSays(said) }); reads(w, at); };
   await looks(w, day("04:00:00"), 5); expect(farWords(w)).toHaveLength(1);
   stop("2026-12-31T12:00:00.000Z", "weekly, resets in 4d"); await looks(w, day("12:01:00"), 30);
   expect(farWords(w)).toHaveLength(1);
@@ -688,12 +733,16 @@ test("a timeline that fails and reads in turn gives a doer on Go no word before 
     w.doer.updatedAt = new Date(GO_END + 200 * MIN).toISOString(); w.restart();
     for (const d of [1, 2, 5, 6, 8]) for (const how of order) await at(GO_END + d * 24 * 60 * MIN + 3 * MIN * i++, how);
     expect([order, again, doerTold(w)]).toEqual([order, again, 1]);
+    // nor does a row of another error after the word to go on
+    w.doer.updatedAt = new Date(GO_END + 9 * 24 * 60 * MIN).toISOString();
+    for (const m of [1, 20, 40]) { reads(w, w.doer.updatedAt, "the network was gone"); w.box.now = GO_END + 14 * 24 * 60 * MIN + m * MIN; await w.resume(); }
+    expect([order, again, doerTold(w)]).toEqual([order, again, 1]);
   }
 });
 
 test("two texts that leave the same end open by a second still mean the same end; the kept end does not move", async () => {
   // the first one came just after an hour was full, the second one just before
-  const w = await touchedWorld(), end = Date.parse("2027-01-04T00:00:00Z"), H = 60 * MIN, stop = (at: number, said: string) => { const t = new Date(at).toISOString(); reads(w, t); Object.assign(w.doer, { updatedAt: t, lastError: goSays(said) }); };
+  const w = await touchedWorld(), end = Date.parse("2027-01-04T00:00:00Z"), H = 60 * MIN, stop = (at: number, said: string) => { const t = new Date(at).toISOString(); Object.assign(w.doer, { updatedAt: t, lastError: goSays(said) }); reads(w, t); };
   stop(end - 86 * H + 2000, "weekly, resets in 3d 14h"); await looks(w, end - 86 * H + MIN, 5);
   expect([farWords(w).length, farWords(w)[0]?.includes("until 2027-01-04 01:00 UTC")]).toEqual([1, true]);
   stop(end - 72 * H + 1000, "weekly, resets in 2d 23h"); await looks(w, end - 72 * H + MIN, 30);
@@ -759,7 +808,7 @@ test("two doers of one mission that stop on the same Go limit: the lead hears of
   await mails(w, "01:44:30", "02:00:00");
   expect(farWords(w)).toHaveLength(1);
   // the lead heard of the first one: the second one stops after that, and its end is nearly the same
-  w.port.timeline = async (id) => ({ whole: true, entries: [{ type: "assistant_message", at: id === two ? "2026-12-31T02:01:00.000Z" : "2026-12-31T01:38:07.000Z", error: true }] });
+  w.port.timeline = async (id) => ({ whole: true, entries: [{ type: "assistant_message", ...(id === two ? { at: "2026-12-31T02:01:00.000Z", said: other.lastError! } : { at: ROW, said: GO }), error: true }] });
   Object.assign(other, { status: "error", updatedAt: "2026-12-31T02:01:00.000Z", lastError: goSays("weekly, resets in 4d 13h") });
   await mails(w, "02:01:10", "02:40:00");
   const all = farWords(w).join("\n");
@@ -769,7 +818,7 @@ test("two doers of one mission that stop on the same Go limit: the lead hears of
 test("a second doer on the same Go plan that stopped later holds the first one back until the later end", async () => {
   const w = goWorld(), later = { ...structuredClone(w.doer), id: "eeeeeeee-1111-4111-8111-111111111111", workspaceId: "w-other", labels: { project: "p", mission: "other", role: "doer" }, updatedAt: "2026-12-31T05:38:07.000Z", lastUserMessageAt: "2026-12-31T05:00:00.000Z" };
   w.rows.push(later);
-  w.port.timeline = async (id) => ({ whole: true, entries: [{ type: "assistant_message", at: id === later.id ? later.updatedAt : "2026-12-31T01:38:07.000Z", error: true }] });
+  w.port.timeline = async (id) => ({ whole: true, entries: [{ type: "assistant_message", at: id === later.id ? later.updatedAt : "2026-12-31T01:38:07.000Z", error: true, said: GO }] });
   w.box.now = GO_END + MIN; await w.resume();
   expect(doerTold(w)).toBe(0);
   w.box.now = GO_END + 4 * 60 * MIN + MIN; await w.resume();

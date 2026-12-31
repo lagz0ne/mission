@@ -3,7 +3,7 @@
 // that neither moves an agent the other just moved, and neither sends one to an account the other saw run out.
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
-import { LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS, SESSION_MS } from "mission-core/accounts.ts";
+import { goTime, LIMIT, type Limit, MODEL_LIMIT, REFUSED, REFUSED_MS, REFUSED_NEW_MS, SESSION_MS } from "mission-core/accounts.ts";
 import type { PaseoPort, PortAgent, PortTimelineItem, PortUsage } from "mission-core/types.ts";
 
 import { BEAT_DAY_MS } from "../shared/beat-pace.ts";
@@ -12,6 +12,7 @@ import { AHEAD_MS, keptLimit, LONGEST_MS, sameModel } from "../shared/model-wind
 import { PROFILES_MS, within } from "./token-room.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { MoveHolds } from "./move-holds.ts";
+import { type GoStop, stopOf, isGoStop, rowOf } from "./go-stop.ts";
 
 /** A move asked for is not asked again while the agent is still on the account it was asked to leave (the switch waits for
  *  the turn's end; a second ask sends its prompt twice), for this long at most: Paseo may have dropped it. As long, an
@@ -154,6 +155,8 @@ export interface Broke { to: string; n: number; until: number }
 export const BROKE_MS = [TOLD_MS, 60 * 60_000, 6 * 3_600_000] as const;
 /** How long a failed or a waiting switch is remembered. */
 const SENT_MS = 7 * 86_400_000;
+/** A stop on OpenCode Go is known for this long after its end: an agent can stand in it for longer, and a touch then is no new one. */
+const STOP_MS = 30 * 86_400_000;
 
 /** One account that is out: until when, and when that was found. stated: the latest reset an error stated. */
 interface Hold { until: number; stated?: number }
@@ -192,6 +195,7 @@ interface Mail { request: string; ids: string[] }
 
 /** What the memory keeps over a restart of the controller: no text of an agent, no secret. */
 interface Warning { at: string; sent: boolean }
+type Stop = GoStop & { changed?: number };
 interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[]; asks: [string, Ask[]][]; told: [string, { by: Keeper; at: number }][];
   /** Latest proven prompt on the host clock per slot, retained through the superseded reset. */
   answered?: [string, { prompt: number; until: number }][];
@@ -207,7 +211,9 @@ interface Kept { version: 1; outs: [string, [string, Out][]][]; known: string[];
   /** the last switch of each agent, and the moves that failed inside the daemon, by host, agent and account */
   scanned?: [string, number][]; sent?: [string, Sent][]; broke?: [string, Fail][];
   /** the agents whose failed switch was taken out, with mail still to check, by host and agent. A personal move names the request and held messages */
-  behind?: [string, number | Mail][] }
+  behind?: [string, number | Mail][];
+  /** the last stop of each agent on OpenCode Go, with its last change at that look, by host and agent: no text of it */
+  stops?: [string, Stop][] }
 export interface MemoryStore { read(): unknown; write(kept: Kept): void }
 
 /** The memory's file, written whole each time. One that is not there or does not read is an empty memory. */
@@ -254,7 +260,7 @@ const minute = (at: number): string => new Date(at).toISOString().slice(0, 16) +
  *  memory in this process goes on). persons: the moves that a person asked for; none: nobody can. */
 export function accountMemory(now: () => number = Date.now, store?: MemoryStore, say?: (line: string) => void, persons?: Pick<MoveHolds, "agent" | "requests">): AccountMemory {
   const outs = new Map<string, Map<string, Out>>();
-  const answered = new Map<string, { prompt: number; until: number }>();
+  const answered = new Map<string, { prompt: number; until: number }>(), stops = new Map<string, Stop>();
   // the outs an earlier controller found, as long as this one has not seen them itself
   const old = new Set<string>();
   // the outs a fresh was told
@@ -311,6 +317,7 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
           waits.set(key, { request, ids });
       }
     }
+    for (const [key, s] of pairs(get(kept, "stops"))) if (isGoStop(s)) stops.set(key, s);
     const full = get(kept, "full");
     for (const o of Array.isArray(full) ? full : []) {
       const r = keptRead(o, now());
@@ -342,13 +349,14 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
     for (const [key, word] of told) if (now() - word.at >= TOLD_MS) told.delete(key);
     for (const [key, w] of went) if (w.n < GO_ONS && w.at + REFUSED_MS <= now()) went.delete(key);
     for (const map of [sent, fails]) for (const [key, x] of map) if (now() - x.at >= SENT_MS) map.delete(key);
+    for (const [key, s] of stops) if (Math.max(s.end, s.open?.[1] ?? 0) + STOP_MS <= now()) stops.delete(key);
     for (const [key, at] of waits) if (typeof at === "number" && now() - at >= SENT_MS) waits.delete(key);
     const models = [...outs].flatMap(([host, m]) => [...m].flatMap(([slot, x]) => { const { id, model } = partsOf(slot); return model === undefined ? [] : [{ host, id, model, ...x }]; }));
     const all: Kept = { version: 1, outs: [...outs].map(([h, m]): [string, [string, Out][]] => [h, [...m].filter(([slot]) => !slot.includes(ONE))]).filter(([, m]) => m.length > 0), known: [...known], asks: [...asks], told: [...told],
       ...(warnings.size ? { warnings: [...warnings] } : {}),
       ...(scanned.size ? { scanned: [...scanned] } : {}),
       ...(answered.size ? { answered: [...answered] } : {}), ...(models.length > 0 ? { models } : {}), ...(refusals.size > 0 ? { refused: [...refusals] } : {}), ...(worked.size > 0 ? { worked: [...worked] } : {}), ...(went.size > 0 ? { went: [...went] } : {}),
-      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(readsFiled.size > 0 ? { full: [...readsFiled].map(([key, { at, from, windows }]) => [key, { at, from, windows }]) } : {}) };
+      ...(sent.size > 0 ? { sent: [...sent] } : {}), ...(fails.size > 0 ? { broke: [...fails] } : {}), ...(waits.size > 0 ? { behind: [...waits] } : {}), ...(stops.size > 0 ? { stops: [...stops] } : {}), ...(readsFiled.size > 0 ? { full: [...readsFiled].map(([key, { at, from, windows }]) => [key, { at, from, windows }]) } : {}) };
     const text = JSON.stringify(all);
     if (text === wrote) return;
     try { store.write(all); wrote = text; unsaid = true; }
@@ -431,12 +439,12 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   type Read = (id: string) => Promise<PortTimelineItem[] | undefined>;
   const dates = new Map<string, { asked: number; at: number; changed?: number; said?: string }>();
   /** The time of the error of an agent's prompt; 0: its timeline read and does not show one; null: it did not read. */
-  const errorAt = async (key: string, read: Read, agent: string, asked: number, changed?: number, said?: string): Promise<number | null> => {
+  const errorAt = async (key: string, read: Read, agent: string, asked: number, changed?: number, said?: string, error = said): Promise<number | null> => {
     const known = dates.get(key);
     if (known?.asked === asked && known.said === said && known.changed === changed) return known.at;
     const items = await read(agent);
     if (!items) return null;
-    const at = Math.max(0, ...items.filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
+    const at = error ? rowOf(items, error, asked) : Math.max(0, ...items.filter((i) => i.error).map((i) => Date.parse(i.at)).filter((t) => t >= asked));
     if (known?.asked === asked && said && known.said && known.said !== said && at <= known.at) return null;
     if (at > 0) dates.set(key, { asked, at, changed, said });
     return at;
@@ -446,7 +454,15 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
   const dated = async (host: string, read: Read, l: Limit, reset: (said: { text: string; at: number }) => number | Promise<number>): Promise<Limit> => {
     // over by its latest reading: also by an earlier one
     if (!l.agent || !l.asked || !l.said || l.until <= now()) return l;
-    const key = keyOf(host, l.agent), first = firsts.get(key), was = first?.asked === l.asked && first.said === l.said ? first : undefined;
+    const key = keyOf(host, l.agent);
+    if (goTime(l.said)) {
+      const had = stops.get(key);
+      // an agent that did not change since is in the stop that is known: no second read
+      const stop = stopOf(had, { asked: l.asked, error: l.said, changed: l.changed }, had && !had.open && had.changed === l.changed ? null : await read(l.agent) ?? null, now());
+      stops.set(key, { ...stop, changed: l.changed });
+      return { ...l, until: stop.open ? l.until : stop.end };
+    }
+    const first = firsts.get(key), was = first?.asked === l.asked && first.said === l.said ? first : undefined;
     const at = was?.empty ? 0 : await errorAt(key, read, l.agent, l.asked, l.changed, l.said);
     if (at) {
       firsts.delete(key);
@@ -509,11 +525,13 @@ export function accountMemory(now: () => number = Date.now, store?: MemoryStore,
       return (await within(source.timeline(id, 8).catch(() => null), left))?.entries;
     };
     for (const [key, x] of answered) if (x.until <= now()) answered.delete(key);
+    // the same words after an agent worked are another stop
+    for (const a of agents ?? []) if (!a.lastError) stops.delete(keyOf(host, a.id));
     const limits = (await Promise.all(found.map(async (l): Promise<Limit[]> => {
       if (l.refused === undefined) return [await dated(host, read, l, reset)];
       if (heard(host, l)) return [];
       if (!l.agent || !l.asked) return [l];
-      const asked = l.asked, at = await errorAt(keyOf(host, l.agent), read, l.agent, asked) ?? 0;
+      const asked = l.asked, at = await errorAt(keyOf(host, l.agent), read, l.agent, asked, undefined, undefined, agents?.find(a => a.id === l.agent)?.lastError ?? undefined) ?? 0;
       if (asked + REFUSED_NEW_MS <= now() && !(at + REFUSED_NEW_MS > now())) return [];
       if (!(at > 0 && at < l.refused)) return [l];
       const then = { ...l, refused: at, until: at + REFUSED_MS };

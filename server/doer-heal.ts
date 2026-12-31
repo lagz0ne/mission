@@ -20,6 +20,7 @@ import { MISSION, leadTokensFile, tokenStore, type Lead } from "./lead-tokens.ts
 import { doerCredentials } from "./remote-doer.ts";
 import { type AccountMemory, PERSONS } from "./account-memory.ts";
 import { moveHolds } from "./move-holds.ts";
+import { rowOf } from "./go-stop.ts";
 
 type Route = { name: string; id?: string; port: PaseoPort } | { name: string; error: string };
 type Seen = PortAgent & { host: string };
@@ -475,7 +476,7 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   };
   // The end that a Go text states hangs on the time of its stop, and that can read differently at each look: then it tells no two stops apart
   const said = !("to" in proposal) && goStop(a, c) ? hash([a.lastError, a.lastUserMessageAt ?? null]) : "";
-  const failed = said ? Math.max(0, ...((await port.timeline?.(id, 8).catch(() => null))?.entries ?? []).filter(r => r.error).map(r => Date.parse(r.at))) : 0;
+  const failed = said ? rowOf((await port.timeline?.(id, 8).catch(() => null))?.entries ?? [], a.lastError ?? "") : 0;
   const minute = (t: number) => (Number.isFinite(t) ? new Date(t).toISOString().slice(0, 16) + "Z" : "a time that does not read");
   /** Nothing goes out twice: not for one turn, and not again soon after. */
   const unsent = () => {

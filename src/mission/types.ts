@@ -318,6 +318,8 @@ export interface PortTimelineItem { type: string; at: string; messageId?: string
   proof?: "prompt" | "reply"; turnId?: string;
   /** the daemon's own word on a turn that failed ("[System Error] …"), which it keeps as a message of the model */
   error?: true;
+  /** its words then: what the agent's lastError was, and the daemon's details after an empty line */
+  said?: string;
   /** of a provider_switch: the account it went to */
   to?: string;
   /** of a tool_call: the provider's name for it, the MCP server and tool ("" for none of one), and how it stands: running, completed, failed, canceled */

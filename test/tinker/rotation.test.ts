@@ -1457,7 +1457,7 @@ test("a Codex doer answer after an early weekly reset frees the fallback before 
   const port = { agents: async () => [error, answer, { ...lead("lead", "claude", "running"), mode: "auto" }],
     usage: async () => [used("claude", [99, iso(now + 3600000)]), used("codex", [0, iso(now + 7 * 86400000)])],
     providerModes: async () => ({ codex: ["auto-review"] }),
-    timeline: async (id: string) => ({ whole: true, entries: id === "hit" ? [{ type: "assistant_message", at: iso(failed), error: true }]
+    timeline: async (id: string) => ({ whole: true, entries: id === "hit" ? [{ type: "assistant_message", at: iso(failed), error: true, said: error.lastError }]
       : id === "doer" && replied ? [{ type: "user_message", at: iso(now - 10001), proof: "prompt" }, { type: "assistant_message", at: iso(now - 5000), proof: "reply" }] : [] }),
     switchProvider: async (id: string, to: { provider: string }) => { moved.push(id + " to " + to.provider); },
   } as unknown as PaseoPort;

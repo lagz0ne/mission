@@ -1058,7 +1058,7 @@ test("the watch reads a reset from the time of the error: a title set after it t
   const text = "You've hit your weekly limit · resets 8am (UTC)", asked = at(-91 * 60_000), failed = at(-90 * 60_000);
   for (const [error, to] of [[failed, "claude-longterm"], [at(-10 * 60_000), "claude"]] as const) {
     const t = twoAccounts([used("claude-longterm", 0), used("claude", 50)], { config: CLAUDE_LEAD });
-    t.h.port.timeline = async (id) => ({ whole: true, entries: id === "other" ? [{ type: "user_message", at: asked }, { type: "assistant_message", at: error, error: true }] : [] });
+    t.h.port.timeline = async (id) => ({ whole: true, entries: id === "other" ? [{ type: "user_message", at: asked }, { type: "assistant_message", at: error, error: true, said: text }] : [] });
     t.h.agents.splice(0, t.h.agents.length, agent("other", { provider: "claude-longterm", status: "error", lastError: text, lastUserMessageAt: asked, updatedAt: at(-5 * 60_000) }), agent("lead", CODEX_LEAD));
     await t.w.look();
     expect([error, t.moves().map((m) => m.to.provider)]).toEqual([error, [to]]);
@@ -1250,7 +1250,7 @@ test("both keepers remember a superseded stated reset after restart, without hid
       lastError: "Claude AI usage limit reached|" + (NOW / 1000 + 86400) });
     const good = agent("ok", { provider: "claude", lastUserMessageAt: at(-30000), updatedAt: at(-20000) });
     t.h.agents.push(hit);
-    t.port.timeline = async id => ({ whole: true, entries: id === "hit" ? [{ type: "assistant_message", error: true, at: hit.updatedAt! }]
+    t.port.timeline = async id => ({ whole: true, entries: id === "hit" ? [{ type: "assistant_message", error: true, said: hit.lastError!, at: hit.updatedAt! }]
       : [{ type: "user_message", at: good.lastUserMessageAt!, proof: "prompt" }, { type: "assistant_message", at: at(-25000), proof: "reply" }] });
     const held = () => kept.memory.limits("home", [], ["claude"]).length;
     await t[by]();
@@ -1278,7 +1278,7 @@ test("stated proof on a hanging host leaves the next host its watch", async () =
   let reached = false;
   home.port.timeline = async id => {
     if (id === "ok") { enter(); await gate; }
-    return { whole: true, entries: id === "hit" ? [{ type: "assistant_message", error: true, at: at(-40000) }] : [] };
+    return { whole: true, entries: id === "hit" ? [{ type: "assistant_message", error: true, said: "You've hit your session limit · resets 11am (UTC)", at: at(-40000) }] : [] };
   };
   far.port.agents = async () => { reached = true; return far.agents; };
   const look = t.w.look();

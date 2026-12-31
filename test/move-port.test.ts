@@ -45,7 +45,7 @@ test("the timeline names a switch by the account it went to, and a call of an MC
   expect(got.whole).toBe(true);
   expect(got.entries).toEqual([{ type: "user_message", at: t(0), messageId: "m" }, { type: "provider_switch", at: t(1), to: "sky" }, { type: "tool_call", at: t(2), tool: { name: "mcp__mission__road", server: "mission", tool: "road", status: "completed" } },
     { type: "tool_call", at: t(3), tool: { name: "mcp__mission__note", server: "mission", tool: "note", status: "failed" } }, { type: "tool_call", at: t(4), tool: { name: "Bash", server: "", tool: "", status: "running" } },
-    { type: "assistant_message", at: t(5), error: true }, { type: "assistant_message", at: t(6), proof: "reply" }]);
+    { type: "assistant_message", at: t(5), error: true, said: "no login" }, { type: "assistant_message", at: t(6), proof: "reply" }]);
   expect(JSON.stringify(got)).not.toContain("PRIVATE");
 });
 

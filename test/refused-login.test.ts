@@ -37,7 +37,7 @@ function box(b = 10, file?: string) {
   const fail = (a: PortAgent, asked = w.now, text = NO_LOGIN): void => {
     Object.assign(a, { status: "error", lastError: text, lastUserMessageAt: iso(asked), updatedAt: iso(asked + 2000) });
     item(a, { type: "user_message", at: iso(asked) });
-    item(a, { type: "assistant_message", at: iso(asked + 2000), error: true });
+    item(a, { type: "assistant_message", at: iso(asked + 2000), error: true, said: text });
   };
   const answer = (a: PortAgent, asked = w.now): void => {
     Object.assign(a, { status: "idle", lastError: undefined, lastUserMessageAt: iso(asked), updatedAt: iso(asked + 3000) });
@@ -112,7 +112,7 @@ test("what is no answer after the refusal shows nothing: the prompt, the daemon'
 test("the daemon's word on a failed turn, which it keeps as a message of the model, is marked in the timeline", async () => {
   const entries = [{ type: "user_message", text: "go" }, { type: "assistant_message", text: "[System Error] " + NO_LOGIN }, { type: "assistant_message", text: "It said [System Error] before" }].map((item) => ({ item, timestamp: iso(NOW) }));
   const port = portOn({ fetchAgentTimeline: async () => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, hasOlder: false, entries }) });
-  expect((await port.timeline?.("a", 8))?.entries).toEqual([{ type: "user_message", at: iso(NOW), proof: "prompt" }, { type: "assistant_message", at: iso(NOW), error: true }, { type: "assistant_message", at: iso(NOW), proof: "reply" }]);
+  expect((await port.timeline?.("a", 8))?.entries).toEqual([{ type: "user_message", at: iso(NOW), proof: "prompt" }, { type: "assistant_message", at: iso(NOW), error: true, said: NO_LOGIN }, { type: "assistant_message", at: iso(NOW), proof: "reply" }]);
 });
 
 test("an error whose prompt is older than a day starts no refusal, with nothing else known of the account", async () => {
@@ -541,7 +541,7 @@ test("a refusal on a host whose clock is ahead lives through a restart; the word
 function partial(t: ReturnType<typeof box>) {
   t.port.timeline = portOn({ fetchAgentTimeline: async (id: string) => ({
     epoch: "e", gap: true, reset: false, staleCursor: false, hasOlder: false, hasNewer: false,
-    entries: (t.w.items[id] ?? []).map(i => ({ timestamp: i.at, item: { type: i.type, text: i.error ? "[System Error] failed" : "yes" } })),
+    entries: (t.w.items[id] ?? []).map(i => ({ timestamp: i.at, item: { type: i.type, text: i.error ? "[System Error] " + i.said : "yes" } })),
   }) }).timeline!;
 }
 
@@ -704,6 +704,14 @@ for (const id of ["codex-mission", "claude-b"]) test("a later answer ends a five
   }
 });
 
+test("a guessed reset counts from the row with the words of that limit, not from a later row of another error", async () => {
+  const t = box(), hit = t.add("hit", "claude", "error"), text = "You've hit your usage limit", at = NOW - 3 * HOUR;
+  t.fail(hit, at - 2000, text);
+  t.item(hit, { type: "assistant_message", at: iso(NOW - HOUR), error: true, said: "the network was gone" });
+  const limit = { id: "claude", agent: hit.id, asked: at - 2000, changed: NOW, said: text, until: NOW + 5 * HOUR };
+  expect((await accountMemory(() => NOW).news("home", t.port, [limit], (said) => said.at + 5 * HOUR, [hit])).map((l) => l.until)).toEqual([at + 5 * HOUR]);
+});
+
 for (const change of ["time", "text", "unread"]) test("a background failure cannot reuse an answered date after a change of " + change, async () => {
   const t = box(), hit = t.add("hit", "claude", "error", { labels: {} });
   t.fail(hit, NOW - HOUR, ACCOUNT_RESET);
@@ -714,7 +722,7 @@ for (const change of ["time", "text", "unread"]) test("a background failure cann
   if (change === "text") hit.lastError = "You've hit your session limit · resets 1pm (UTC)";
   hit.updatedAt = iso(NOW - 1000);
   if (change === "unread") t.port.timeline = async () => { throw Error("offline"); };
-  t.item(hit, { type: "assistant_message", at: iso(NOW - 1000), error: true, turnId: "background" });
+  t.item(hit, { type: "assistant_message", at: iso(NOW - 1000), error: true, said: hit.lastError!, turnId: "background" });
   await t.look();
   expect(held()).toHaveLength(1);
 });
