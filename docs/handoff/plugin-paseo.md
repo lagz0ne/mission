@@ -2,6 +2,112 @@
 
 Mission page `docs/missions/plugin-paseo.md` was accepted on 2026-12-17.
 
+## Start here: handover from mission/app, 2026-12-31
+
+This section is newer than all the rest of this file. Where they differ, it holds.
+The human, 12-31 13:48 UTC: "So who's in charge of this move back now. I need a dedidcated and can move everything cleanly back".
+So the plugin work leaves mission/app and gets one owner. That replaces their 12-23 word to
+consolidate this mission into app, for the plugin work only. mission/app owns the work until the new lead says it has taken it.
+
+### Goal and agreed shape
+Mission runs again as a plugin in Paseo. The human's words, 12-31:
+- "Are we able to go back to the model where mission is a plugin in paseo?"
+- "Let's check the plugin, should be ready, up it to date as it has a lot more features now"
+- "Paseo just don't have concept of centralized, so we'll need to get around that"
+- "How might we know, yes that's the way actually. I just need worker and a centralized unit"
+- "We will offer mission via mcp, so how might that actually work? Check how that work for paseo, and might we use
+  paseo connection. So likely we are talking about the reverse connection here from worker back to host"
+- "Review with fable then we see the gap to current and the rollout plan"
+
+One home keeps all missions and ledgers. Workers are Paseo hosts that run leads and doers. Home dials the worker, and
+the tool calls of a worker's agent come home on that link. No pairing from worker to home: it gives the worker home's
+full rights (docs/research/controller.md, option D). The page of this mission is from 12-17: update it with the human first.
+
+### Decided
+- Q87, the human, 12-31 13:50 UTC: A. One Claude Opus 5.6 builder does the plugin work, now. DeepSeek keeps the other app
+  work. The answer enables nothing live and does not replace the app.
+
+### Review of the design (Fable 5.2, read only, 12-31): sound with changes
+Whole text: evidence plugin-design/review.md, beside the design as reviewed. The app lead read F1 and F3 to F8 in the
+source at cee8deab and Paseo 0.22.3: they hold. F2 rests on search summaries of provider terms and is not checked. Nothing was run.
+- F1, high. The plugin link takes at most 1 MiB for a request and waits for home's answer on each frame
+  (server/linked-mcp.ts:10,70). Right for tool calls, wrong for model streams. Keep the broker for byte streams.
+- F2, high. AI accounts through home: proven on one machine with one Codex login only. Leave it out of this rollout.
+- F3, high. A plugin cannot call the plugin of another host. The controller makes that link (server/linked-leads.ts:58),
+  so home is Paseo, plugin and controller. The controller stays.
+- F4, high. A worker that does not answer drops out of each read with one stderr line (server/many-port.ts:34). Seen live on 12-31.
+- F5, medium. One subscription for each lead, and for leads only (server/mission-link.ts:47). Paseo allows 32 routes for each
+  caller. Use one subscription for each worker, before doers come on the link.
+- F6, medium. Paseo's web app adds the hosts of a paired daemon by itself, as routed connections. So a chat on a worker
+  should open with one pairing. Not run. The phone app is not checked.
+- F7, medium. The same plugin on several hosts shows a host picker, and the picked host answers. Two builds: home with
+  views, worker with the server part only.
+- F8, medium. A plugin reload needs no daemon restart now, but it reopens each open agent before its next prompt. A plugin is trusted
+  code with no sandbox on each worker.
+- F9, low. No measurement of tool calls beside a big transfer on one link.
+
+### Gap from today
+| Part | Today | Missing | Size |
+|---|---|---|---|
+| Home and workers | the plugin is off on the live Paseos | current plugin, two builds, enabled | medium |
+| One pairing | routed hosts are in Paseo's web app | one proof run with two clients | small |
+| Mission's tools | 3 linked leads, all on the older broker path; plugin link on main for leads | doers, one subscription for each worker, the switch | medium |
+| Worker away | its leads vanish from reads | a state for each host, rows kept and marked | small |
+| Views | one text tab | sidebar with questions, missions, leads, doers, open chat | large |
+| Previews | nothing built | who may open them, front door | large, later |
+| AI accounts | one machine, one login | boundary, terms, streams | large, out for now |
+
+### Rollout order
+Each step has its proof and way back. "Human" means it waits for their yes.
+1. plugin-check: the plugin from main on one throwaway Paseo. Running since 12-31 13:52 UTC. Nothing to undo.
+2. plugin-home, first part: a client paired only with home lists a worker's agent, opens the chat, sends, gets a reply.
+   The cheapest test that can sink the design. Then a second client paired with both, and each side dropped and restored.
+3. Stream probe on scratch: 2 MB request, 10 minute stream, cancel, a 50 MB transfer beside it, on broker and on plugin link.
+   Needed before previews or model traffic, not before the steps below.
+4. Show a worker that is away. Way back: revert. Human: it changes command output.
+5. plugin-mcp on scratch: one write lands once, a cut in a call, home down, an agent with no mission refused.
+6. plugin-panel on scratch: the sidebar view, home build and worker build.
+7. Home plugin on, live, read only. Way back: disable it. Human.
+8. One live worker, one lead on the plugin link, broker kept for the rest. Human (p-ask-switch).
+9. One subscription for each worker, doers too. On scratch first. Human for live.
+10. More views, one at a time. The app stays until the human retires it.
+
+### Legs that come over from mission/app
+Read each with `mission leg show mission/app <leg>`: the notes hold the human's words and the findings.
+The new lead makes them on its own road, and then tells mission/app through the project manager. App cuts its copies only then.
+- plugin-current with plugin-builder (answered), plugin-design (reviewed), plugin-check (running), plugin-home, plugin-mcp, plugin-panel, plugin-live.
+- p-ask-switch, p-live-panel, p-recover. This mission's road still has them as ask-switch, live-panel, b-move.recover.
+- Proposed with them, as they came from here on 12-23: p-b-move, p-smoke, p-rules-linked, p-proof, p-isolation with
+  p-accounts, p-hosts, p-iso-switch, p-iso-seen. Compare with the old legs here: do not keep two of one.
+- Streams parked here since 12-24: smoke.all, clean-home.inputs, b-move.cut.
+
+### What stays with mission/app
+Release 53, app-overlap, app-writers, release-main-drift, doers-in-list, engines, quality, upgrade-all, the DeepSeek builder and its
+quota check on Jan 4, and the app itself. migrate stays too, and p-recover waits on it: ask through the project manager.
+
+### Open questions for the human
+Ask each when its step comes near, with the proof. None is answered yet.
+- Show an away worker in command output? Pick: yes.
+- Leave AI accounts through home out of this rollout? Pick: yes.
+- A standalone Paseo as a worker? This page excludes it. Pick: not now.
+- Plugin on at live home, then on one worker with one lead switched (p-ask-switch)? Pick: yes, after steps 1 to 6.
+- The exact Start and Retire words for p-recover. See evidence app/parked/list.md: do not replay the old commits.
+
+### Branches and evidence
+- Builder's branch: m-app-d2, pushed by the builder. Its older tip 4b32f11d is kept as mission-app/d2-before-plugin.
+- Old tip of this mission, e732f685: branch plugin-paseo-1223. recover-wip 53ef3cc4 and isolation-wip ad233eb2 are for reference. Their isolation
+  changes are on main. mission-app/smoke 8d201e9a has the stricter matrix.
+- Evidence: plugin-design, plugin-check, app/smoke, app/parked, app/same-machines.
+- Traps: the scratch matrix needs a Paseo 0.22.3 server directory. The Doer line of the mission page names an agent that is gone.
+
+### The builder: can it come over?
+Its branch, commits and evidence can, as they are. Its registration cannot: Mission lets only the mission an agent was
+born in take or end it (src/mission/doer-cmds.ts, doer.adopt). So the clean way is:
+1. The builder finishes plugin-check for mission/app, pushes its branch and rests. The app lead checks the result.
+2. The new lead starts its own Claude Opus 5.6 builder, from main plus that branch, and gives it the next leg.
+3. The app lead stops the old builder. One plugin builder at a time, as Q87 A says.
+If the new lead is up before plugin-check ends, let that leg finish first.
+
 ## Transfer to mission/app, 2026-12-23
 
 This section supersedes the older progress notes below. The human approved b-cut
@@ -748,7 +854,8 @@ to publish code authorizes a change to live daemons.
   `bun run build` in app. After checks run `git push origin HEAD:main` at the root.
   Keep isolation-wip separate until its review and approval.
 
-## Start here
+## Start here, before 2026-12-31
+The handover at the top replaces this list.
 1. Read this file and the mission page.
 2. Read `mission ledger mission/app` and match transferred work to its new legs.
 3. Run `git log --oneline -10` and `git status --short`.
