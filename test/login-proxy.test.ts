@@ -152,9 +152,19 @@ openssl x509 -req -in leaf.csr -CA ca.pem -CAkey ca.key -days 1 -extfile leaf.ex
       body: json({ model, stream: true, instructions: "", input: [{ type: "message", role: "user", content: [{ type: "input_text", text: "hi" }] }] }),
       ...more,
     } as RequestInit);
+  /** What a new builder on this profile is told. It takes a new grant, which ends the sessions before it. */
+  const state = async (profile: string) => {
+    const res = await fetch(layer.url + "builder/check", {
+      method: "POST",
+      tls: { ca: readFileSync(join(kit, "layer-ca.pem")) },
+      headers: { authorization: "Bearer " + grant(kit, profile).ticket },
+    });
+    const { state, until } = (await res.json()) as { state: string; until?: string };
+    return until ? [state, Date.parse(until)] : [state];
+  };
   const kept = () => outcomes(kit).map((r) => [r.profile, r.login, r.outcome, r.reason, r.status]);
   const tokens = () => ({ a: got.a!.map((g) => g.token), b: got.b!.map((g) => g.token) });
-  return Object.assign(w, { kit, got, hosts, answer, assign, session, post, kept, tokens });
+  return Object.assign(w, { kit, got, hosts, answer, assign, session, post, state, kept, tokens });
 }
 
 const full = () => Response.json({ error: { type: "usage_limit_reached", message: "x", resets_in_seconds: 60 } }, { status: 429 });
@@ -300,4 +310,51 @@ real("real proxy: a caller that leaves is cancelled, for its own login", async (
   await until(() => outcomes(w.kit)[0]?.outcome);
   expect(w.kept()).toEqual([["p1", "a", "cancelled", undefined, 200]]);
   expect(w.tokens()).toEqual({ a: [account.a], b: [] });
+});
+
+// The proxy takes the windows out of a 429 and writes its own retry-after. So this shows that the provider's word gets here.
+const hour = 3_600_000,
+  used = (primary: number, at: number) => ({ "x-codex-primary-used-percent": String(primary), "x-codex-primary-reset-at": String(at / 1000), "x-codex-secondary-used-percent": "5" });
+const limit = (error = {}, headers = {}) => Response.json({ error: { type: "usage_limit_reached", message: "x", ...error } }, { status: 429, headers });
+for (const [what, answer, ms] of [
+  ["a 429 with its reset", (at: number) => limit({ resets_at: at / 1000 }), 5 * hour],
+  ["a 429 with no reset, for one hour", () => limit(), hour],
+  ["a 429 with its reset only in the headers", (at: number) => limit({}, used(100, at)), 5 * hour],
+  ["a good answer at 100 %", (at: number) => new Response(event("response.created", response("a")) + event("response.completed", response("a")), { headers: { "content-type": "text/event-stream", ...used(100, at) } }), 5 * hour],
+] as [string, (at: number) => Response, number][])
+  real("real proxy: a login is full after " + what, async () => {
+    const w = await world(),
+      at = Math.ceil((Date.now() + ms) / 1000) * 1000;
+    expect(await w.state("p1")).toEqual(["ready"]);
+    w.answer.a = () => answer(at);
+    await (await w.post(w.session("p1"))).text();
+    const near = async () => {
+      const [state, till] = await w.state("p1");
+      return state === "full" && Math.abs((till as number) - at) < 60_000;
+    };
+    for (let i = 0; i < 100 && !(await near()); i++) await Bun.sleep(100);
+    expect(await near()).toBe(true);
+    // This one the proxy rests until its reset, so the next answer is its own.
+    if (what === "a 429 with its reset") {
+      const now = await w.state("p1");
+      await (await w.post(w.session("p1"))).text();
+      expect(w.kept().at(-1)![3]).toBe("proxy-refused");
+      expect(await w.state("p1")).toEqual(now);
+    }
+    expect(await w.state("p2")).toEqual(["ready"]);
+  });
+
+real("real proxy: a good answer below 100 % ends full, and an error status does not make it", async () => {
+  const w = await world(),
+    at = Math.ceil((Date.now() + hour) / 1000) * 1000,
+    ok = (n: number) => () => new Response(event("response.created", response("a")) + event("response.completed", response("a")), { headers: { "content-type": "text/event-stream", ...used(n, at) } });
+  w.answer.a = ok(100);
+  await (await w.post(w.session("p1"))).text();
+  expect(await w.state("p1")).toEqual(["full", at]);
+  w.answer.a = ok(40);
+  await (await w.post(w.session("p1"))).text();
+  expect(await w.state("p1")).toEqual(["ready"]);
+  w.answer.a = () => new Response("x", { status: 500 });
+  await (await w.post(w.session("p1"))).text();
+  expect(await w.state("p1")).toEqual(["ready"]);
 });
