@@ -64,12 +64,15 @@ source at cee8deab and Paseo 0.22.3: they hold. F2 rests on search summaries of 
 
 ### Rollout order
 Each step has its proof and way back. "Human" means it waits for their yes.
-1. plugin-check: the plugin from main on one throwaway Paseo. Ran on 12-31 at 4e620a56 (branch m-app-d2, plugin at 894fd0d5): 29 rows ran,
-   1 failed, 1 not run. The independent review of that branch runs; until it is clear, it is not on main. Evidence plugin-check/result.md.
+1. plugin-check: the plugin from main on one throwaway Paseo. Done on 12-31 at b2a8d061, on main: 32 rows ran, 2 failed, 1 not run.
+   All 10 broken versions failed, as they must. Fable passed it on the second look. Evidence plugin-check/result.md and review-b2a8d061.md.
    - Works: install from git, restart, off and on, the desktop panel, lead tools and refusals, hooks. Beside the app nothing is told twice.
    - Failed: at phone width no menu opens the panel (index.client.tsx:6). The sidebar view of plugin-panel must mend it, with rows in place of
      terminal text: at 390 px the board shows under half its width (client/panel.tsx:89).
-   - For M3: a chat that only wears a lead's labels, with no birth tag, got its mission_log accepted. mission_note refused it.
+   - Failed: a chat that only wears a lead's labels, with no birth tag, may write a plain log line (src/mission/ctx.ts:347). mission_note refuses it.
+     Decide: ask level 1 for a plain log (server/core/who.ts:108), or change the words "read only" at who.ts:71. Pick: level 1. Row M3 needs it.
+   - Two low notes for the next change of scripts/ops-plugin.ts, from source and not run: name the page 127.0.0.1, not localhost, so the cookie of the run cannot
+     go to another listener (line 100); and put the good config back before the stop when a signal comes in the broken-config step (line 406).
    - For plugin-live: switch the plugin on first, then run mission-setup. Setup looks for the plugin's folder only (bin/setup-lib.ts:70),
      and a Claude lead with the plain stop hook is told the road reminder twice. The live hook was not read.
    - Low: the panel opens on the mission written last (server/view.ts:47), and the reminder shows as the human's message (server/plugin.ts:346).
@@ -147,7 +150,7 @@ The project manager is asking the human if it belongs in the first proof. Until 
 ### Legs that come over from mission/app
 Read each with `mission leg show mission/app <leg>`: the notes hold the human's words and the findings.
 The new lead makes them on its own road, and then tells mission/app through the project manager. App cuts its copies only then.
-- plugin-current with plugin-builder (answered), plugin-design (reviewed), plugin-check (ran, in review), plugin-home, plugin-mcp, plugin-panel, plugin-live.
+- plugin-current with plugin-builder (answered), plugin-design (reviewed), plugin-check (done), plugin-home, plugin-mcp, plugin-panel, plugin-live.
 - p-ask-switch, p-live-panel, p-recover. This mission's road still has them as ask-switch, live-panel, b-move.recover.
 - Proposed with them, as they came from here on 12-23: p-b-move, p-smoke, p-rules-linked, p-proof, p-isolation with
   p-accounts, p-hosts, p-iso-switch, p-iso-seen. Compare with the old legs here: do not keep two of one.
@@ -191,7 +194,7 @@ Ask each when its step comes near, with the proof. None is answered yet.
 - The exact Start and Retire words for p-recover. See evidence app/parked/list.md: do not replay the old commits.
 
 ### Branches and evidence
-- Builder's branch: m-app-d2, pushed by the builder. Its older tip 4b32f11d is kept as mission-app/d2-before-plugin.
+- Builder's branch: m-app-d2 at b2a8d061, all of it on main. Its older tip 4b32f11d is kept as mission-app/d2-before-plugin.
 - Old tip of this mission, e732f685: branch plugin-paseo-1223. recover-wip 53ef3cc4 and isolation-wip ad233eb2 are for reference. Their isolation
   changes are on main. mission-app/smoke 8d201e9a has the stricter matrix.
 - Evidence: plugin-design, plugin-check, app/smoke, app/parked, app/same-machines.
@@ -200,10 +203,9 @@ Ask each when its step comes near, with the proof. None is answered yet.
 ### The builder: can it come over?
 Its branch, commits and evidence can, as they are. Its registration cannot: Mission lets only the mission an agent was
 born in take or end it (src/mission/doer-cmds.ts, doer.adopt). So the clean way is:
-1. Done on 12-31: the builder finished plugin-check for mission/app, pushed its branch and rests. The app lead checks the result.
-2. The new lead starts its own Claude Opus 5.6 builder, from main plus that branch, and gives it the next leg.
+1. Done on 12-31: the builder finished plugin-check for mission/app, pushed its branch and rests. It is checked and on main.
+2. The new lead starts its own Claude Opus 5.6 builder from main and gives it the next leg.
 3. The app lead stops the old builder. One plugin builder at a time, as Q87 A says.
-If the new lead is up before plugin-check ends, let that leg finish first.
 
 ## Transfer to mission/app, 2026-12-23
 
