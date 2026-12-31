@@ -100,6 +100,11 @@ or later and npm.
    another account, or wait and are told to go on after the reset; agents on other models stay and notice nothing. No new agent
    of Mission starts on that model there before the reset. A model's weekly window in Paseo's usage reading counts the same way.
 
+   When a usage limit ends, a doer or a reviewer whose turn it stopped is told once to go on, also when Paseo closed it after an
+   idle hour. A doer needs a leg that it still works on. A reviewer needs a leg that waited for a check then and waits still.
+   One that ended its turn, was stopped, lost its leg or belongs to a parked mission is left alone. A reviewer is never moved.
+   While a doer waits for an end that its error states, its lead gets no recovery message about its legs. It gets one after it.
+
    A project's chat and a doer start as the lead does unless the config gives them words of their own: `"reporter"`
    (`<provider>/<model>`) and `"reporterMode"` for a new project chat (its effort is `"reporterThinking"`), and `"doer"`
    (`<provider>/<model>`), `"doerThinking"` and `"doerMode"` for a new doer. Without them the chat takes the lead's model and

@@ -3,6 +3,8 @@
 import { createHash } from "node:crypto";
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { capsule, createScope, operation } from "@tinkered/core";
+import { turnLimits } from "mission-core/accounts.ts";
 import type { Line, PortAgent } from "mission-core/types.ts";
 import { dependencies, needsWatch } from "../shared/review.ts";
 import type { MailPort } from "./mediator.ts";
@@ -44,6 +46,18 @@ function verified(rows: PortAgent[], key: string, role: string, worker: string) 
 const AGAIN_MS = 30 * 60_000, CUT_AGAIN_MS = 5 * 60_000;
 /** How often a doer at rest is looked at, whose leg the lead wrote on last. */
 const REST_MS = 10 * 60_000;
+/** How long after a stated end the word on a doer that waited for it still waits: the account keeper looks each minute, and tells it to go on itself. */
+const BACK_MS = 3 * 60_000;
+const limits = operation({ label: "review-watch.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) });
+const reads = capsule({ label: "review-watch", config: {}, exports: { limits } })({});
+/** Until when the lead hears nothing of a leg whose doer stopped on a usage limit that says when it ends, by doer. */
+async function waitsUntil(doers: PortAgent[], now: number): Promise<Map<string, number>> {
+  const agents = doers.filter(a => a.lastError && a.status !== "running" && a.busy !== true);
+  if (!agents.length) return new Map();
+  const live = await createScope({ capsules: [reads] }).ready;
+  try { return new Map((await live.run(reads.limits, { input: { agents, now } })).flatMap(l => (l.stated && l.agent ? [[l.agent, l.until + BACK_MS] as const] : []))); }
+  finally { await live.close(); }
+}
 /** told: what needs no word any more on a leg (about); there: the one whose worker was seen after it; ran: the one after which it worked. out: the sends that got no answer. */
 type Out = { id: string; key: string; agent: string; at: number; cut: boolean; legs: [slot: string, line: string][] };
 type Known = { told?: string; there?: string; ran?: string };
@@ -173,7 +187,15 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           if (had?.there !== row.id) known(slot).there = row.id;
           if (ran && had?.ran !== row.id) known(slot).ran = row.id;
         }
-        const actionable = cut ? group : active(same) ? [] : group.filter(news);
+        // a doer that waits for a stated end can do nothing before it, and neither can the lead: one word for all its legs, after it
+        const back = cut || active(same) ? new Map<string, number>() : await waitsUntil(group.flatMap(g => at(g.row.worker) ?? []), now());
+        const held = ({ slot, row, line }: typeof group[number]): boolean => {
+          const until = row.stopped === undefined ? back.get(row.worker) ?? 0 : 0;
+          // looked at again at the same moment for all its legs, so that they make one word when it goes on before its end
+          if (until > now()) due.set(slot + line, Math.min(until, (Math.floor(now() / REST_MS) + 1) * REST_MS));
+          return until > now();
+        };
+        const actionable = cut ? group : active(same) ? [] : group.filter(g => !held(g) && news(g));
         if (JSON.stringify(state.legs) !== before) {
           // a leg that is gone or done needs no memory
           for (const slot of Object.keys(state.legs)) if (slot.startsWith(key + "/") && ["done", undefined].includes(road.get(slot.slice(key.length + 1))?.state)) delete state.legs[slot];

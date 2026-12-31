@@ -128,6 +128,19 @@ test("limit reset queues one doer resume only after reset and retries a rejected
   expect(events[0].text).toContain("Mission doer");
 });
 
+test("a doer on a linked host that Paseo closed after an idle hour is told to go on once when its limit ended", async () => {
+  const w = onHost();
+  Object.assign(w.a, { status: "closed", busy: false, lastError: "usage limit reached|" + (now / 1000 + 30) });
+  w.f.full = false; w.f.target = 100;
+  await w.keeper().look();
+  expect(w.events).toEqual([]);
+  w.a.lastError = "usage limit reached|" + (now / 1000 - 5);
+  const k = w.keeper();
+  await k.look(); await k.look();
+  expect(w.events).toHaveLength(1);
+  expect(w.events[0]).toMatchObject({ name: "srv", to: id, opts: { steer: false } });
+});
+
 test("linked lead's doer requires exact current registration and host ledger", async () => {
   const { events, home, far, creds, ledger, keeper, dir, linked } = world("srv");
   creds.withdraw(id);

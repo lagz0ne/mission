@@ -497,7 +497,7 @@ export const planMoves = operation({
 
 /** A lead to tell to go on: it stopped on the usage limit of its account, and that limit has reset; or its login was
  *  refused, and works again. */
-export interface Resume { id: string; account: string; text: string; /** after a refused login: when the turn that worked there came */ worked?: number }
+export interface Resume { id: string; account: string; text: string; /** when the limit ended, by its own words */ end?: number; /** after a refused login: when the turn that worked there came */ worked?: number }
 
 /**
  * The leads to tell to go on where they are: a lead that is not running, whose last turn stopped on the usage limit,
@@ -507,10 +507,10 @@ export interface Resume { id: string; account: string; text: string; /** after a
  */
 export const planResumes = operation({
   label: "account.resumes",
-  depends: { accountRooms, cfg },
+  depends: { accountRooms, cfg, limitReset },
   run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; worked?: { id: string; at: number }[] }>): Resume[] => {
     const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
-    return input.leads.flatMap((lead) => {
+    return input.leads.flatMap((lead): Resume[] => {
       const r = d.accountRooms.run({ input: { model: modelNow(lead), usage: input.usage, now: input.now, limits: input.limits, ids } }).find((x) => x.id === lead.provider);
       if (!r || r.out || lead.status === "running") return [];
       if (REFUSED.test(lead.lastError ?? "")) {
@@ -524,7 +524,8 @@ export const planResumes = operation({
       if (model === "" && !LIMIT.test(lead.lastError ?? "")) return [];
       const text = `Mission: account ${r.id} is back (its ${model === "" ? "usage" : model} limit reset). Your last turn stopped on that limit: `
         + "read your road and the ledger, check where you stopped, then go on with your work.";
-      return [{ id: lead.id, account: r.id, text }];
+      const at = Date.parse(lead.updatedAt ?? "");
+      return [{ id: lead.id, account: r.id, text, ...(at && STATED.test(lead.lastError ?? "") ? { end: d.limitReset.run({ input: { text: lead.lastError ?? "", at } }) } : {}) }];
     });
   },
 });

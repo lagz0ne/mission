@@ -712,6 +712,15 @@ lead names it in that question.
 - Open: a controller with neither rotation nor a Codex watch in its config never tries a login, so on such a machine `--check` always says "The controller has no recent successful login check." (`probe`) and no chat can be moved there. Smith's controller has the rotation.
 - An older release does not know them: its rotation may move the agent again. End or wait for open moves before a way back.
 
+## Work goes on by itself when a stated usage limit ends (12-31, branch m-mediator-2-limit-resume; not installed)
+
+Seen live on 12-31: a doer and a reviewer stopped at 01:38 on a limit that ended at 03:40, and nobody told them to go on. Their lead got the same recovery message three times from 01:44 to 01:53.
+
+- Paseo closes an agent after an idle hour. It keeps the error of its last turn. The keeper of the accounts looked at no closed doer, and at no reviewer at all.
+- Now both are told once for each end (`resting`, `checking` in `server/doer-heal.ts`), also when Paseo closed the lead too. A closed doer and a reviewer are never moved.
+- No ledger line says which leg a reviewer checks. So it goes on only when a leg that waited for a check at its stop waits still, and none of those was cut.
+- The three messages were one for each leg, as each leg has a clock of its own. While the doer waits for a stated end the lead hears nothing of its legs, also not of returned work. Three minutes after the end it hears one word for all of them (`waitsUntil` in `server/review-watch.ts`).
+
 ## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
 
 Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three times in 8 minutes with nothing to recover: for its own leg line, again as the send got no answer though it had arrived, and once more after a restart of the controller.

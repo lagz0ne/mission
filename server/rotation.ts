@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { Asked, didNotGo, missedDoers, named, observeRecovery, ofMission, recover, releaseRecovery, resting, standing, Stays, stoppedOnAccount, takeBack, Unplaced, unsafe } from "./doer-heal.ts";
+import { Asked, didNotGo, missedDoers, named, observeRecovery, ofMission, reads, recover, releaseRecovery, resting, resumesOnly, standing, Stays, stoppedOnAccount, takeBack, Unplaced, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -229,7 +229,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       o.say?.(line);
     };
     // an agent that is gone, or is no lead or doer any more, needs no memory
-    for (const mark of told.keys()) if (mark.startsWith(key + "\n") && !agents.some((a) => mark === key + "\n" + a.id && ["lead", "doer"].includes(a.labels.role ?? ""))) told.delete(mark);
+    for (const mark of told.keys()) if (mark.startsWith(key + "\n") && !agents.some((a) => mark === key + "\n" + a.id && ["lead", "doer", "reviewer"].includes(a.labels.role ?? ""))) told.delete(mark);
     // it reads a file by the labels: a fault in it is that one agent's
     const mine = (a: PortAgent): boolean => {
       try { return ours(a); }
@@ -440,9 +440,9 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
     // Doers need more evidence than a lead. Use the same planners and host limits,
     // but keep their pending switches, resume messages and retries independent.
     const warn = missedDoers(c, name, key, port, memory, leads, [...planned, ...goOn], once);
-    const doers: PortAgent[] = [], hands = agents.filter(a => !mid.includes(a.id) && (a.labels.role === "doer" || stoppedOnAccount(a)));
-    const doerStays = (a: PortAgent, why: string): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} stays on ${a.provider}: ${why}`);
-    const doerFault = (a: PortAgent, what: string, e: unknown): void => once(a, `accounts: doer ${a.id.slice(0, 7)} on ${name} ${what}: ${wordsOf(e)}`, what + sameFault(wordsOf(e)));
+    const doers: PortAgent[] = [], hands = agents.filter(a => !mid.includes(a.id) && (a.labels.role === "doer" || reads(a) || stoppedOnAccount(a)));
+    const doerStays = (a: PortAgent, why: string): void => once(a, `accounts: ${a.labels.role} ${a.id.slice(0, 7)} on ${name} stays on ${a.provider}: ${why}`);
+    const doerFault = (a: PortAgent, what: string, e: unknown): void => once(a, `accounts: ${a.labels.role} ${a.id.slice(0, 7)} on ${name} ${what}: ${wordsOf(e)}`, what + sameFault(wordsOf(e)));
     const observed = (a: PortAgent) => observeRecovery(c, key, port, a, (line, over) => { if (over) { told.delete(key + "\n" + a.id); o.say?.(line); } else once(a, line); });
     if (!hands.length) return done;
     const check = await createScope({ capsules: [p] }).ready;
@@ -453,14 +453,14 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         try {
           const reason = resting(a);
           if (reason instanceof Unplaced && await warn(a, reason.message)) continue;
-          if (a.labels.role !== "doer") continue;
+          if (a.labels.role !== "doer" && !reads(a)) continue;
           // its labels first: what follows makes a path of them
-          const its = !named(a) || mine(a);
+          const its = !(named(a) || reads(a)) || mine(a);
           const [on] = its && a.provider ? await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } }) : [];
-          if (on?.out && a.status !== "closed") out.add(a.id);
+          if (on?.out && !resumesOnly(a)) out.add(a.id);
           // no usage and no limit known is not known: what was said is kept
           else if (on && !on.out && on.room !== null) room.add(a.id);
-          if (bornDoer(a.metadata?.mission) && await observed(a)) continue;
+          if ((bornDoer(a.metadata?.mission) || reads(a)) && await observed(a)) continue;
           if (its && named(a) && !await cleared(a, async () => {
             // the Codex watch moves no doer. One that it moved while it had no role, and that was adopted since, is known by the memory's own id
             return await takeBack(c, key, port, a, now(), (to, first) => { if (first) memory.didNotGo(key, a.id, to); memory.takesOut(key, a.id); }) || memory.failed(key, port, a);
@@ -484,7 +484,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
       const not = Object.fromEntries([...failed].map(([id, list]) => [id, [...list.map((x) => x.to), ...persons.get(id) ?? []]]));
       const propose = async (rows: PortAgent[], reports: PortUsage[], limits: Limit[], families: Record<string,string>, listed: Record<string,string[]> | null) => {
         const input = { leads: rows, usage: reports, now: now(), limits, bases: families, modes: listed, worked: memory.worked(key) };
-        const moves = await Promise.all(sides(rows, limits, not).map((s) => check.run(p.moves, { input: { ...input, ...s } })));
+        const moves = await Promise.all(sides(rows.filter((a) => !resumesOnly(a)), limits, not).map((s) => check.run(p.moves, { input: { ...input, ...s } })));
         return [...moves.flat(), ...await check.run(p.resumes, { input })];
       };
       const proposals = (await propose(doers, usage, known, bases, modes)).filter((x) => !unsure || !("to" in x));
@@ -530,7 +530,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           if ("to" in result) done.push(result);
           // a move that was asked for is not made yet: it may fail inside the daemon (cleared). A try after one that failed is said
           // by how it went
-          if (!("to" in result) || !memory.broke(key, a.id).some((b) => b.to === result.to)) o.say?.("accounts: doer " + a.id.slice(0,7) + " on " + name + ("to" in result ? " is asked to move from " + result.from + " to " + result.to : " is told to go on"));
+          if (!("to" in result) || !memory.broke(key, a.id).some((b) => b.to === result.to)) o.say?.("accounts: " + a.labels.role + " " + a.id.slice(0,7) + " on " + name + ("to" in result ? " is asked to move from " + result.from + " to " + result.to : " is told to go on"));
         } catch (e) {
           // a try after one that failed is said by how it went
           if (e instanceof Asked && "to" in proposal && memory.broke(key, a.id).some((b) => b.to === proposal.to)) continue;

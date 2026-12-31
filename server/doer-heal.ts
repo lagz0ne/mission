@@ -8,7 +8,7 @@ import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { LIMIT, MODEL_LIMIT, REFUSED, type Move, type Resume } from "mission-core/accounts.ts";
 import { assigned, doerSince, exactRoster, MAX_DOERS, ordered, slots as onPage } from "../shared/doer-slots.ts";
-import { dependencies, latest } from "../shared/review.ts";
+import { dependencies, isParked, latest } from "../shared/review.ts";
 import { crewBook, PARENT, placeOf, reviewersIn } from "../shared/crew.ts";
 import { spaceKey } from "../shared/far-lead.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
@@ -38,9 +38,11 @@ const short = (id: string) => id.slice(0, 7);
 /** Do its labels name a mission? Before anything makes a path of them. */
 export const ofMission = (a: PortAgent) => !!a.labels.project && !!a.labels.mission && MISSION.test(keyOf(a));
 export const named = (a: PortAgent) => a.labels.role === "doer" && ofMission(a);
+/** A reviewer of a mission. It is told to go on after a usage limit, and never moved. */
+export const reads = (a: PortAgent) => a.labels.role === "reviewer" && ofMission(a);
 const tagged = (a: PortAgent) => {
   const tag = tagOf(a);
-  return !!a.workspaceId && tag?.workspace === a.workspaceId && tag.key === keyOf(a) && tag.role === "doer";
+  return !!a.workspaceId && tag?.workspace === a.workspaceId && tag.key === keyOf(a) && tag.role === a.labels.role;
 };
 
 /** A recovery refusal about the doer itself, unlike a wait for room or a turn. */
@@ -65,7 +67,7 @@ export function missedDoers(c: Config, name: string, host: string, port: PaseoPo
       return l.status !== "closed" && !!p && !!s && s !== "reporter" && pageHand(a, p, s, pageHands(c, p, s), true);
     });
     if (!lead) return false;
-    const text = "Doer " + short(a.id) + " stopped on its account. Account recovery cannot resume it because " + why + ".";
+    const text = (reads(a) ? "Reviewer " : "Doer ") + short(a.id) + " stopped on its account. Account recovery cannot resume it because " + why + ".";
     const prefix = "accounts: " + keyOf(lead) + " on " + name + ": ";
     if (state === "new") {
       once(lead, prefix + text, a.id + "/" + failure);
@@ -84,6 +86,9 @@ export function missedDoers(c: Config, name: string, host: string, port: PaseoPo
 }
 
 const cancelled = (a: PortAgent) => /\b(?:cancelled|canceled|interrupted|stopped by|aborted)\b/i.test(a.lastError ?? "");
+const limitStop = (a: PortAgent) => !cancelled(a) && [LIMIT, MODEL_LIMIT].some(re => re.test(a.lastError ?? ""));
+/** Only told to go on where it is, never moved: a reviewer, and one that Paseo closed after an idle hour, which keeps the error of its last turn. */
+export const resumesOnly = (a: PortAgent) => a.status === "closed" || reads(a);
 const accountStop = (a: PortAgent) => !cancelled(a) && [LIMIT, MODEL_LIMIT, REFUSED].some(re => re.test(a.lastError ?? ""));
 
 export const stoppedOnAccount = (a: PortAgent) => (a.status === "error" || a.status === "idle") && a.busy === false && !a.asks?.length && accountStop(a);
@@ -92,37 +97,45 @@ export const stoppedOnAccount = (a: PortAgent) => (a.status === "error" || a.sta
 export function resting(a: PortAgent): string | Unplaced {
   if (a.asks?.length) return "it waits on an answer to a permission or a question";
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(a.id)) return new Unplaced("its id does not read");
-  if (!named(a)) return new Unplaced("its labels do not name it as a doer of a mission");
+  if (!named(a) && !reads(a)) return new Unplaced("its labels do not name it as a doer of a mission");
   if (keyOf(a).endsWith("/reporter")) return new Unplaced("the project chat has no doers");
   if (!tagged(a)) return new Unplaced("its birth tag does not say that it is a doer of " + keyOf(a) + " in the workspace it has");
   if (!a.mode || !a.provider) return new Unplaced("its mode or its account is not known");
-  if (a.status === "running") return "";
-  if (a.status !== "error" && a.status !== "idle") return "its state is " + a.status;
+  if (a.status === "running") return reads(a) ? "it works" : "";
+  if (a.status !== "error" && a.status !== "idle" && !(a.status === "closed" && limitStop(a))) return "its state is " + a.status;
   if (a.busy !== false) return "its daemon does not say that it is at rest";
   if (cancelled(a)) return "its last turn was cancelled, so it does not go on by itself";
   if (!accountStop(a)) return "it is at rest, and its last turn did not stop on its account: it moves when a turn of it runs, or stops on that";
+  if (reads(a) && !limitStop(a)) return "its last turn did not stop on a usage limit";
   return Number.isFinite(Date.parse(a.updatedAt ?? "")) ? "" : "when its last turn stopped is not known";
 }
 /** What a doer that was moved goes on with. A doer without a leg has its lead's last order (server/interrupt.ts says the same). */
 export const YOURS = "Continue only unfinished, unblocked work still assigned to your id, by a leg or by your lead's last order. Stop if ownership changed. Report blockers and proof to your lead.";
+const CHECKS = "Finish only the check that your lead gave you, when its leg still waits for a check. Stop if that leg was cut, went back or is accepted. Give your verdict to your lead.";
 export const candidate = (a: PortAgent) => resting(a) === "";
+
+/** The live leads of a mission. For a word to go on (stays) one that Paseo closed after an idle hour is its lead still, when no other is there: it opens again at the next message. */
+const leadsOf = (ours: Seen[], stays: boolean) => {
+  const all = ours.filter(r => r.labels.role === "lead" && r.status !== "archived"), live = all.filter(r => r.status !== "closed");
+  return stays && !live.length ? all : live;
+};
 
 /** The proof that this agent is a doer of its mission that may go on now, or no: what is missing. Who its doers are is
  *  proven by what is current at home, beside labels, birth tags and credentials: the book of places (shared/crew.ts) when the
  *  mission has one, else the ledger's own lines (a start, an adopt, a worktree). A page is read only for a doer from before both:
  *  the clone at home of a lead on a host is as old as its last pull, and no start writes the Doer line. */
-function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: string; space: "" | "lead" | "own" | "book" } | { no: string; wait: boolean } {
+function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[], stays = false): { stamp: string; space: "" | "lead" | "own" | "book" } | { no: string; wait: boolean } {
   const no = (why: string, wait = false) => ({ no: why, wait });
   const key = keyOf(a), p = a.labels.project!, s = a.labels.mission!;
   const project = c.projects[p];
   if (!project) return no("the config names no project " + p);
   if (rows.filter(r => r.id.slice(0,7) === a.id.slice(0,7)).length !== 1) return no("an agent with its id is listed more than once");
   const ours = rows.filter(r => keyOf(r) === key);
-  const leads = ours.filter(r => r.labels.role === "lead" && r.status !== "closed");
+  const leads = leadsOf(ours, stays);
   const lead = leads[0], birth = tagOf(lead);
   if (!lead) return no(key + " has no live lead", true);
   if (leads.length !== 1 || rows.filter(r => r.id === lead.id).length !== 1) return no(key + " has more than one live lead", true);
-  if (!["idle","running"].includes(lead.status)) return no("the state of its lead " + short(lead.id) + " is " + lead.status, true);
+  if (!["idle", "running", ...(stays ? ["closed"] : [])].includes(lead.status)) return no("the state of its lead " + short(lead.id) + " is " + lead.status, true);
   if (birth?.key !== key || (birth.role ?? "lead") !== "lead" || !lead.workspaceId || birth.workspace !== lead.workspaceId) return no("the birth tag of its lead " + short(lead.id) + " is not that of the lead of " + key + " in the workspace it has");
   const tokens = tokenStore(leadTokensFile(c.ledgerDir)), far: Lead[] = [];
   tokens.has(b => { if (b.mission === key) far.push(b); return false; });
@@ -130,7 +143,7 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   if (tokens.held(b => b.mission === key).length) return no("a start or a move of its lead is not finished", true);
   if (far.length > 1 || (remote ? (remote.agentId !== lead.id || remote.serverId !== lead.host || lead.host === "home") : lead.host !== "home")) return no("the token of its lead does not name the lead that is there");
   const grants = doerCredentials(c.ledgerDir).assignments(key);
-  const team = ours.filter(r => r.labels.role === "doer" && (r.host === "home" || r.status !== "closed"));
+  const team = ours.filter(r => r.labels.role === "doer" && (r.host === "home" || r.status !== "closed" || r === a));
   const slots = ordered(team.map(r => ({ id: r.id, created: doerSince(r) })));
   if (!team.includes(a) || slots.length !== team.length) return no("a doer of " + key + " is listed more than once");
   if (team.length > MAX_DOERS) return no(key + " has more than " + MAX_DOERS + " doers");
@@ -225,6 +238,27 @@ function assignment(c: Config, a: Seen, rows: Seen[], lines: Line[]): { stamp: s
   return { stamp: hash([slots, task, lead.id, host, a.cwd, a.workspaceId, remote?.at, grants, place]), space: !remote || a.host !== lead.host ? "" : !own ? "lead" : place ? "book" : "own" };
 }
 
+/** The proof that this reviewer has its place in the mission, and that a leg which waited for a check when it stopped waits still. No line
+ *  says which leg it checks: with one of those cut since, it may be that one, and its lead decides. */
+function checking(c: Config, a: Seen, rows: Seen[], lines: Line[]): ReturnType<typeof assignment> {
+  const no = (why: string, wait = false) => ({ no: why, wait }), key = keyOf(a), p = a.labels.project!, s = a.labels.mission!;
+  if (!c.projects[p]) return no("the config names no project " + p);
+  if (rows.filter(r => r.id === a.id).length !== 1) return no("an agent with its id is listed more than once");
+  const leads = leadsOf(rows.filter(r => keyOf(r) === key), true), lead = leads[0];
+  if (!lead || leads.length > 1 || tagOf(lead)?.key !== key) return no(key + (leads.length > 1 ? " has more than one lead" : " has no lead"), true);
+  if (isParked(lines)) return no("its mission is parked", true);
+  const said = lines.findLast(l => l.kind === "step" && l.stream === "-" && String(l.text).startsWith("decided: reviewer " + a.id + " "));
+  if (said && String(said.text).startsWith("decided: reviewer " + a.id + " stop:")) return no("the ledger says it was stopped");
+  const places = crewBook(launchStore, c.ledgerDir, { p, s }, blocked, "reviewer").look(), place = typeof places === "string" ? undefined : placeOf(places, a.id);
+  if (!place || place.state !== "live" || place.workspaceId !== a.workspaceId || place.serverId !== (a.host === "home" ? "" : a.host)) return no("it has no place as the reviewer of " + key);
+  const waits = (l?: Line) => l?.state === "now" && (l.review === "ready" || /^ready for check [a-f0-9]{7,64}\b/i.test(String(l.text)));
+  const stop = Date.parse(a.updatedAt ?? ""), then = lines.filter(l => !(Date.parse(String(l.t)) > stop)), names = new Set(lines.flatMap(l => (l.kind === "leg" && typeof l.leg === "string" ? [l.leg] : [])));
+  const had = [...names].filter(n => waits(latest(then, n))), cut = had.find(n => latest(lines, n)?.state === "cut");
+  if (cut) return no("leg " + cut + " was cut, and it may be the one that it checks", true);
+  const still = had.filter(n => waits(latest(lines, n)));
+  return still.length ? { stamp: hash([still, lead.id, a.cwd, place]), space: "" } : no("no leg that waited for a check when it stopped waits for one now", true);
+}
+
 /** The legs that say this doer has work now, each with its line; a string: why none does, "" when none names it. from: only a
  *  line after the doer's last stop gives it a leg; what a leg waits on, and whether that is done, is of the whole road. */
 function legs(work: Line[], from: number, id: string, by: string): [string, number][] | string {
@@ -292,7 +326,7 @@ export async function releaseRecovery(c: Config, a: PortAgent, event: string) {
 export async function observeRecovery(c: Config, host: string, port: PaseoPort, a: PortAgent, say: (s: string, over: boolean) => void) {
   if (!MISSION.test(keyOf(a)) || !born(a)) return false;
   const marker = receiptPath(c,a), pending = marker + ".tmp";
-  const info = "accounts: doer " + a.id.slice(0,7) + " of " + keyOf(a) + " on " + host;
+  const info = "accounts: " + a.labels.role + " " + a.id.slice(0,7) + " of " + keyOf(a) + " on " + host;
   let why = "recovery unconfirmed. Check the original daemon's provider and queue against " + pending + " before any retry.";
   try {
     const text = launchStore.read(pending);
@@ -369,7 +403,7 @@ export async function standing(c: Config, routes: Route[], host: string, id: str
 
 function born(a: PortAgent) {
   const tag = tagOf(a);
-  return a.labels.role === "doer" && tag?.role === "doer" && tag.key === keyOf(a) &&
+  return (a.labels.role === "doer" || a.labels.role === "reviewer") && tag?.role === a.labels.role && tag.key === keyOf(a) &&
     !!a.workspaceId && tag.workspace === a.workspaceId;
 }
 
@@ -416,14 +450,15 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     return a && identity(a) === identity(original) ? a : blocked("it changed while it was looked at");
   };
   const proof = (a: Seen, all: Seen[]) => {
-    const task = assignment(c, a, all, read());
+    const task = reads(a) ? checking(c, a, all, read()) : assignment(c, a, all, read(), !("to" in proposal));
     if ("no" in task) return task.wait ? blocked(task.no) : refused(task.no);
     return task;
   };
   const all = await snapshot(), a = find(all), task = proof(a, all);
   const episode = hash([key, host, id, a.createdAt, a.provider, a.workspaceId,
     // An out episode ends when a turn takes a message; a refreshed update time alone is the same episode.
-    a.status === "running" ? turn(a) : [a.lastError, a.lastUserMessageAt ?? null]]);
+    // Paseo counts no message of an agent there, so the same words on a later day are told apart by the end that they state.
+    a.status === "running" ? turn(a) : [a.lastError, a.lastUserMessageAt ?? null, ...("end" in proposal && proposal.end ? [proposal.end] : [])]]);
   // The message id of a move: Paseo takes each id once, so another account in the same turn has another one, and so has each try after
   // one that failed (that one's id is in it). Asked again with nothing sent between, it is the same. A word to go on: one for each episode
   const eventOf = (receipt: string | null) => {
@@ -482,8 +517,8 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
     try {
       unsent();
       if (task.stamp !== proof(me, fresh).stamp) return blocked("its work changed while it was looked at");
-      const text = "Mission doer account recovery for " + key + ". Recheck your road, ledger, current instructions and worktree. "
-        + YOURS;
+      const text = "Mission " + a.labels.role + " account recovery for " + key + ". Recheck your road, ledger, current instructions and worktree. "
+        + (reads(a) ? CHECKS : YOURS);
       if ("to" in plan && !port.switchProvider) return blocked("its daemon gives no switch");
       // Exclusive create and fsync of both file and directory before the RPC.
       // If the process dies anywhere up to receipt commit, the intent remains.
