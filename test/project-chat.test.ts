@@ -112,7 +112,9 @@ for (const core of [true, false]) {
       expect(prompt).toContain("Do not ask again what a lead has pinned (mission pin p/<slug>): name the mission. What the human took off stays off.");
       // 2600 before the words on a decision (shared/decisions.ts, the human's order of 12-28)
       // 3900 before the two hidden lines (shared/hidden-lines.ts, the human's word of 12-28)
-      expect(prompt.length).toBeLessThan(4400);
+      // 4400 before the manager owned progress (the human's role model, 12-31 00:45 UTC). The lead text gave up more than this
+      // took: test/roles.test.ts holds the four texts together to their old length
+      expect(prompt.length).toBeLessThan(5700);
       if (resumed) {
         expect(prompt).toContain("Resume");
         expect(prompt.indexOf("mission board p")).toBeLessThan(prompt.indexOf(page));

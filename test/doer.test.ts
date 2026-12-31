@@ -27,23 +27,23 @@ describe("the rules of a mission name one doer", () => {
     for (const mail of [undefined, 15]) {
       const core = rulesLead({ ...v, mail }), app = await appRules({ ...v, mail });
       expect(app).toBe(core);
-      expect(core).toContain("\nYour lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.\nWrite its id on the page: Doer: <id> (<date>).\n");
+      expect(core).toContain("\nYour lead on another host: mission_doer starts your doers on this host, as at home: up to five, each after the first in its own worktree there.\nStart with one doer and write its id on the page. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>.");
       expect(core).toContain("Only registered Mission doers own implementation, validation, fixes and shipping.");
       expect(core).not.toMatch(/solo|switch when|both modes/i);
       expect(core).not.toContain("Do a change yourself");
-      expect(core).toContain("Delegate even small fixes");
+      expect(core).toContain("Never implement, investigate or fix it yourself, not even a small fix.");
       expect(core).toContain("Queue routine changes for the next checkpoint");
       expect(core).toContain("Only you mark a leg done");
       expect(core).toContain("Never substitute a session subagent");
-      expect(core).toContain("Verify its live Mission doer role, mission key and id before reporting a handoff.");
+      expect(core).toContain("Verify its live Mission doer role, mission key and id before you brief it or report a handoff.");
       expect(core).not.toContain("try an authorized alternative");
       expect(core).toContain("Never report a job as running without a live owner.");
       // round 3 (the human 12-21 13:15, from Claude Code Projects): the five-part brief, corrections on the page, reports only on ship or block
       expect(core).toContain("\nBrief it once, from the page, in five parts: what the mission is for; where the work happens (worktree, branch, ship);\n");
       expect(core).toContain("\nWrite each correction from the human on the page too, so a later doer starts with it.\n");
-      expect(core).toContain("\nReport only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report: what shipped, what broke, what changed. Nothing new: only the end line.\n");
+      expect(core).toContain("\nReport only when a leg ships, a thing is blocked or the human must decide. Outside the block say only what is new since the last report. Nothing new: only the end line.\n");
       expect(core).not.toContain("Batch routine news into one report per turn.");
-      expect(core).toContain("\nOn resume read the Doer: line and mission ledger gamma/busy. Treat past workflow choices as history. Match the doer id to a live agent before you brief it.\n");
+      expect(core).toContain("\nOn resume read the Doer: line and mission ledger gamma/busy. Treat past workflow choices as history.\n");
       expect(core).toContain("\nEnsure verified work ships. On retirement stop each live doer, then log each open stream the stops did not log.\n");
       // slice 5 (roles-build): the doer's controls and grants, started by mission doer, on to the next ready leg in the same turn
       expect(core).toContain("\nRun it with the mission_doer tool; your shell may not. Each action writes a decided: note.\n");

@@ -46,7 +46,7 @@ test("the lead rules say it, the same in both cores: one doer, a second with a r
   await live.close();
   const core = rulesLead(v);
   expect(app).toBe(core);
-  expect(core).toContain("\nStart with one doer. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>; third: <id> (<date>) <why>. Go on with fourth: and fifth:.\n");
+  expect(core).toContain("\nStart with one doer and write its id on the page. Each additional doer needs its own worktree and a reason: Doer: <id> (<date>); second: <id> (<date>) <why>. Go on with third:, fourth: and fifth:.\n");
   expect(core).toContain("\nReuse an idle doer. A closed turn can still occupy a slot. Before replacement, reconcile its work, stop it through mission_doer and record the new id on the page.\n");
 });
 

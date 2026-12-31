@@ -31,7 +31,7 @@ for (const core of ["app", "plugin"]) {
       expect(prompt).toContain("validation");
       expect(prompt).toContain("Never substitute a session subagent");
       expect(prompt).toContain("leave new implementation unassigned");
-      expect(prompt).toContain("ask leg for access");
+      expect(prompt).toContain("open one ask leg for a builder");
       expect(prompt).toContain("Only you mark a leg done");
       expect(prompt).toContain("Claude auto or explicit auto-review");
       expect(prompt).toContain("Codex auto means Default Permissions");

@@ -13,7 +13,7 @@ import { buildWorld, NOW, ROOT, settle, STATE, worldConfig } from "./world.ts";
 
 const K = "gamma/solo";
 const WAITS = "  mission leg " + K + " <leg> next \"<what>\" --waits <ask leg>\n";
-const RECALL = "Show one piece of proof. Save it with mission note " + K + " <ask leg> \"evidence: <path>\".\n";
+const RECALL = "Save one piece of proof with mission note " + K + " <ask leg> \"evidence: <path>\".\n";
 
 describe("recall: a question to the human can be read cold", () => {
   test("the lead rules carry the recall line right after the --waits line, in the binary and in the plugin core", async () => {

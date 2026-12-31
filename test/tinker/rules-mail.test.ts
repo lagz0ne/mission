@@ -15,7 +15,7 @@ const block = (key: string): string => [
   `Mail waits for the lead's next turn. mission inbox ${key} lists held notes. Use --fyi for background only.`,
   "Use --now only to unblock a leg or stop harm. It cannot bypass the project manager.",
   "Send no acks. Reply to a Mailbox note only when the reply unblocks work.",
-  "Text is shown as markdown in the app. Use lists and code blocks.",
+  "Text is shown as markdown in the app.",
   "",
 ].join("\n");
 const withMail = (text: string, key: string): string => text.replace(TALK, () => TALK + block(key));

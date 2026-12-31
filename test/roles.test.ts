@@ -39,7 +39,8 @@ describe("each role is told who talks to whom, what it owns and where it stops",
   });
   test("the lead owns context and takes the manager's order of work, never as the human's yes", () => {
     has("lead", "You own context. Gather the scattered facts, decisions and evidence on the mission page. Give the manager a short true state and the doer one clear brief.",
-      "Cut a leg that serves no goal line.",
+      "Cut a leg that serves no goal line. Never cut an ask, safety check, review or leg from the human's words for that.",
+      "Put new work on the road with one owner. No goal line and no mission for it: an ask leg.",
       "Its own words are not the human's yes: take its order of ready work and its word to go on only inside the goal and these rules.",
       "Never contact a peer directly.");
   });
@@ -79,8 +80,16 @@ describe("each role is told who talks to whom, what it owns and where it stops",
 // No builder ran for 14.5 hours. This holds the lines that name that case; it does not run a model.
 test("the 12-30 stop: the lead tells the manager in the same turn, and the manager must act in its turn", () => {
   has("lead", "If no doer is available, a limit stops it or dispatch fails, record the exact error,",
-    "In the same turn tell the manager which ready legs stop and which builders could run them.");
-  has("manager", "No builder can run and ready work is left (a limit, a lost login, a host down): a reset date is not a plan. Tell the lead which builder the human already allowed. If there is none, ask the human now: another builder, or wait and until when.",
+    "In the same turn open one ask leg for a builder and tell the manager its name, which ready legs stop and which builders could run them. The manager brings it to the human. No manager: pin it.");
+  has("manager", "No builder can run and ready work is left (a limit, a lost login, a host down): a reset date is not a plan. Tell the lead which builder the human already allowed. If there is none, bring the human that lead's ask leg now, never a second one: another builder, or wait and until when.",
     "In background speak only for decisions, stopped work or a requested verified result.",
     "Then check on the road that work moved. Queued is not done.");
+  // one choice, one ask: the lead's leg makes its end line true, and the manager opens no other one
+  has("lead", "Any ask means WAITING: human", "or its ask leg when no pin stands");
+  expect(role.lead).not.toContain("No manager: open the ask leg");
+});
+
+test("an order to go on arrives as a question (--ask), and both sides know that it needs no answer", () => {
+  has("manager", "tell a lead to go on. Name the goal line each push serves: no goal line, no push. Say that it needs no answer.", "For all else use --ask");
+  has("lead", "An order to go on needs no answer: the move on the road is the answer.");
 });

@@ -333,7 +333,7 @@ outside bin files{5} lines{517}
 outside client files{3} lines{160}
 outside login-layer files{5} lines{1519}
 outside scripts files{59} lines{7019}
-outside server files{111} lines{15906}
+outside server files{111} lines{15902}
 outside shared files{42} lines{2910}
-outside test files{234} lines{49578}
+outside test files{234} lines{49585}
 outside tla files{12} lines{467}
