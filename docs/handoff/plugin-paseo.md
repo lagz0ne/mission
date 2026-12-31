@@ -27,6 +27,8 @@ full rights (docs/research/controller.md, option D). The page of this mission is
 ### Decided
 - Q87, the human, 12-31 13:50 UTC: A. One Claude Opus 5.6 builder does the plugin work, now. DeepSeek keeps the other app
   work. The answer enables nothing live and does not replace the app.
+- Reports made while home is away, the human, 12-31: "If that happened, then it's the role of the manager". Read as: no queue on the worker;
+  the project manager at home asks the lead when the link is back and settles it against the ledger.
 
 ### Review of the design (Fable 5.2, read only, 12-31): sound with changes
 Whole text: evidence plugin-design/review.md, beside the design as reviewed. The app lead read F1 and F3 to F8 in the
@@ -71,7 +73,7 @@ Each step has its proof and way back. "Human" means it waits for their yes.
    - Low: the panel opens on the mission written last (server/view.ts:47), and the reminder shows as the human's message (server/plugin.ts:346).
    - 14 gaps against release 52, in order, in plugin-check/gaps.json. First: answer a question, open lead and doers, missions of all projects, linked hosts.
    - Not proven: a real Claude or Codex session, linked hosts, push notices, the phone app, release 52's own binary.
-2. Worker to home, the core: rows M1, M2 and H4 on two throwaway Paseos, before anything else is built. The human, 12-31, on this proof:
+2. Worker to home, the core: rows M1, M2, H4, then M5 on two throwaway Paseos, before anything else is built. The human, 12-31, on this proof:
    "The point is backward communication". It needs no paired client. Broker path and plugin link, on the link for leads only.
 3. plugin-home, row H3: a client paired only with home lists a worker's agent, opens the chat, sends, gets a reply.
    It can sink the shape of the views. Then a second client paired with both, and each side dropped and restored.
@@ -103,9 +105,15 @@ Rules, for each row:
 - M2 Home down: a clear refusal, never a false "saved". Home back: the next call works with no restart.
   Known from source, not run: with the link down a new call is refused and kept nowhere ("home disconnected, call not sent", server/mission-link.ts;
   the broker answers 503 after 2 s, server/broker.ts:21). Only a call already sent is held, in memory, for up to 120 s.
-  So a report made while home is away arrives only if the agent tries again. Prove that as it is. Build no queue: that is an open question for the human.
+  So a report made while home is away arrives only if the agent tries again. Prove that as it is.
+  Build no queue on the worker. The human, 12-31, asked if a worker should keep such reports: "If that happened, then it's the role of the manager". Row M5.
 - M3 Each call is recorded under its own agent. A doer cannot act as lead, a lead cannot write on another mission,
   a manager reaches its own project only, and a retired agent is refused.
+- M5 The manager settles what is missing. Cut a worker while its lead reports, then bring it back. The project manager at home notices the silence, and when the
+  link is back it asks the lead there what did not arrive and compares that with the ledger. Then every missing report is in the ledger once. Step 2 of the rollout, after M1, M2 and H4.
+  Try three cases: a call that was refused, a call whose answer was lost but whose line did land (it must not be written twice), and two leads on that worker.
+  The broken version: the manager does not ask, and the row must fail. The manager must see silence as silence, not as "no lead": today that is one
+  stderr line (F4, row H5). The wake by time is goal-loop of mission/mediator-2: ask for its state through the project manager, do not build a second one.
 - M4 Evidence made on the worker opens from home, and its sha256 matches the ledger. Not built: only host, path and sum come home (server/remote-check.ts:68).
 
 **plugin-home**
@@ -151,7 +159,6 @@ Ask each when its step comes near, with the proof. None is answered yet.
 - Leave AI accounts through home out of this rollout? Pick: yes.
 - A standalone Paseo as a worker? This page excludes it. Pick: not now.
 - Plugin on at live home, then on one worker with one lead switched (p-ask-switch)? Pick: yes, after steps 1 to 7.
-- A report made while home is away: should the worker keep it and deliver it later? The project manager asks this one. No build before the answer.
 - A project manager on a worker: in the first proof or not? The project manager asks this one.
 - The exact Start and Retire words for p-recover. See evidence app/parked/list.md: do not replay the old commits.
 
