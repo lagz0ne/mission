@@ -27,9 +27,10 @@ After both reviews the human approved Q2 A on `mission/new-feature.build` at 202
 
 Written 2026-12-30 by d3919e12-e786-4ed8-908d-e845f65e29ea. Repo: `.` on `m-new-feature`.
 Mission page: `docs/handoff/new-feature.md` above. Leads so far: none before this lead. Do not resume prior leads.
-Doer: 6c4a2cb1-76ce-4622-8ea0-9812544d04df (2026-12-30).
+Doer: d79efd0f-3c12-4fe8-bf09-fa82f5a0e206 (2026-12-31).
 Reviewer: 52fbf4e2-9165-4b48-87fc-3c2a1399831e (2026-12-31).
 The human chose Opus high as doer. The human then said "Switch astra to fable": Fable high replaced Astra as reviewer.
+The first doer, 6c4a2cb1, was stopped on 2026-12-31 when its account was full. The new one is also Opus high.
 Astra's review files are in the evidence folder named on leg block-state.
 
 ## Done
@@ -40,7 +41,7 @@ Block-state passed Fable review at `3cd4ac52`. Opus ships it with isolate. Real 
 Isolate passed Astra review at `e5f4a90f`. The human's three fixes cover reassignment, grant order and flock on both sides.
 
 ## Next steps
-1. Ship block-state with isolate. Verify both on main before route.
+1. Ship block-state with isolate. First compare the red repo tests with a clean origin/main install. Verify both on main before route.
 2. For route, see the archive evidence on that leg. Verify both CLIProxyAPI 8.1.40 hashes in `login-layer/prepare.sh`.
 3. Capture outcomes in route, enforce profile selection in profiles, expose counts in stats and verify before ship.
 
