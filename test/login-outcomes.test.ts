@@ -157,6 +157,9 @@ for (const [what, answer, ending] of [
     await until(() => outcomes(w.d)[0]?.outcome);
     expect(w.kept()).toEqual([["p1", "a", ...ending]]);
     expect([w.got.a, w.got.b]).toEqual([["gpt-5.4"], []]);
+    // One row for its start and one for its end, also when more goes wrong after that.
+    await Bun.sleep(100);
+    expect(readFileSync(w.file(), "utf8").trim().split("\n")).toHaveLength(2);
   });
 
 test("outcome of a request that the proxy never answers: down, no first byte, silence, or no login picked", async () => {
@@ -214,8 +217,10 @@ test("outcome of a caller that leaves: cancelled before the answer and in it, co
   await leave(() => new Promise<Response>(() => {}), "", 1);
   await leave(() => stream(created, silence), "response.created", 2);
   await leave(() => stream(created, event("response.completed"), silence), "response.completed", 3);
-  expect(w.kept().map((r) => r[2])).toEqual(["cancelled", "cancelled", "completed"]);
-  expect(totals(w.d)).toEqual({ forwarded: 3, failed: 0, rejected: 0 });
+  // This one leaves while more waits for it than it reads, so the layer is not waiting for the proxy.
+  await leave(() => stream(created, (": " + "x".repeat(1 << 20) + "\n").repeat(24), silence), "response.created", 4);
+  expect(w.kept().map((r) => r[2])).toEqual(["cancelled", "cancelled", "completed", "cancelled"]);
+  expect(totals(w.d)).toEqual({ forwarded: 4, failed: 0, rejected: 0 });
 });
 
 test("outcome: retries inside the proxy count once, for the profile that asked", async () => {
