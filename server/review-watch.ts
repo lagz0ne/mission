@@ -4,8 +4,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { capsule, createScope, operation } from "@tinkered/core";
-import { turnLimits } from "mission-core/accounts.ts";
-import type { Line, PortAgent } from "mission-core/types.ts";
+import { GO_LIMIT, turnLimits } from "mission-core/accounts.ts";
+import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 import { dependencies, needsWatch } from "../shared/review.ts";
 import type { MailPort } from "./mediator.ts";
 
@@ -70,13 +70,19 @@ const BACK_MS = 3 * 60_000;
 const NEAR_MS = 5 * 60 * 60_000;
 const limits = operation({ label: "review-watch.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) });
 const reads = capsule({ label: "review-watch", config: {}, exports: { limits } })({});
-/** The doers that stopped on a usage limit that says when it ends: until when the word on their legs waits, that end, and if it is far from the stop. */
-type Rest = { until: number; end: number; far: boolean };
-async function waitsUntil(doers: PortAgent[], now: number): Promise<Map<string, Rest>> {
-  const agents = doers.filter(a => a.lastError && a.status !== "running" && a.busy !== true);
+/** The doers that stopped on a usage limit that says when it ends: until when the word on their legs waits, that end, and if it is far from the stop. near: that end was counted from
+ *  the stop and can be up to an hour late, so the same one can read a little differently after the next stop. */
+type Rest = { until: number; end: number; far: boolean; near: boolean };
+/** The time of the row that the daemon wrote for the failed turn; its last change when none shows: a later title or label counts there. */
+async function stopOf(a: PortAgent, port?: PaseoPort): Promise<PortAgent> {
+  const rows = (await port?.timeline?.(a.id, 8).catch(() => null))?.entries ?? [], at = rows.findLast(r => r.error && Date.parse(r.at) >= Date.parse(a.lastUserMessageAt ?? ""))?.at;
+  return at ? { ...a, updatedAt: at } : a;
+}
+async function waitsUntil(doers: PortAgent[], now: number, of: (a: PortAgent) => PaseoPort | undefined): Promise<Map<string, Rest>> {
+  const agents = await Promise.all(doers.filter(a => a.lastError && a.status !== "running" && a.busy !== true).map(a => (GO_LIMIT.test(a.lastError ?? "") ? stopOf(a, of(a)) : a)));
   if (!agents.length) return new Map();
   const live = await createScope({ capsules: [reads] }).ready;
-  try { return new Map((await live.run(reads.limits, { input: { agents, now } })).flatMap(l => (l.stated && l.agent ? [[l.agent, { until: l.until + BACK_MS, end: l.until, far: l.until - (l.changed ?? now) > NEAR_MS }] as const] : []))); }
+  try { return new Map((await live.run(reads.limits, { input: { agents, now } })).flatMap(l => (l.stated && l.agent ? [[l.agent, { until: l.until + BACK_MS, end: l.until, far: l.until - (l.changed ?? now) > NEAR_MS, near: GO_LIMIT.test(l.said ?? "") }] as const] : []))); }
   finally { await live.close(); }
 }
 /** told: what needs no word any more on a leg (about); there: the one whose worker was seen after it; ran: the one after which it worked. ready, left: the line that brought the commit, or the
@@ -220,11 +226,14 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           if (ran && had?.ran !== row.id) known(slot).ran = row.id;
         }
         // a doer that waits for a stated end can do nothing before it: one word for all its legs, after it
-        const back = cut || active(same) ? new Map<string, Rest>() : await waitsUntil([...new Set([...group, ...held].flatMap(g => at(g.row.worker) ?? []))], now());
+        const back = cut || active(same) ? new Map<string, Rest>() : await waitsUntil([...new Set([...group, ...held].flatMap(g => at(g.row.worker) ?? []))], now(), a => { const on = port.owner(a.id); return on ? port.at(on) : undefined; });
         const rest = ({ row }: Leg): Rest | undefined => { const r = row.stopped === undefined ? back.get(row.worker) : undefined; return r && r.until > now() ? r : undefined; };
+        /** The worker and the end as a far word names them: one that was told or sent before, when it is the same end. */
+        const heardEnd = (worker: string, r: Rest): string => (r.near ? [...Object.values(state.legs).flatMap(k => k.far ?? []), ...state.out.flatMap(o => o.legs.flatMap(([, x]) => (x.startsWith("far ") ? [x.slice(4)] : [])))]
+          .find(m => m.startsWith(worker + " ") && Math.abs(Number(m.split(" ")[1]) - r.end) <= 60 * 60_000) : undefined) ?? worker + " " + r.end;
         /** What the lead hears of a leg before that end: what it can act on alone and did not hear of, or write on after it; and one time that the end is far. */
         const early = ({ slot, row, line }: Leg, r: Rest): string[] => {
-          const had = state.legs[slot], open = (b?: Back) => b && b.at >= state.since && !b.since.some(mine), far = "far " + row.worker + " " + r.end, left = "left " + row.left?.id;
+          const had = state.legs[slot], open = (b?: Back) => b && b.at >= state.since && !b.since.some(mine), far = "far " + heardEnd(row.worker, r), left = "left " + row.left?.id;
           return [...(row.review === "ready" && open(row.ready) && had?.told !== line && had?.ready !== row.ready?.id ? [line] : []),
             ...(open(row.left) && had?.left !== row.left?.id ? [left] : []),
             ...(r.far && !Object.entries(state.legs).some(([s, k]) => s.startsWith(key + "/") && "far " + k.far === far) ? [far] : [])].filter(x => !sending(slot, x));

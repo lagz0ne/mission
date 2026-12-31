@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 import { launchStore } from "./core/launch-store.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import type { Config, Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
-import { LIMIT, MODEL_LIMIT, REFUSED, type Move, type Resume } from "mission-core/accounts.ts";
+import { GO_LIMIT, LIMIT, MODEL_LIMIT, REFUSED, type Move, type Resume } from "mission-core/accounts.ts";
 import { assigned, doerSince, exactRoster, MAX_DOERS, ordered, slots as onPage } from "../shared/doer-slots.ts";
 import { dependencies, isParked, latest } from "../shared/review.ts";
 import { crewBook, PARENT, placeOf, reviewersIn } from "../shared/crew.ts";
@@ -92,6 +92,8 @@ const cancelled = (a: PortAgent) => /\b(?:cancelled|canceled|interrupted|stopped
 const limitStop = (a: PortAgent) => !cancelled(a) && [LIMIT, MODEL_LIMIT].some(re => re.test(a.lastError ?? ""));
 /** Only told to go on where it is, never moved: a reviewer, and one that Paseo closed after an idle hour, which keeps the error of its last turn. */
 export const resumesOnly = (a: PortAgent) => a.status === "closed" || reads(a);
+/** It stopped on OpenCode Go's limit, on a provider for doers only: that one has no modes, is in no rotation and is never moved. */
+export const goStop = (a: PortAgent, c: Config) => GO_LIMIT.test(a.lastError ?? "") && !a.mode && Object.hasOwn(c.doerOnly ?? {}, a.provider ?? "");
 const accountStop = (a: PortAgent) => !cancelled(a) && [LIMIT, MODEL_LIMIT, REFUSED].some(re => re.test(a.lastError ?? ""));
 
 export const stoppedOnAccount = (a: PortAgent) => (a.status === "error" || a.status === "idle") && a.busy === false && !a.asks?.length && accountStop(a);
@@ -103,7 +105,7 @@ export function resting(a: PortAgent): string | Unplaced {
   if (!named(a) && !reads(a)) return new Unplaced("its labels do not name it as a doer of a mission");
   if (keyOf(a).endsWith("/reporter")) return new Unplaced("the project chat has no doers");
   if (!tagged(a)) return new Unplaced("its birth tag does not say that it is a doer of " + keyOf(a) + " in the workspace it has");
-  if (!a.mode || !a.provider) return new Unplaced("its mode or its account is not known");
+  if ((!a.mode && !GO_LIMIT.test(a.lastError ?? "")) || !a.provider) return new Unplaced("its mode or its account is not known");
   if (a.status === "running") return reads(a) ? "it works" : "";
   if (a.status !== "error" && a.status !== "idle" && !(a.status === "closed" && limitStop(a))) return "its state is " + a.status;
   if (a.busy !== false) return "its daemon does not say that it is at rest";
@@ -286,6 +288,8 @@ function legs(work: Line[], from: number, id: string, by: string): [string, numb
 /** Why this plan is not safe for a doer; "" when it is. */
 export function unsafe(a: PortAgent, plan: Plan, c: Config, bases: Record<string,string>, modes: Record<string,string[]>, usage: PortUsage[]): string {
   const cap = c.doerModes ?? DOER_MODES;
+  // its text says the end, and nothing else is to be read of it
+  if (!("to" in plan) && goStop(a, c)) return "";
   if (!a.mode || !cap.includes(a.mode)) return refused(unfit(a));
   const next = "to" in plan ? plan.to : plan.account;
   if (!a.provider || usage.filter(u => u.id === a.provider).length > 1) return "the usage of its account does not read";

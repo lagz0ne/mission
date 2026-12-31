@@ -727,6 +727,18 @@ Seen live on 12-31: a doer and a reviewer stopped at 01:38 on a limit that ended
 - The wait is silent for the rest only when the end is at most 5 hours after the stop (`NEAR_MS`). A later one, as of a weekly limit, is told once at the stop with the end in the text, so that the lead can ask for another builder. The word after the end comes too.
 - A leg that the lead heard of before is looked at for this every 10 minutes. So a late stop or blocker on it can be told up to 10 minutes late.
 
+## A doer stopped by OpenCode Go's limit gets the same help (12-31, branch m-mediator-2-go-limit; not installed)
+
+Seen live on 12-30 at 09:56: three doers on Pi stopped on "429: {…GoUsageLimitError… (weekly, resets in 4d 14h)…}". Mission did not know the text, so no lead heard an end from it and no doer would go on.
+
+- `GO_LIMIT` in `src/mission/accounts.ts` reads that text. A text with an end that does not read whole is no limit there: nothing is guessed.
+- The end is the time of the stop, plus the time in the text, plus one of its smallest unit. The text drops the rest: on 12-30 it was 3 minutes short of Monday 00:00 UTC. So the end is up to one such unit late (an hour for "4d 14h", a day for "4d"), never early.
+- The time of the stop is the error row of the agent's timeline (`stopOf` in `server/review-watch.ts`, the memory in `server/account-memory.ts`). When none shows, it is the agent's last change, and a later title or label moves that.
+- Then the rules above hold: the lead hears a far end once at the stop, and the doer goes on once after it, if a leg still names it.
+- The same limit read again after a second stop can differ by up to an hour. The lead hears it as the same end.
+- Pi has no modes and is in no rotation. Only a provider in `doerOnly` is told to go on so, and only on this text (`goStop` in `server/doer-heal.ts`). It is never moved.
+- A second doer on the same provider that states a later end holds the first one back until then.
+
 ## A wake of a lead says something new (12-28, order 84 B, branch wake-repeats; not installed)
 
 Seen live on 12-28: "Mission recovery: read your road" woke a lead at rest three times in 8 minutes with nothing to recover: for its own leg line, again as the send got no answer though it had arrived, and once more after a restart of the controller.

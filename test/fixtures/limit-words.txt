@@ -4,7 +4,8 @@
 # "other": no limit of the plan. A new version: read its strings again.
 # The third field: "made up": written for this test, seen in neither source. "older": from Mission's tests of before 12-25, in
 # neither source now. "not seen": the form with a year is remembered from Claude Code's source, the 2.1.358 binary does not
-# show it. None: the sentence, or the parts it is put together from, is in the source; the times are examples.
+# show it. "seen live": OpenCode Go's, as Pi gave it to three agents on 2026-12-30, with a made-up workspace id. It counts only with
+# an end that reads. None: the sentence, or the parts it is put together from, is in the source; the times are examples.
 account	You've hit your session limit · resets 3pm (UTC)
 account	You've hit your weekly limit · resets Dec 26, 12am (UTC)
 account	You've hit your weekly limit · resets Jan 1, 2027, 12am (UTC)	not seen
@@ -25,6 +26,8 @@ account	You’ve hit your usage limit. Visit https://chatgpt.com/settings/usage 
 account	You’ve hit your usage limit. To get more access now, send a request to your admin or try again later.
 account	You’ve hit your usage limit. Try again at 3:15 PM.
 account	The usage limit has been reached	older
+account	429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (weekly, resets in 4d 14h). To keep going now, turn on Use balance at https://opencode.ai/console/wrk_EXAMPLE/go?use_balance=1 (it switches back to your Go allowance when the limit resets), or upgrade to Go Plus at https://opencode.ai/console/wrk_EXAMPLE/go?upgrade=1."} (stopReason=error, model=opencode-go/deepseek-v4.1-flash)	seen live
+account	429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (5-hour, resets in 3h 34m). To keep going now, turn on Use balance at https://opencode.ai/console/wrk_EXAMPLE/go?use_balance=1 (it switches back to your Go allowance when the limit resets), or upgrade to Go Plus at https://opencode.ai/console/wrk_EXAMPLE/go?upgrade=1."} (stopReason=error, model=opencode-go/deepseek-v4.1-flash)	made up
 model	You've hit your Opus limit · resets Dec 26, 12am (UTC)
 model	You've hit your Sonnet limit · resets Dec 26, 12am (UTC)
 model	You've reached your Fable limit for this week. Switch models?
@@ -38,6 +41,8 @@ model	Claude Opus 4 usage limit reached	made up
 model	Error: You've hit your Opus limit	made up
 model	You’ve hit your usage limit for GPT-5.3-Codex-Spark. Switch to another model now, or try again at 3:15 PM.
 other	You've hit your fast limit
+other	429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (weekly). To keep going now, turn on Use balance at https://opencode.ai/console/wrk_EXAMPLE/go?use_balance=1 (it switches back to your Go allowance when the limit resets), or upgrade to Go Plus at https://opencode.ai/console/wrk_EXAMPLE/go?upgrade=1."} (stopReason=error, model=opencode-go/deepseek-v4.1-flash)	made up
+other	429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (weekly, resets in 4 days). To keep going now, turn on Use balance at https://opencode.ai/console/wrk_EXAMPLE/go?use_balance=1 (it switches back to your Go allowance when the limit resets), or upgrade to Go Plus at https://opencode.ai/console/wrk_EXAMPLE/go?upgrade=1."} (stopReason=error, model=opencode-go/deepseek-v4.1-flash)	made up
 other	You've hit your rate limit on api.github.com	made up
 other	API Error: Server is temporarily limiting requests (not your usage limit) · Rate limited
 other	Tool Bash failed: the doc says You've reached your Fable limit for this week	made up

@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { Asked, didNotGo, missedDoers, named, observeRecovery, ofMission, reads, recover, releaseRecovery, resting, resumesOnly, standing, Stays, stoppedOnAccount, takeBack, Unplaced, unsafe } from "./doer-heal.ts";
+import { Asked, didNotGo, goStop, missedDoers, named, observeRecovery, ofMission, reads, recover, releaseRecovery, resting, resumesOnly, standing, Stays, stoppedOnAccount, takeBack, Unplaced, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -308,7 +308,8 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         [...roomReadAt(await live.run(p.roomy, { input: { usage, now: now(), switchAt: now0.rotation.switchAt } }), usage, reported, now()), ...(o.beats?.(key) ?? []).map((b) => ({ ...b, turn: true })), ...await answers(port, clean, refusals(key, news)),
           // nothing asks a Codex account by itself (no cheap model for it), so its usage tells of a new sign-in; a Claude one's does not
           ...ids.filter((id) => codex(id) && readsUsed(reported, id, now())).map((id) => ({ id, at: now(), reads: true as const }))], agents, codex), ...failed(), ...full];
-      known = out;
+      // a provider for doers only is no account of the rotation: what OpenCode Go said there counts for its own doers
+      known = [...out, ...news.filter((l) => l.stated && Object.hasOwn(c.doerOnly ?? {}, l.id))];
       // where a heartbeat or a turn was answered in the last day: an account of another kind with no usage reading takes a lead
       // only then (planMoves; a refusal after it puts the account out). Turns are read only for one that nothing else shows,
       // and only while a lead there is on an account that is out or as good as full and may go to another kind: a quiet look reads none
@@ -465,9 +466,10 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
             // the Codex watch moves no doer. One that it moved while it had no role, and that was adopted since, is known by the memory's own id
             return await takeBack(c, key, port, a, now(), (to, first) => { if (first) memory.didNotGo(key, a.id, to); memory.takesOut(key, a.id); }) || memory.failed(key, port, a);
           })) continue;
-          if (its && reason === "" && !every(now0).includes(a.provider!) &&
+          const go = goStop(a, c);
+          if (its && reason === "" && !go && !every(now0).includes(a.provider!) &&
               await warn(a, a.provider + " is outside the rotation here. It will not resume automatically")) continue;
-          const kept = memory.personHeld(key, a), why = (reason instanceof Unplaced ? reason.message : reason) || (ids.includes(a.provider!) ? kept.why : a.provider + " is not an account of the rotation there");
+          const kept = memory.personHeld(key, a), why = (reason instanceof Unplaced ? reason.message : reason) || (go || ids.includes(a.provider!) ? kept.why : a.provider + " is not an account of the rotation there");
           persons.set(a.id, kept.not);
           if (why === "" && its) doers.push(a);
           else if (out.has(a.id)) doerStays(a, why);

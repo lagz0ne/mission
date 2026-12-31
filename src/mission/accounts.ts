@@ -30,10 +30,13 @@ export interface Limit { id: string; until: number; model?: string; why?: string
  *  account is out for agents on that model until the reset, and for no other. A new family of models: its name in
  *  shared/model-window.ts, and its sentences in test/fixtures/limit-words.txt. */
 export const MODEL_LIMIT = new RegExp("^\\s*" + ONE_MODEL, "i");
+/** OpenCode Go's usage limit, as Pi gives it ("429: {…GoUsageLimitError… (weekly, resets in 4d 14h)…}"). It counts only with an end that
+ *  reads whole: days, hours, minutes, seconds, each a number and its letter. That is a time from the stop on, not a time of day. */
+export const GO_LIMIT = /^\s*429: \{"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached \([^()"]*\bresets in (?=\d)(?:(\d{1,2})d)?(?: ?(\d{1,2})h)?(?: ?(\d{1,2})m)?(?: ?(\d{1,2})s)?\)/i;
 /** An account's usage limit, as the text of a turn's error starts: Claude's ("You've hit your weekly limit · resets …", "Claude AI
- *  usage limit reached|…") and Codex's ("You've hit your usage limit. …", "The usage limit has been reached"), also after "Error: ".
+ *  usage limit reached|…") and Codex's ("You've hit your usage limit. …", "The usage limit has been reached"), also after "Error: "; and OpenCode Go's.
  *  Not the API's "(not your usage limit)", another service's rate limit, nor the limit of one model. */
-export const LIMIT = new RegExp("^\\s*(?!" + ONE_MODEL + ")(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?!rate\\b|fast\\b)[^\\n.]{0,60}\\blimit\\b|(?:[\\w ]{1,30} )?usage limit (?:has been )?reached\\b)", "i");
+export const LIMIT = new RegExp("^\\s*(?!" + ONE_MODEL + ")(?:Error: )?(?:You(?:['’]ve| have) (?:hit|reached) your (?!rate\\b|fast\\b)[^\\n.]{0,60}\\blimit\\b|(?:[\\w ]{1,30} )?usage limit (?:has been )?reached\\b)|" + GO_LIMIT.source, "i");
 /** A login that was refused, as the text of a turn's error starts (Paseo's lastError is the turn's own last words, never a
  *  tool's). Claude Code's own sentences, as 2.1.358 says them to a refused request (test/fixtures/claude-login-words.txt); "API
  *  Error: 403" alone is also a proxy's or a model's, so it needs the login's words. Codex's: the last two, from the source of
@@ -59,7 +62,7 @@ const DATED = /\|\d{9,11}\b|resets [A-Z][a-z]{2} \d/;
 /** The limit's own name has "weekly" in it: not a word on the week later in the text. */
 const WEEKLY = /^(?:(?!\blimit\b)[^\n])*\bweekly\b/i;
 /** A limit error that says when it resets (limitReset reads the time). */
-const STATED = /\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, (?:\d{4}, )?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)/;
+const STATED = new RegExp(/\|\d{9,11}\b|resets (?:[A-Z][a-z]{2} \d{1,2}, (?:\d{4}, )?)?\d{1,2}(?::\d{2})?\s*(?:am|pm)/.source + "|" + GO_LIMIT.source);
 /** How long a refused login is believed on its error's word alone; the keepers' memory holds it until a turn there works. */
 export const REFUSED_MS = REFUSED_WEEK_MS;
 /** An error whose prompt is older than this starts no refusal: its agent only stands there, and the login may work since. */
@@ -106,11 +109,18 @@ export const zoneTime = operation({
  * the reset is in the 24 h around at, also when at came up to 19 h after the error. A limit of the week or of one model may be
  * up to 24 h ahead with no day said: the first 3pm after at, less the few minutes at may be late. "resets Nov 21, 12am (UTC)" (a
  * weekly limit) is the first Nov 21 after at - 358 days, or in the year it says ("resets Jan 1, 2027, 12am"). "usage limit reached|<epoch s>": that time. No reset in the text: at + 5 h.
+ * OpenCode Go's "resets in 4d 14h" is that long after at. It shows two units and drops the rest, so one more of the smallest one is
+ * added: a turn that goes on before the reset fails again (on 12-30 the text was 3 minutes short of the Monday 00:00 UTC it meant).
  */
 export const limitReset = operation({
   label: "account.limit-reset",
   depends: { wallClock, zoneTime },
   run: (d, { input }: Operation.Ctx<{ text: string; at: number }>): number => {
+    const go = GO_LIMIT.exec(input.text);
+    if (go) {
+      const shown = [DAY_MS, 3600_000, 60_000, 1000].flatMap((unit, i) => (go[i + 1] === undefined ? [] : [{ unit, n: Number(go[i + 1]) }]));
+      return input.at + shown.reduce((sum, x) => sum + x.n * x.unit, 0) + Math.min(...shown.map((x) => x.unit));
+    }
     const epoch = /\|(\d{9,11})\b/.exec(input.text);
     if (epoch) return Number(epoch[1]) * 1000;
     const m = /resets (?:([A-Z][a-z]{2}) (\d{1,2}), (?:(\d{4}), )?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?: \(([^)]+)\))?/.exec(input.text);
@@ -504,15 +514,19 @@ export interface Resume { id: string; account: string; text: string; /** when th
  * on an account of the rotation or its fallback that is not out now (the reset passed). A lead whose account is still
  * out waits, or planMoves moves it. worked: the accounts whose login was refused and where a turn was answered since, by
  * when that turn came: a lead that was refused before it goes on too; with none it waits, as no time ends a refusal.
+ * A provider for doers only (doerOnly) is in no rotation and gives no usage. Its doer goes on only after the end that OpenCode Go stated.
  */
 export const planResumes = operation({
   label: "account.resumes",
   depends: { accountRooms, cfg, limitReset },
   run: (d, { input }: Operation.Ctx<{ leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[]; worked?: { id: string; at: number }[] }>): Resume[] => {
-    const ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? [])] : [];
+    const only = Object.keys(d.cfg.doerOnly ?? {}), ids = d.cfg.rotation ? [...d.cfg.rotation.accounts, ...(d.cfg.rotation.fallback ?? []), ...only] : [];
+    const usage = input.usage?.filter((u) => !only.includes(u.id)) ?? null;
     return input.leads.flatMap((lead): Resume[] => {
-      const r = d.accountRooms.run({ input: { model: modelNow(lead), usage: input.usage, now: input.now, limits: input.limits, ids } }).find((x) => x.id === lead.provider);
+      const r = d.accountRooms.run({ input: { model: modelNow(lead), usage, now: input.now, limits: input.limits, ids } }).find((x) => x.id === lead.provider);
       if (!r || r.out || lead.status === "running") return [];
+      const go = GO_LIMIT.test(lead.lastError ?? "");
+      if (only.includes(r.id) && !go) return [];
       if (REFUSED.test(lead.lastError ?? "")) {
         const worked = input.worked?.find((w) => w.id === r.id)?.at;
         if (worked === undefined || !(Date.parse(lead.lastUserMessageAt ?? lead.updatedAt ?? "") < worked)) return [];
@@ -525,7 +539,10 @@ export const planResumes = operation({
       const text = `Mission: account ${r.id} is back (its ${model === "" ? "usage" : model} limit reset). Your last turn stopped on that limit: `
         + "read your road and the ledger, check where you stopped, then go on with your work.";
       const at = Date.parse(lead.updatedAt ?? "");
-      return [{ id: lead.id, account: r.id, text, ...(at && STATED.test(lead.lastError ?? "") ? { end: d.limitReset.run({ input: { text: lead.lastError ?? "", at } }) } : {}) }];
+      // an end that is counted from the stop: as the memory dated it by the timeline, else by the last change
+      const end = (go ? input.limits?.find((l) => l.agent === lead.id)?.until : undefined) ?? (at && STATED.test(lead.lastError ?? "") ? d.limitReset.run({ input: { text: lead.lastError ?? "", at } }) : undefined);
+      if (go && !((end ?? Infinity) <= input.now)) return [];
+      return [{ id: lead.id, account: r.id, text, ...(end === undefined ? {} : { end }) }];
     });
   },
 });

@@ -2,6 +2,7 @@
 // reviewer stopped at 01:38 on a limit that said "resets 3:40am (UTC)". Paseo closed both after an idle hour, and nobody told
 // them to go on at 03:40. Until then their lead got the same recovery message three times, once for each leg.
 import { afterEach, expect, test } from "bun:test";
+import { capsule, createScope, operation } from "@tinkered/core";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -10,7 +11,9 @@ import { resting } from "../server/doer-heal.ts";
 import { moveFiles } from "../server/interrupt.ts";
 import { keepMail } from "../server/mediator.ts";
 import { keepAccounts } from "../server/rotation.ts";
-import type { Config, PaseoPort, PortAgent } from "../src/mission/types.ts";
+import { type Limit, planResumes, turnLimits } from "../src/mission/accounts.ts";
+import { cfg } from "../src/mission/deps.ts";
+import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
 
 const roots: string[] = [];
 afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
@@ -57,7 +60,7 @@ function world() {
   const accounts = () => keepAccounts({ cfg, moves: moveFiles(dir), memory: accountMemory(() => box.now, memoryFile(join(dir, ".account-memory.json"))), say: (l) => logs.push(l), now: () => box.now, everyMs: 0, ports: async () => ({ ports: [{ id: "home", name: "home", port }], close: async () => {} }) });
   const mail = () => keepMail({ cfg: () => ({ mediator: "on" }), ledgerDir: dir, everyMs: 0, now: () => box.now, say: (l) => { logs.push(l); }, port: async () => ({ port, owner: () => "home", at: () => port, tokened: () => false, close: async () => {} }) });
   let keeper = accounts(), watch = mail();
-  return { dir, box, lead, doer, reader, rows, f, sent, moved, logs, put, step, leg, book,
+  return { dir, box, cfg, port, lead, doer, reader, rows, f, sent, moved, logs, put, step, leg, book,
     /** what Paseo does with an agent that was idle for an hour: its error and its change time stay */
     close: () => { for (const a of [doer, reader]) a.status = "closed"; },
     restart: () => { keeper = accounts(); watch = mail(); }, resume: () => keeper.look(), watch: () => watch.look(),
@@ -435,4 +438,169 @@ test("a doer that goes on before the end is news again when it rests, with one w
   w.doer.lastError = undefined; w.doer.updatedAt = new Date(day("02:01:00")).toISOString();
   await mails(w, "02:01:00", "02:20:00");
   expect(wakes(w)).toHaveLength(1);
+});
+
+/** What Pi gives as the error of a turn that OpenCode Go refused, as Paseo kept it of three agents on 12-30; the workspace is made up. */
+const goSays = (window: string): string => '429: {"type":"GoUsageLimitError","message":"OpenCode Go usage limit reached (' + window + '). To keep going now, turn on Use balance at https://opencode.ai/console/wrk_EXAMPLE/go?use_balance=1 (it switches back to your Go allowance when the limit resets), or upgrade to Go Plus at https://opencode.ai/console/wrk_EXAMPLE/go?upgrade=1."} (stopReason=error, model=opencode-go/deepseek-v4.1-flash)';
+const GO = goSays("weekly, resets in 4d 14h"), PI = { pi: { models: ["opencode-go/deepseek-v4.1-flash"], effort: "high" } };
+/** The end that GO states: the stop at 01:38:07, 4 days, 14 hours, and the hour that may be left out of it. */
+const GO_END = Date.parse("2027-01-04T16:38:07.000Z");
+/** The mission with its doer on Pi, which has no modes: a provider for doers only, in no rotation. shows: the daemon's own row of the failed turn. */
+function goWorld(text = GO, shows = true) {
+  const w = world(), entries = shows ? [{ type: "assistant_message", at: "2026-12-31T01:38:07.000Z", error: true as const }] : [];
+  Object.assign(w.doer, { provider: "pi", mode: null, model: "opencode-go/deepseek-v4.1-flash", lastError: text });
+  w.cfg.doerOnly = structuredClone(PI);
+  w.port.timeline = async () => ({ whole: true, entries: [{ type: "user_message", at: "2026-12-31T00:43:53.000Z" }, ...entries] });
+  return w;
+}
+const doerTold = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.to === "doer").length, farWords = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.to === "lead" && s.text.includes("usage limit until")).map((s) => s.text);
+const FAR = "Doer bbbbbbb stopped on a usage limit until 2027-01-04 16:38 UTC.";
+
+const ends = capsule({ label: "go-limit.test", config: {}, exports: { limits: operation({ label: "go-limit.test.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) }) } })({});
+test("the end of an OpenCode Go limit is counted from the stop, and never too early: it leaves out what is smaller than its last unit", async () => {
+  const { doer } = goWorld(), stop = Date.parse(doer.updatedAt!), H = 60 * MIN, live = await createScope({ capsules: [ends] }).ready;
+  try {
+    const read = async (text: string) => (await live.run(ends.limits, { input: { agents: [{ ...doer, lastError: text }], now: stop + 9 * H } })).map((l) => [l.id, l.stated, l.model, l.until - stop]);
+    for (const [said, ms] of [["weekly, resets in 4d 14h", 111 * H], ["monthly, resets in 9d 7h", 224 * H], ["5-hour, resets in 3h 34m", 215 * MIN], ["5-hour, resets in 12m", 13 * MIN], ["5-hour, resets in 2m 30s", 151_000], ["weekly, resets in 4d", 120 * H], ["weekly, resets in 1h", 2 * H]] as const)
+      expect([said, await read(goSays(said))]).toEqual([said, [["pi", true, undefined, ms]]]);
+    for (const said of ["weekly", "weekly, resets in", "weekly, resets soon", "weekly, resets in ", "weekly, resets in 4 days", "weekly, resets in 4d 14x", "weekly, resets in 14h 4d", "weekly, resets in d", "weekly, resets on Monday", "weekly, resets in 4d 14h or later"]) expect([said, await read(goSays(said))]).toEqual([said, []]);
+    for (const text of ["Tool Bash failed: " + GO, "OpenCode Go usage limit reached (weekly, resets in 4d 14h).".replace("OpenCode Go", "The other plan's"), GO.replace("GoUsageLimitError", "RateLimitError")]) expect([text, await read(text)]).toEqual([text, []]);
+  } finally { await live.close(); }
+});
+
+test("a doer stopped by the weekly limit of OpenCode Go: its lead hears it once, at the stop, with the end, also over a restart and when the agent changes later", async () => {
+  for (const shows of [true, false]) {
+    const w = goWorld(GO, shows);
+    await lateLegs(w); answer(w, "first"); answer(w, "second");
+    await mails(w, "01:44:30", "01:46:00");
+    expect([shows, farWords(w).length, farWords(w)[0]?.includes(FAR)]).toEqual([shows, 1, true]);
+    w.restart(); await mails(w, "01:46:10", "02:30:00");
+    // a new title or label is a change of the agent, and no new stop
+    if (shows) w.doer.updatedAt = "2026-12-31T02:31:00.000Z";
+    w.doer.status = "closed"; w.restart();
+    await mails(w, "02:31:10", "05:00:00", 60_000);
+    expect([shows, wakes(w).length]).toEqual([shows, 1]);
+  }
+});
+
+test("the end that the lead hears is that of the stop, not of the look or of a later change", async () => {
+  const w = goWorld();
+  await lateLegs(w); answer(w, "first"); answer(w, "second");
+  w.doer.updatedAt = "2026-12-31T09:12:00.000Z";
+  w.box.now = day("09:20:00"); await w.watch(); w.box.now += 61_000; await w.watch();
+  expect([farWords(w).length, farWords(w)[0]?.includes(FAR)]).toEqual([1, true]);
+});
+
+test("a doer that was told to go on by hand and stopped on the same Go limit again gives no second word; the limit of the next week does", async () => {
+  const w = goWorld();
+  await lateLegs(w); answer(w, "first"); answer(w, "second");
+  await mails(w, "01:44:30", "01:50:00");
+  const stopAgain = (at: string, said: string) => { Object.assign(w.doer, { status: "error", lastUserMessageAt: at, updatedAt: at, lastError: goSays(said) }); w.port.timeline = async () => ({ whole: true, entries: [{ type: "assistant_message", at, error: true }] }); };
+  stopAgain("2026-12-31T04:10:00.000Z", "weekly, resets in 4d 11h");
+  await mails(w, "04:10:10", "05:00:00", 60_000);
+  expect(farWords(w)).toHaveLength(1);
+  stopAgain("2027-01-06T04:10:00.000Z", "weekly, resets in 4d 19h");
+  for (let i = 1; i < 30; i++) { w.box.now = Date.parse("2027-01-06T04:10:00Z") + i * MIN; await w.watch(); }
+  expect([farWords(w).length, farWords(w)[1]?.includes("until 2027-01-11 00:10 UTC")]).toEqual([2, true]);
+});
+
+test("a near Go limit is silent until its end, as any other", async () => {
+  const w = goWorld(goSays("5-hour, resets in 2h 1m"));
+  await lateLegs(w); answer(w, "first"); answer(w, "second");
+  await mails(w, "01:44:30", "03:39:00", 30_000);
+  expect(wakes(w)).toEqual([]);
+});
+
+test("the doer on Go goes on once after that end, not before it, closed or not, also over a restart; it is moved nowhere", async () => {
+  for (const [shut, touched] of [[true, false], [false, false], [true, true]]) {
+    const w = goWorld();
+    if (shut) w.close();
+    if (touched) w.doer.updatedAt = "2026-12-31T09:12:00.000Z";
+    w.f.room = true;
+    const at = async (ms: number) => { w.box.now = ms; await w.resume(); };
+    for (const t of [day("01:40:00"), day("03:41:00"), GO_END - 3 * 24 * 60 * MIN, GO_END - 60 * MIN, GO_END - MIN]) await at(t);
+    expect([shut, touched, doerTold(w)]).toEqual([shut, touched, 0]);
+    w.restart(); await at(GO_END + MIN);
+    expect([shut, touched, doerTold(w)]).toEqual([shut, touched, 1]);
+    expect(w.sent.at(-1)!.text).toStartWith("Mission doer account recovery for p/m.");
+    w.restart();
+    for (const t of [2, 15, 60, 26 * 60]) await at(GO_END + t * MIN);
+    expect([shut, touched, doerTold(w), w.moved.filter((x) => x === DOER)]).toEqual([shut, touched, 1, []]);
+  }
+});
+
+test("the doer on Go stays when its text gives no end, when it stopped on something else, or when Pi is not a provider for doers only", async () => {
+  const cases: [string, (w: ReturnType<typeof world>) => void][] = [
+    ["no end in the text", (w) => { w.doer.lastError = goSays("weekly"); }],
+    ["an end that does not read", (w) => { w.doer.lastError = goSays("weekly, resets in 4 days"); }],
+    ["another limit text", (w) => { w.doer.lastError = "usage limit reached"; }],
+    ["another fault", (w) => { w.doer.lastError = "429: Too Many Requests"; }],
+    ["no word in the config", (w) => { delete w.cfg.doerOnly; }],
+    ["stopped by the lead", (w) => { w.step("decided: doer " + DOER + " stop: done"); }],
+    ["a mode it should not have", (w) => { w.doer.mode = "full-access"; }],
+  ];
+  for (const [what, change] of cases) {
+    const w = goWorld();
+    change(w);
+    for (const t of [day("01:40:00"), day("06:45:00"), GO_END + MIN, GO_END + 24 * 60 * MIN]) { w.box.now = t; await w.resume(); }
+    expect([what, doerTold(w), w.moved.filter((x) => x === DOER)]).toEqual([what, 0, []]);
+    // its lead hears that nothing will help it there
+    if (what === "no word in the config") expect(w.sent.filter((s) => s.to === "lead" && s.text.includes("pi is outside the rotation here. It will not resume automatically"))).toHaveLength(1);
+  }
+  // no mode is a fault with any other text
+  const none = { ...goWorld().doer };
+  expect([resting(none), String(resting({ ...none, lastError: LIMIT }))]).toEqual(["", expect.stringContaining("its mode or its account is not known")]);
+  // and its lead hears no end that nobody stated
+  const w = goWorld(goSays("weekly"));
+  await lateLegs(w); answer(w, "first"); answer(w, "second");
+  await mails(w, "01:44:30", "02:30:00");
+  expect([farWords(w), wakes(w).length]).toEqual([[], 1]);
+});
+
+const plans = capsule({ label: "go-limit.plans", config: { cfg }, exports: { goOn: operation({ label: "go-limit.plans.go-on", depends: { planResumes }, run: ({ planResumes }, { input }: { input: { leads: PortAgent[]; usage: PortUsage[] | null; now: number; limits?: Limit[] } }) => planResumes.run({ input }) }) } });
+test("the plan to go on, for a provider for doers only: only on a Go text, only after its end, and whatever a usage reading says there", async () => {
+  const { doer, cfg: config } = goWorld(), p = plans({ cfg: config }), live = await createScope({ capsules: [p] }).ready;
+  const usage: PortUsage[] = [{ id: "pi", status: "available", error: "", windows: [{ id: "weekly", usedPct: 100, resetsAt: "2027-02-01T00:00:00.000Z" }] }];
+  try {
+    const goes = async (change: Partial<PortAgent>, now: number) => (await live.run(p.goOn, { input: { leads: [{ ...doer, ...change }], usage, now, limits: [] } })).map((r) => [r.account, r.end]);
+    const end = GO_END + 959; // the doer's last change is within the second of its stop
+    expect(await goes({ updatedAt: "2026-12-31T01:38:07.959Z" }, end - 1)).toEqual([]);
+    expect(await goes({ updatedAt: "2026-12-31T01:38:07.959Z" }, end)).toEqual([["pi", end]]);
+    for (const lastError of ["usage limit reached", LIMIT, goSays("weekly")]) expect([lastError, await goes({ lastError }, end + 24 * 60 * MIN)]).toEqual([lastError, []]);
+  } finally { await live.close(); }
+});
+
+test("an error row from before the last message to the doer is not its stop: the last change counts then", async () => {
+  const w = goWorld();
+  w.port.timeline = async () => ({ whole: true, entries: [{ type: "assistant_message", at: "2026-12-30T20:10:00.000Z", error: true }, { type: "user_message", at: "2026-12-31T00:43:53.000Z" }] });
+  await lateLegs(w); answer(w, "first"); answer(w, "second");
+  await mails(w, "01:44:30", "01:46:00");
+  expect([farWords(w).length, farWords(w)[0]?.includes(FAR)]).toEqual([1, true]);
+});
+
+test("two doers of one mission that stop on the same Go limit: the lead hears of each, once", async () => {
+  const w = goWorld(), two = "dddddddd-1111-4111-8111-111111111111", other = { ...structuredClone(w.doer), id: two, workspaceId: "w-two", cwd: join(w.dir, "two"), metadata: { mission: { key: "p/m", role: "doer", workspace: "w-two", by: LEAD } } } as PortAgent;
+  mkdirSync(other.cwd!); w.rows.push(other); w.book("crew", w.doer, other);
+  w.step("decided: doer " + two + " start: by the lead"); w.step("doer worktree: " + other.cwd + " on c for " + two);
+  await lateLegs(w); answer(w, "first"); answer(w, "second");
+  w.leg("fourth", "now", "building", "its own work", { by: "paseo-ddddddd", worker: two, owner: "paseo-ddddddd" });
+  Object.assign(other, { status: "running", lastError: undefined });
+  await mails(w, "01:44:30", "02:00:00");
+  expect(farWords(w)).toHaveLength(1);
+  // the lead heard of the first one: the second one stops after that, and its end is nearly the same
+  w.port.timeline = async (id) => ({ whole: true, entries: [{ type: "assistant_message", at: id === two ? "2026-12-31T02:01:00.000Z" : "2026-12-31T01:38:07.000Z", error: true }] });
+  Object.assign(other, { status: "error", updatedAt: "2026-12-31T02:01:00.000Z", lastError: goSays("weekly, resets in 4d 13h") });
+  await mails(w, "02:01:10", "02:40:00");
+  const all = farWords(w).join("\n");
+  expect([all.split("Doer bbbbbbb stopped on a usage limit until").length - 1, all.split("Doer ddddddd stopped on a usage limit until").length - 1]).toEqual([1, 1]);
+});
+
+test("a second doer on the same Go plan that stopped later holds the first one back until the later end", async () => {
+  const w = goWorld(), later = { ...structuredClone(w.doer), id: "eeeeeeee-1111-4111-8111-111111111111", workspaceId: "w-other", labels: { project: "p", mission: "other", role: "doer" }, updatedAt: "2026-12-31T05:38:07.000Z", lastUserMessageAt: "2026-12-31T05:00:00.000Z" };
+  w.rows.push(later);
+  w.port.timeline = async (id) => ({ whole: true, entries: [{ type: "assistant_message", at: id === later.id ? later.updatedAt : "2026-12-31T01:38:07.000Z", error: true }] });
+  w.box.now = GO_END + MIN; await w.resume();
+  expect(doerTold(w)).toBe(0);
+  w.box.now = GO_END + 4 * 60 * MIN + MIN; await w.resume();
+  expect(doerTold(w)).toBe(1);
 });

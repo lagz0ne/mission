@@ -107,6 +107,10 @@ or later and npm.
    the lead hears once of work it can act on alone: work that came back ready for a check, or a blocker or question that the doer left as a note.
    A new leg line of the lead answers both. A note of the lead answers a blocker only, and not when it writes down words of the human. An end more than 5 hours after the stop is told once at the stop, with the end.
 
+   OpenCode Go's limit ("resets in 4d 14h") counts from the stop of the turn. Its text leaves out what is smaller than its last unit, so
+   Mission adds one of that unit. A doer on a provider for doers only (`"doerOnly"`) goes on once after that end too, and is never moved.
+   When all of the time in the text does not read, Mission guesses no end and does nothing.
+
    A project's chat and a doer start as the lead does unless the config gives them words of their own: `"reporter"`
    (`<provider>/<model>`) and `"reporterMode"` for a new project chat (its effort is `"reporterThinking"`), and `"doer"`
    (`<provider>/<model>`), `"doerThinking"` and `"doerMode"` for a new doer. Without them the chat takes the lead's model and
