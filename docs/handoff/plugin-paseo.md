@@ -173,6 +173,14 @@ Ask each when its step comes near, with the proof. None is answered yet.
   - Reading a whole chat is up to 200 rows or 512 KB a page, tool output too. Let the worker's plugin read its own chat and return only reports.
   - Only notes and log lines fit. A leg change, a check, a question and each read need home's answer at once and stay direct.
   - An archived chat takes no new report, so home reads it once more before it ends an agent.
+  - Timing. The human, 12-31: "Oh so it's all pull, is there anyway that the mission can be more proactive, signal is fine, otherwise a ping every 5 minutes?"
+    The worker signals at once when a report is written and when a turn ends, and home reads. The signal holds no report, so a lost or doubled one does no harm.
+    A ping every 5 minutes, and one at each reconnect, finds what a lost signal missed. One call for each worker: home sends its position for each agent and gets the reports after it.
+    A dropped link is known at once. A worker that is linked but does not answer shows as away after two missed pings, so within about 10 minutes.
+  - One subscription for each worker can carry the signal (F5). agent.turn.after runs for every agent on that Paseo, also when a turn fails or is canceled, and the plugin picks
+    Mission's leads and doers by their labels; home checks each agent against its own records. It is a new subscription: mission.link takes one agent and stays as it is.
+    A plugin reload ends the subscription, and a turn that ends in that gap gives no signal: home subscribes again and reads.
+    Doers still need the report tool: today the plugin gives its tools on a worker to linked leads only (server/plugin.ts:302).
 - A project manager on a worker: in the first proof or not? The project manager asks this one.
 - The exact Start and Retire words for p-recover. See evidence app/parked/list.md: do not replay the old commits.
 
