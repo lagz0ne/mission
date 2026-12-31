@@ -14,11 +14,11 @@ import { caller, cfg, host, names } from "./deps.ts";
 import { Die } from "./fail.ts";
 import { hasData, type Leg, legOf, legSpan, legs, lstate, pkind, type Proof, proven, readLedger, type StreamState } from "./ledger.ts";
 import { landed } from "./landed.ts";
+import { INLINE, pageAt } from "./mission-page.ts";
 import { text } from "./text.ts";
 import type { CheckRun, FarLeadInfo, Line } from "./types.ts";
 import { DONE_HINT, REVIEW_END, REVIEW_HINT } from "./texts.ts";
-import { shownOf } from "../../shared/names.ts";
-import { countLine, shortRoad } from "../../shared/road-short.ts";
+import { shownOf } from "../../shared/names.ts";import { countLine, shortRoad } from "../../shared/road-short.ts";
 import { gate, recordOf, whoCalls } from "./who.ts";
 
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as a six-sign escape), added to the file. */
@@ -298,8 +298,6 @@ export const cmdLedger = operation({
 
 /** A stream that proves item n of Done when: dw.<n>, n from 1. */
 const DW = /^dw\.[1-9]\d*$/;
-/** A handoff that holds the mission page itself (mediator-2: the first message puts the page at its top). */
-const INLINE = /^## (?:Done when|Each round)\b/m;
 
 /** The mission page: the handoff file itself when it holds the page (a "## Done when" or "## Each round" heading), else
  *  the page it names ("Mission page: `docs/missions/x.md`"); its text ("" when it cannot be read) and the first line of
@@ -308,17 +306,8 @@ export const missionPage = operation({
   label: "ledger.missionPage",
   depends: { host: host.required, text },
   run: (d, { input: m }: Operation.Ctx<Mission>): { path: string; text: string; items: string[] } => {
-    const h = d.host.get(), t = d.text;
-    const hf = `docs/handoff/${m.s}.md`, ho = h.read(`${m.hd}/${hf}`) ?? "";
-    const own = m.hd !== "" && INLINE.test(ho), hit = own ? null : /Mission page: `([^`\n]*)`/.exec(ho);
-    // a page in the checkout only: a path from the root of it, none that leaves it (the handoff file is a lead's text)
-    const raw = hit?.[1] ?? "", norm = posix.normalize(raw), inside = raw !== "" && !raw.startsWith("/") && norm !== ".." && !norm.startsWith("../");
-    const path = own ? hf : inside ? raw : "", text = own ? ho : path !== "" && m.hd !== "" ? (h.read(`${m.hd}/${path}`) ?? "") : "";
-    const sec = (text.split(/^## Done when[^\n]*$/m)[1] ?? "").split(/^## /m)[0] ?? "";
-    // the list items at the start of a line (- * 1. 1)), none in a fenced block
-    const body = sec.replace(/^(```|~~~)[^\n]*\n[\s\S]*?^\1[^\n]*$/gm, "");
-    const items = [...body.matchAll(/^(?:[-*] |\d+[.)] )(.*)$/gm)].filter((x) => !/^[-*_\s]*$/.test(x[1] ?? "")).map((x) => t.cut(t.txt(x[1] ?? ""), 110));
-    return { path, text, items };
+    const h = d.host.get(), t = d.text, page = pageAt(m.s, (path) => (m.hd === "" ? null : h.read(`${m.hd}/${path}`)));
+    return { ...page, items: page.items.map((x) => t.cut(t.txt(x), 110)) };
   },
 });
 

@@ -10,21 +10,25 @@ export const RESTARTED = "restarted: mission start";
  *  A checkout marked pending is preparation and still needs a successful start. */
 export function isParked(lines: readonly Line[]): boolean {
   for (let i = lines.length - 1; i >= 0; i--) {
-    const l = lines[i];
-    if (!l) continue;
-
-    // Before explicit restarts, a retained checkout or adoption left only the
-    // lead's road edits. Reporters also record outgoing sends. Incoming mail,
-    // notes and their generated rechecks or worker resumes prove no restart.
-    if (typeof l.by === "string" && l.by.startsWith("paseo-") && (l.kind === "sent" ||
-      (l.kind === "leg" && l.review !== "recheck" && (["done", "next", "ask", "cut"].includes(String(l.state)) ||
-        (l.state === "now" && !l.worker))))) return false;
-    if (l.kind !== "step" || (l.stream !== "-" && l.stream != null) || typeof l.text !== "string") continue;
-    if (l.text.startsWith("retired:")) return true;
-    if (l.text === RESTARTED || l.text === "host: here" || /^host: \S+ \((?:worktree|main folder) .+ there; gen \d+\)$/.test(l.text)) return false;
-    if (!l.pending && /^worktree: .+ on \S+$/.test(l.text)) return false;
+    const parked = parks(lines[i]);
+    if (parked !== undefined) return parked;
   }
   return false;
+}
+/** What one line says of it: true, parked; false, at work; undefined, nothing. The last line that says something decides. */
+export function parks(l: Line | undefined): boolean | undefined {
+  if (!l) return undefined;
+
+  // Before explicit restarts, a retained checkout or adoption left only the
+  // lead's road edits. Reporters also record outgoing sends. Incoming mail,
+  // notes and their generated rechecks or worker resumes prove no restart.
+  if (typeof l.by === "string" && l.by.startsWith("paseo-") && (l.kind === "sent" ||
+    (l.kind === "leg" && l.review !== "recheck" && (["done", "next", "ask", "cut"].includes(String(l.state)) ||
+      (l.state === "now" && !l.worker))))) return false;
+  if (l.kind !== "step" || (l.stream !== "-" && l.stream != null) || typeof l.text !== "string") return undefined;
+  if (l.text.startsWith("retired:")) return true;
+  if (l.text === RESTARTED || l.text === "host: here" || /^host: \S+ \((?:worktree|main folder) .+ there; gen \d+\)$/.test(l.text)) return false;
+  return !l.pending && /^worktree: .+ on \S+$/.test(l.text) ? false : undefined;
 }
 
 export const noMail = "a doer sends no mail to another mission. Put it in your report to the lead.";
