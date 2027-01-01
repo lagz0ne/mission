@@ -78,6 +78,7 @@ export async function startGate({ role, wanted, run, on, workspace, dir }: Start
 
   if (have && !have.includes(login)) return no(`the daemon that runs it does not list the login ${login}`, "model");
   // an automatic change needs proof; what the caller asked for starts as before when a list does not read
+  // limit (lead, 01-01): so does what the config says unchanged, and a rotation pick whose own model list reads is proved by it
   const proof = moved || (model !== "" && model !== askedModel);
   if (model !== "" || moved) {
     const cwd = (await soon(on.workspaces?.("all")))?.find((w) => w.id === workspace)?.dir ?? dir;
@@ -95,6 +96,7 @@ export async function startGate({ role, wanted, run, on, workspace, dir }: Start
   if (wanted.mode === undefined) return "";
   // Codex with "auto" or no mode runs on the sandbox of its own config, which may be the widest. A login whose kind does
   // not read may be Codex
+  // limit (lead, 01-01): the daemon reads its config again at the create; a kind edited between the two reads is not seen
   const sandbox = (kind === "codex" || kind === null) && (mode === "" || mode === "auto");
   if (mode === wanted.mode && !moved && (!sandbox || wanted.modeNamed)) return "";
   const rights = sandbox ? 4 : mode === "" ? 1 : RANK[mode] ?? 4;
