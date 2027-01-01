@@ -1661,6 +1661,7 @@ export const farMirror = resource({
         const kept = project && mission ? byRole.get(role ?? "") : undefined;
         for (const cell of cells) if (cell !== kept) cell.delete({ id: agent.id });
         if (!kept) return;
+
         kept.set({ agent: { ...agent, ...self.marks(server, entry) }, server, host, stale: false });
       },
       /** The mark a host's agent has by its turns' ends; what a later read says changes its row, stale or not. */

@@ -91,26 +91,41 @@ export const quietRun = resource({
         return turn !== undefined && all.slice(0, from).some((line) => line.turn !== turn);
       },
 
+      /** The chat up to the run's end; empty: the end is not in it. */
+      upTo: (all: readonly Line[], last: string): Line[] => {
+        const at = all.findLastIndex((line) => line.turn === last);
+        const end = all[at];
+        return end ? [...all.slice(0, at), { ...end, ended: true }] : [];
+      },
+
+      /** Is the last reply alone for the human? Most ends are, and nothing older has to be read then. */
+      open: (lines: readonly Line[]) => {
+        const said = lines.findLast((line) => line.item.type === "assistant_message");
+        if (!said) return false;
+
+        const fact = rules.fact(said);
+        return !fact.safe && !fact.soft;
+      },
+
+      /** Do the lines go back far enough? With a wait in the run, the turn before it too. */
+      enough: (lines: readonly Line[], from: number) => {
+        if (from < 1) return false;
+        const waits = lines.slice(from).some((line) => rules.fact(line).waits?.length);
+        return !waits || self.prior(lines, from);
+      },
+
       /** What the lines up to the run's end say. `whole`: the chat has no older ones. */
       read: (all: readonly Line[], run: Run, whole: boolean): "quiet" | "told" | "more" => {
-        const to = all.findLastIndex((line) => line.turn === run.last);
-        const last = all[to];
-        if (!last) return "told";
-
-        const lines = [...all.slice(0, to), { ...last, ended: true }];
-        const said = lines.findLast((line) => line.item.type === "assistant_message");
-        const fact = said && rules.fact(said);
-        // most ends are for the human, and the last reply alone says so
-        if (fact && !fact.safe && !fact.soft) return "told";
+        const lines = self.upTo(all, run.last);
+        if (lines.length === 0 || self.open(lines)) return "told";
 
         const from = self.start(lines, run.first);
-        const own = lines.slice(Math.max(from, 0));
-        const waits = own.some((line) => rules.fact(line).waits?.length);
-        if (!whole && (from < 1 || (waits && !self.prior(lines, from)))) return "more";
+        if (!whole && !self.enough(lines, from)) return "more";
+        if (from < 0) return "told";
 
         const folds = rules.turns(lines);
-        const quiet = own.every(({ at }) => folds.some(([a, b]) => a <= at && at <= b));
-        return from >= 0 && quiet ? "quiet" : "told";
+        const folded = ({ at }: Line) => folds.some(([a, b]) => a <= at && at <= b);
+        return lines.slice(from).every(folded) ? "quiet" : "told";
       },
     };
     return self;

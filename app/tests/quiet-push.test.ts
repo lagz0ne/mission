@@ -405,10 +405,12 @@ test("a quiet end that reads slowly takes no later mark down", async () => {
     w.daemon.hold = held.promise;
     await w.turn("t1", peer, quiet);
     w.daemon.hold = undefined;
+
     // the daemon keeps the mark, with its time, for a turn the agent starts on its own
     await w.start("t2", [tool(1), plain], true);
     await w.end();
     await expect.poll(w.pushes).toBe(1);
+
     held.resolve();
     await w.rest();
     expect([w.pushes(), w.waits()]).toEqual([1, true]);
@@ -443,6 +445,23 @@ test("a long quiet turn is read back to its start; one that is too long to read 
   }
 });
 
+test("a wait that stands is not told again, also when it was named far back in the turn before", async () => {
+  const w = await lab("home");
+  try {
+    const wait = say("<!-- quiet -->\nNothing new.\nWAITING: human for the key");
+    const steps = Array.from({ length: 60 }, (_, at) => tool(at));
+    await w.turn("t1", peer, wait, ...steps, quiet);
+    await expect.poll(w.pushes).toBe(1);
+
+    await w.read();
+    await w.turn("t2", peer, wait);
+    await w.rest();
+    expect([w.pushes(), w.waits()]).toEqual([1, false]);
+  } finally {
+    await w.close();
+  }
+});
+
 test("a new ask is told, also while its lead's turn ends quiet", async () => {
   const w = await lab("home");
   try {
@@ -455,9 +474,11 @@ test("a new ask is told, also while its lead's turn ends quiet", async () => {
       last: since,
       focus: { leg: "key", text: "Which key?", more: 0 },
     };
+
     await w.rest();
     await w.start("t1", [peer, quiet]);
     w.live.controller(missions).set(asks);
+
     await w.end();
     await expect.poll(w.pushes).toBe(1);
     await w.rest();
