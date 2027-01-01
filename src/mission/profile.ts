@@ -84,17 +84,19 @@ export async function profileGate(x: DoerAsk): Promise<Gate> {
     return now === "" ? null : refusal(now, x.key, "it was assigned while the start was under way");
   } };
   const id = assigned || providerOf(x.provider);
-  const seen = async (): Promise<string> => {
-    const now = x.fresh(), entries = await x.on.providerEntries?.().catch(() => null);
-    return sorted([now === null ? null : [assignedTo(now, x.key), roleStart(now, x.key, "doer")?.row ?? null], entries?.[id] ?? null]);
+  const entryNow = async (): Promise<{ entries: Record<string, unknown> | null | undefined; entry: unknown }> => {
+    const entries = await x.on.providerEntries?.().catch(() => null);
+    return { entries, entry: entries?.[id] };
   };
-  // read before the checks: a change while they run is a change too
-  const before = await seen(), no = await judged(x, rows, assigned);
+  const print = (now: unknown, entry: unknown): string => sorted([now === null ? null : [assignedTo(now, x.key), roleStart(now, x.key, "doer")?.row ?? null], entry ?? null]);
+  // what is judged is what every later read is held against
+  const read = await entryNow(), no = await judged(x, rows, assigned, read.entries);
   if (no) return { no };
-  return { still: async () => (await seen() === before ? null : refusal(id, x.key, "its assignment or its Paseo profile changed while the start was under way")) };
+  const before = print(rows, read.entry);
+  return { still: async () => (print(x.fresh(), (await entryNow()).entry) === before ? null : refusal(id, x.key, "its assignment or its Paseo profile changed while the start was under way")) };
 }
 
-async function judged(x: DoerAsk, rows: unknown, assigned: string): Promise<Refusal | null> {
+async function judged(x: DoerAsk, rows: unknown, assigned: string, entries: Record<string, unknown> | null | undefined): Promise<Refusal | null> {
   const runs = providerOf(x.provider);
   // a --model that is not what runs: another account, or another model than an unfinished start keeps
   if (assigned !== "" && x.named !== undefined && (providerOf(x.named) !== assigned || x.named !== x.provider))
@@ -103,11 +105,12 @@ async function judged(x: DoerAsk, rows: unknown, assigned: string): Promise<Refu
   const no = (why: string): Refusal => refusal(id, x.key, why);
   if (rows === null) return no("the role settings do not read");
   if (assigned !== "" && runs !== assigned) return no(`this start would run on ${runs} in place of it`);
-  const read = assigned === "" ? null : roleStart(rows, x.key, "doer");
+  const read = roleStart(rows, x.key, "doer");
   if (read && (!read.row || read.problems.length)) return no("its config row is not valid: " + read.problems.join(", "));
+  // a --model on a profile while the row names another: the profile would not open (opensFor)
+  if (read?.row && providerOf(read.row.model) !== id) return no(`its config row names ${providerOf(read.row.model)}`);
   if (x.far) return no("the lead of the mission runs on another host, and a profile starts only on this machine for now");
   if (x.host !== "home") return no(x.host === "" ? "where its workspace is does not read" : `its workspace is on host ${x.host}`);
-  const entries = await x.on.providerEntries?.().catch(() => null);
   if (!entries) return no("Paseo's provider settings do not read");
   if (!Object.hasOwn(entries, id)) return no("Paseo has no profile " + id);
   const entry = entries[id], launcher = kitLauncher(id, entry);
