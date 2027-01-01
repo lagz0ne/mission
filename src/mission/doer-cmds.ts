@@ -728,10 +728,9 @@ export const doerStart = operation({
     const gate = reads ? undefined : await profileGate({ key, fresh, loaded: d.cfg, provider, effort: thinking, named: f.model, far: far !== null, host: onHost, on: daemon, workspace: wsId, dir: there?.dir ?? m.dir, exec: h.exec });
     if (gate && "no" in gate) throw new Die(gate.no.message);
     // asked again right before a place is booked, and right before the run call (src/mission/profile.ts)
-    let moved = false;
-    const stillAssigned = async (): Promise<void> => {
+    const stillAssigned = async (left = ""): Promise<void> => {
       const now = await gate?.still();
-      if (now) { moved = true; throw new Die(now.message); }
+      if (now) throw new Die(now.message + left);
     };
     // after the gate: a refusal says its own words only
     for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
@@ -767,17 +766,6 @@ export const doerStart = operation({
       if (!made) h.profileDoer?.(d.cfg.ledgerDir, p.agentId, null);
     };
     let tree: Awaited<ReturnType<typeof d.secondTree.run>> | undefined, w = "", mode = "", once = false;
-    /** the worktree that this start made, when its profile changed under it: gone, and its branch too when it adds no commit.
-     *  Never by force: a folder with a change in it stays, and the ledger names it as after any start that did not come */
-    const unmake = async (mm: Mission): Promise<void> => {
-      if (!tree?.how.startsWith("new")) return;
-      if (!await on!.P.archiveWorkspace(tree.id).then(() => true, () => false)) return;
-      if ((await on!.dirs([tree.dir]))[0] != null && await on!.git(mm.dir, ["worktree", "remove", tree.dir]) === null) return;
-      const tip = async (br: string): Promise<string> => ((await on!.git(mm.dir, ["rev-parse", "--verify", `refs/heads/${br}`])) ?? "").trim();
-      const made = await tip(tree.br);
-      if (made !== "" && made === await tip(mm.br ?? "")) await on!.git(mm.dir, ["update-ref", "-d", `refs/heads/${tree.br}`, made]);
-      book.change(p.request, { dir: "", workspaceId: "" });
-    };
     try {
       if (reads || slot > 1) {
         tree = await d.secondTree.run({ input: { on, m: mm, live, request, slot, branch: p.branch, making: open !== undefined && open.state !== "taken", note: () => { book.change(p.request, { state: "making" }); } } });
@@ -826,10 +814,11 @@ export const doerStart = operation({
       // a binding that was withdrawn meanwhile says so, before what the gate read through it
       checkRegistration();
       if (refused !== "") throw new Die(refused);
-      await stillAssigned();
+      // a worktree that is there by now stays, clean or not, and the refusal names it
+      await stillAssigned(tree ? `. Its worktree stays: ${tree.dir} on ${tree.br}` : "");
     } catch (e) {
       const s = book.read().find((y) => y.request === p.request)?.state;
-      if (s === "taken" || s === "placed") { if (moved) await unmake(mm); back(); }
+      if (s === "taken" || s === "placed") back();
       throw e;
     }
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
