@@ -13,7 +13,7 @@ import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, rep
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
-import { leadStart, leadWants } from "../../shared/role-defaults.ts";
+import { effortHolds, leadStart, leadWants } from "../../shared/role-defaults.ts";
 import { startGate } from "../../shared/start-gate.ts";
 import { type Operation, operation, resource } from "@tinkered/core";
 
@@ -323,7 +323,7 @@ export const spawnLead = operation({
     if (refused !== "") throw new Die(refused);
     const launch = homeLaunch(h.launchStore, c.ledgerDir, m);
     if (!input.chat) { labels.launch = launch.begin(w, gen); d.first.run({ input: m }).launched(labels.launch); }
-    try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider: account.provider, mode, thinking: account.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
+    try { id = await P.run({ ...effortHolds(c, m.s, account, !!choice?.start), workspace: w, provider: account.provider, mode, thinking: account.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
     catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       h.err(`Error: ${msg}\n`);
@@ -765,7 +765,7 @@ export const hostStart = operation({
       workspace = w;
       made = plan.agentId;
       input.attempt?.();
-      try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider, mode, thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
+      try { id = await P.run({ ...effortHolds(c, m.s, start, !!choice?.start), workspace: w, provider, mode, thinking, title: `m: ${key}`, labels, prompt: fallback ? catchUp + prompt : first, session }); }
       catch (err) { h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`); throw new Die(`paseo run failed for ${key} on host ${name}`); }
       if (id !== plan.agentId) {
         // its token names the id Mission chose: a lead with another id could not use it

@@ -30,6 +30,7 @@ export interface Config extends RoleWords {
   reporterThinking: string;
   leadNamed?: true;
   leadModeNamed?: true;
+  reporterThinkingNamed?: true;
   ctxMax: number;
   checkTimeout: string;
   checkTimeoutRun: string;
@@ -298,6 +299,8 @@ export interface LeadSession { agentId: string; systemPrompt: string; mcpServers
 export interface RunRequest {
   /** A checked role choice takes precedence over the daemon profile. */
   selectedRole?: true;
+  /** thinking was named by the config: it takes precedence where the model offers it (shared/role-defaults.ts effortHolds) */
+  namedEffort?: true;
   workspace: string; provider: string; mode?: string; thinking?: string; title: string; labels: Record<string, string>; prompt: string; session?: LeadSession; birth?: Birth; /** the key the daemon keeps this creation by, when it can (a lead at home: its launch label), for PaseoPort creation */ once?: string }
 export type View = "ls" | "all";
 /** host: the serverId of the host it is made on (a many port routes it; server/many-port.ts); none: here */

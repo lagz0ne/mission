@@ -580,3 +580,20 @@ test("today's setup, a doer on Claude and a reviewer on Codex start; with no doe
   const codex = await doer({ ...TODAY, doer: "codex/doer-model" });
   expect([codex.code, codex.got]).toEqual([0, ["codex/doer-model", "auto-review", "high"]]);
 });
+
+test("a chat's named reporterThinking holds over the account profile's default; one not named yields, and so does a lead's", async () => {
+  const held = (w: World, at: "home" | "b" = "home") => (w.runs(at).at(-1) as { namedEffort?: true } | undefined)?.namedEffort;
+  for (const at of CORES) {
+    for (const [config, env, want] of [[{}, {}, true], [{ reporterThinking: undefined }, {}, undefined], [{ reporterThinking: undefined }, { MISSION_REPORTER_THINKING: "low" }, true]] as const) {
+      const w = world(config, { env });
+      ok(await w[at](["reporter", "gamma"]));
+      expect([at, w.last()?.[2], held(w)]).toEqual([at, w.cfg.reporterThinking, want]);
+    }
+    const lead = world({});
+    ok(await lead[at](["start", "gamma/one"]));
+    expect([at, held(lead)]).toEqual([at, undefined]);
+  }
+  const far = world({});
+  ok(await far.app(["start", "gamma/reporter", "--host", "hostb"]));
+  expect(held(far, "b")).toBe(true);
+});

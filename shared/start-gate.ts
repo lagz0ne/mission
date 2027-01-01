@@ -50,7 +50,7 @@ const split = (provider: string): [string, string] => {
 };
 const kindOf = (login: string, bases: Bases): string | null => (knownHarness(login, bases) ? rootOf(login, bases) : null);
 /** A read of a daemon that stands does not hold a start: after ms it counts as one that did not read. */
-const soon = async <T>(read: Promise<T> | undefined, ms = 15_000): Promise<T | undefined> => {
+export const soon = async <T>(read: Promise<T> | undefined, ms = 15_000): Promise<T | undefined> => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([read?.catch(() => undefined), new Promise<undefined>((done) => { timer = setTimeout(done, ms, undefined); })]).finally(() => clearTimeout(timer));
 };

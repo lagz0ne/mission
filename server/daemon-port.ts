@@ -4,6 +4,7 @@ import { providerFamily } from "../shared/provider-mode.ts";
 import { loginReading, profileUsage, windowsOf } from "./profile-usage.ts";
 import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
+import { soon } from "../shared/start-gate.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
 // no schedules, no label change and no receipt for a message, so it cannot give what the paseo CLI gives.
@@ -263,7 +264,14 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
         const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
         if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
         const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
-        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: (!r.selectedRole && (!model || model === defaults?.model) ? defaults?.thinkingOptionId : undefined) ?? r.thinking, initialPrompt: s?.mcpServers.mission
+        let profiled = !r.selectedRole && (!model || model === defaults?.model) ? defaults?.thinkingOptionId : undefined;
+        // an effort that the config names goes before the profile's, if the model offers it; no list, no change
+        if (profiled && r.namedEffort && r.thinking !== profiled) {
+          const want = model ?? defaults?.model;
+          const listed = (await soon(pickable(provider, w.workspaceDirectory)))?.find((m: any) => m?.id === want || m?.aliases?.includes(want));
+          if (listed?.thinkingOptions?.some((o: any) => o?.id === r.thinking)) profiled = undefined;
+        }
+        const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: profiled ?? r.thinking, initialPrompt: s?.mcpServers.mission
             ? r.prompt + "\nIf the mission MCP server is missing or fails to start, report the missing tools and any error before continuing." : r.prompt,
           // The open hook sees no saved servers. Give it a durable marker in the same creation.
           labels: s?.mcpServers.mission ? { ...r.labels, missionTools: "mcp" } : Object.keys(r.labels).length > 0 ? r.labels : undefined,

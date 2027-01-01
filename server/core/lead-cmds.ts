@@ -19,7 +19,7 @@ import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, rep
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
-import { leadStart, leadWants } from "../../shared/role-defaults.ts";
+import { effortHolds, leadStart, leadWants } from "../../shared/role-defaults.ts";
 import { startGate } from "../../shared/start-gate.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
@@ -161,7 +161,7 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   if (home && !session) c.e("mission: this program cannot be named for the lead's MCP server (set the config word self): no session");
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);
   if (!chat) { labels.launch = launch.begin(w, gen); first(c, m).launched(labels.launch); }
-  try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider: start.provider, mode, thinking: start.thinking, title: title(m), labels, prompt, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
+  try { id = await P.run({ ...effortHolds(c.cfg, m.s, start, !!choice?.start), workspace: w, provider: start.provider, mode, thinking: start.thinking, title: title(m), labels, prompt, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
   catch (err) {
     c.e(`Error: ${(err as Error).message}`);
     const uncertain = labels.launch && !(await launch.refused(err, labels.launch, P));

@@ -68,6 +68,8 @@ export interface PortPlan {
 export interface RunRequest {
   /** A checked role choice takes precedence over the daemon profile. */
   selectedRole?: true;
+  /** thinking was named by the config: it takes precedence where the model offers it (shared/role-defaults.ts effortHolds) */
+  namedEffort?: true;
   session?: import("mission-core/types.ts").LeadSession;
   workspace: string;
   /** <provider>/<model> */

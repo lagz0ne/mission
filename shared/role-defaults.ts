@@ -36,6 +36,15 @@ export const leadStart = (c: Roles, slug: string): { provider: string; mode: str
   ? { provider: c.lead, mode: c.mode, thinking: c.thinking, own: [] }
   : { provider: c.reporter ?? c.lead, mode: c.reporterMode ?? c.mode, thinking: c.reporterThinking, own: ROLE_DEFAULTS.slice(0, 2).filter((k) => c[k] !== undefined) });
 
+/** What a start says of its effort against the account profile's default on that daemon (server/daemon-port.ts). A checked
+ *  role choice (role) holds. A project chat's "reporterThinking" that the config or the environment names holds where the
+ *  model offers it. A fallback or another account starts on its own defaults, and a lead's "thinking" yields to the
+ *  profile's. */
+export const effortHolds = (c: { reporterThinking: string; reporterThinkingNamed?: true }, slug: string, start: { thinking?: string; fallback?: true; other?: true }, role: boolean): { selectedRole?: true; namedEffort?: true } => {
+  if (role) return { selectedRole: true };
+  return slug === "reporter" && c.reporterThinkingNamed && !start.fallback && !start.other && start.thinking === c.reporterThinking ? { namedEffort: true } : {};
+};
+
 /** What a lead or the project chat was asked for, before any pick: what the environment locks, else its row of roleStarts,
  *  else the config's words (shared/start-gate.ts). */
 export function leadWants(c: Roles & { leadNamed?: true; leadModeNamed?: true }, slug: string, row?: { model: string; mode?: string }): { provider: string; mode: string; named?: true; modeNamed?: true; ways?: { model?: string; mode?: string } } {
