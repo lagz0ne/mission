@@ -958,6 +958,41 @@ test("second tree", () => expect(process.cwd()).toBe(${JSON.stringify(dir)}));`)
   }
 });
 
+// A fifth doer takes the first place again when the first doer is stopped: its place has a reason and no branch.
+for (const core of ["app", "core"] as const) test(core + ": a doer that fills the first place again proves the mission folder", async () => {
+  const w = world(), run = w[core];
+  git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(join(w.wt, "own.test.ts"), 'import { test } from "bun:test"; test("own", () => {});');
+  git(w.wt, "add", "own.test.ts");
+  w.work("first");
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  for (const n of ["second", "third", "fourth", "fifth"]) well(await w.app(LEAD, ["doer", "start", KEY, n + " tests", "--" + n, n + " independent tests"]));
+  const gone = w.places("crew")[0]!.agentId;
+  well(await w.app(LEAD, ["doer", "stop", KEY, "done", "--id", gone]));
+  well(await w.app(LEAD, ["doer", "start", KEY, "go on", "--fifth", "take the first place over"]));
+  const place = w.places("crew").find(p => p.reason === "take the first place over")!;
+  expect([place.dir, place.branch, place.serverId]).toEqual(["", "", ""]);
+  const id = place.agentId, names = w.places("crew").map(p => p.agentId);
+  writeFileSync(join(w.wt, "docs/handoff/one.md"), "Doers: " + names.join(", ") + "\n");
+  git(w.wt, "commit", "-qam", "name the doers");
+  const before = git(w.wt, "rev-parse", "HEAD"), sha = w.work("second");
+  well(await run(id, ["leg", KEY, "build", "now"]));
+  const ready = (at: string) => run(id, ["leg", KEY, "build", "now", "ready for check " + at]);
+  const proof = async (stream: string): Promise<unknown> => {
+    well(await run(id, ["open", KEY, stream, "my work", "--leg", "build", "--check", "nice bun test ./own.test.ts", "--baseline-ok", "green control"]));
+    expect(w.lines().at(-1)?.checkDir).toBe(w.wt);
+    well(await run(id, ["close", KEY, stream, "checked"]));
+    return w.lines().at(-1)?.checkedSha;
+  };
+  writeFileSync(join(w.wt, "code.ts"), "unfinished");
+  expect(await proof("dirty")).toBeUndefined();
+  git(w.wt, "checkout", "-q", "--", "code.ts");
+  expect((await ready(sha)).code).toBe(1);
+  expect(await proof("clean")).toBe(sha);
+  no(await ready(before), "build needs a passing check on this clean commit. Run the check again on " + before + ".");
+  well(await ready(sha));
+});
+
 for (const core of ["app", "core"] as const) for (const mode of ["relative", "gone", "page", "unknown", "legacy"]) {
   test(core + ": check folder follows the stream " + mode, async () => {
     const w = world(), run = w[core];

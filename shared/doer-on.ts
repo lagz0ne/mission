@@ -51,9 +51,10 @@ export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: 
     const place = places.find(p => p.agentId === id);
     if (place?.serverId) return "";
     if (place?.dir) return place.dir;
-    // Only a first start is known to use the mission workspace. An adoption
-    // records no directory even when the agent has its own worktree.
-    if (place?.how === "start" && !place.branch && !place.reason) return m.dir;
+    // A start with no branch is the first place, in the mission workspace: also
+    // a later doer that fills it, whose place has a reason. An adoption records
+    // no directory even when the agent has its own worktree.
+    if (place?.how === "start" && !place.branch) return m.dir;
     return earlier(m, id, lines, record(), page());
   } catch { return ""; }
 }
