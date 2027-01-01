@@ -16,6 +16,8 @@ export interface FakeState {
   fail?: Record<string, string>;
   /** a daemon that gives a lead an id of its own, not the one Mission chose */
   ignoreId?: boolean;
+  /** agents.providers of the daemon's config */
+  providerSets?: Record<string, Record<string, unknown>>;
 }
 
 export const loadState = (file: string): FakeState => JSON.parse(readFileSync(file, "utf8"));
@@ -78,6 +80,13 @@ export function change(file: string, nowMs: number, call: Record<string, any>): 
       out = { id, dir };
       break;
     }
+    // as Paseo merges a patch of its config: removeProviders out, the rest key by key
+    case "providers-patch": {
+      const sets = (st.providerSets ??= {});
+      for (const id of call.removeProviders ?? []) delete sets[id];
+      for (const [id, set] of Object.entries(call.providers ?? {})) sets[id] = { ...sets[id], ...(set as Record<string, unknown>) };
+      break;
+    }
     case "pause": { const s = st.schedules.find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); if (s.status === "completed") throw new Error(`Schedule ${call.id} is already completed`); s.status = "paused"; s.nextRunAt = null; out = s; break; }
     case "plan-set": { const s = (st.plans ?? []).find((x) => x.id === call.id); if (!s) throw new Error(`Schedule not found: ${call.id}`); s.status = call.to === "pause" ? "paused" : "active"; break; }
     case "plan-make": { out = `sch_${String(++st.seq).padStart(6, "0")}`; (st.plans ??= []).push({ ...call.plan, id: out, status: "active" }); break; }
@@ -116,6 +125,8 @@ export function fakePort(file: string, nowMs: number): PaseoPort {
     plans: async () => readState(file).plans ?? [],
     setPlan: async (id, to) => { ch({ op: "plan-set", id, to }); },
     makePlan: async (plan) => ch({ op: "plan-make", plan }),
+    providerEntries: async () => readState(file).providerSets ?? {},
+    patchProviders: async (patch) => { ch({ op: "providers-patch", ...patch }); },
   };
 }
 

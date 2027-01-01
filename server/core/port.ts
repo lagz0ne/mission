@@ -149,6 +149,10 @@ export interface PaseoPort extends MoveRead {
   agentProviderBases?(id: string): Promise<Record<string, string>>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(workspace?: string): Promise<Record<string, string>>;
+  /** agents.providers of the daemon's config, as it keeps them */
+  providerEntries?(): Promise<Record<string, unknown>>;
+  /** merges entries in (key by key) or takes some out. The daemon does each patch as one step, so the others stay */
+  patchProviders?(patch: { providers?: Record<string, unknown>; removeProviders?: string[] }): Promise<void>;
   /** Bases and the current token fingerprints for this host only, from one config read. */
   rotationProfiles?(ids: string[]): Promise<{ bases: Record<string, string>; keys: Map<string, string> }>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */
@@ -252,6 +256,8 @@ export function remember(p: PaseoPort): PaseoPort {
     ...(p.usage ? { usage: p.usage.bind(p) } : {}),
     ...(p.rotationProfiles ? { rotationProfiles: p.rotationProfiles.bind(p) } : {}),
     ...(p.providerBases ? { providerBases: p.providerBases.bind(p) } : {}),
+    ...(p.providerEntries ? { providerEntries: p.providerEntries.bind(p) } : {}),
+    ...(p.patchProviders ? { patchProviders: change(p.patchProviders.bind(p)) } : {}),
     agents: (v) => read("a:" + v, () => p.agents(v)), workspaces: (v) => read("w:" + v, () => p.workspaces(v)), schedules: () => read("s", () => p.schedules()),
     run: change((r) => p.run(r)), send: change((a, t, h) => p.send(a, t, h)), updateAgent: change((a, ch) => p.updateAgent(a, ch)),
     setAgentMetadata: change((a, m) => p.setAgentMetadata(a, m)), archiveAgent: change((a) => p.archiveAgent(a)),

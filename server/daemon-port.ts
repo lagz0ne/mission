@@ -424,6 +424,8 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
     // each provider's base in the daemon's config ("extends"): a profile account of claude is claude (idle compaction)
     providerBases: () => as("Failed to read the daemon config", async () => (await profiles([])).bases),
+    ...(c.getDaemonConfig ? { providerEntries: () => as("Failed to read the daemon config", async () => (await c.getDaemonConfig()).config?.providers ?? {}) } : {}),
+    ...(c.patchDaemonConfig ? { patchProviders: (patch: { providers?: Record<string, unknown>; removeProviders?: string[] }) => as("Failed to change the daemon config", async () => { await c.patchDaemonConfig(patch); }) } : {}),
     rotationProfiles: profiles,
     // No refresh, provider warm-up or credential lookup. Only Move requires a complete idle reading.
     moveAgents: async () => (await moveRoster()).map(e => e.agent).filter(a => !a.archivedAt).map(a => {

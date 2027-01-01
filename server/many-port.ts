@@ -143,6 +143,8 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     ...(home.providers ? { providers: home.providers.bind(home) } : {}),
     ...(home.rotationProfiles ? { rotationProfiles: home.rotationProfiles.bind(home) } : {}),
     ...(home.providerBases ? { providerBases: () => home.providerBases!() } : {}),
+    ...(home.providerEntries ? { providerEntries: () => home.providerEntries!() } : {}),
+    ...(home.patchProviders ? { patchProviders: (x: { providers?: Record<string, unknown>; removeProviders?: string[] }) => home.patchProviders!(x) } : {}),
     ...(home.providerModels ? { providerModels: (p: string, cwd: string) => home.providerModels!(p, cwd) } : {}),
     ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
     // Workspace IDs may overlap. Resolve permission profiles by the exact agent from the complete roster.

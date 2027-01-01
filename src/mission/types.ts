@@ -129,6 +129,10 @@ export interface Host {
   /** the start of a regular file, or of the input (/dev/stdin), at most max bytes; more: it goes on; bytes: the size it
    *  says it has, or what was read. null when it is neither, or cannot be read. A pipe or a device never holds it up */
   readUpTo(path: string, max: number): { text: string; bytes: number; more: boolean } | null;
+  /** runs a program with its arguments and no shell, for at most ms. code null: it did not run, or ran too long */
+  exec?(argv: string[], ms: number): Promise<{ code: number | null; out: string; err: string }>;
+  /** writes the config file whole, only while it still says was, under the lock the app takes too; throws else */
+  editConfig?(file: string, was: string, text: string): Promise<void>;
   /** takes a file away; none there is no fault */
   unlink(path: string): void;
   /** the size of a file in bytes, or -1 when there is none */
@@ -393,6 +397,10 @@ export interface PaseoPort {
   agentProviderBases?(id: string): Promise<Record<string, string>>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */
   providerBases?(): Promise<Record<string, string>>;
+  /** agents.providers of the daemon's config, as it keeps them */
+  providerEntries?(): Promise<Record<string, unknown>>;
+  /** merges entries in (key by key) or takes some out. The daemon does each patch as one step, so the others stay */
+  patchProviders?(patch: { providers?: Record<string, unknown>; removeProviders?: string[] }): Promise<void>;
   /** Bases and the current token fingerprints for this host only, from one config read. */
   rotationProfiles?(ids: string[]): Promise<{ bases: Record<string, string>; keys: Map<string, string> }>;
   /** whether messages wait in an agent's queue, or its queue is held (Paseo's listAgentQueue) */

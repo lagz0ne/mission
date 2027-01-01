@@ -60,6 +60,8 @@ export const paseoLink = resource({
           rotationProfiles: p.rotationProfiles?.bind(p),
           agentProviderBases: p.agentProviderBases,
           providerBases: p.providerBases,
+          providerEntries: p.providerEntries?.bind(p),
+          ...(p.patchProviders ? { patchProviders: (x: { providers?: Record<string, unknown>; removeProviders?: string[] }) => p.patchProviders!(x).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),
           providerModels: p.providerModels,
           moveModels: p.moveModels?.bind(p),
           providerModes: p.providerModes?.bind(p),
