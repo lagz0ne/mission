@@ -68,6 +68,7 @@ export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: 
     // adoption records no directory even when the agent has its own worktree.
     const said = record(), cwd = cwdOf(said);
     if (place?.how === "start" && !place.branch && (cwd ? sameFolder(cwd, m.dir) : !place.reason)) return m.dir;
+    if (place?.how === "start" && !place.branch && !cwd) return "";
     return earlier(m, id, lines, said, page());
   } catch { return ""; }
 }

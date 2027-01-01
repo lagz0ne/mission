@@ -1011,6 +1011,29 @@ for (const core of ["app", "core"] as const) test(core + ": a first place in a p
   expect((await run(id, ["leg", KEY, "more", "now", "ready for check " + sha])).code).toBe(1);
 });
 
+// After the others stop, the page's Doer line lists that doer first. Its record says no folder: the line tells nothing.
+for (const core of ["app", "core"] as const) test(core + ": a first place with a reason and no folder in its record is not proven by the page", async () => {
+  const w = world(), run = w[core];
+  git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+  writeFileSync(join(w.wt, "own.test.ts"), 'import { test } from "bun:test"; test("own", () => {});');
+  git(w.wt, "add", "own.test.ts");
+  const sha = w.work("second");
+  well(await w.app(LEAD, ["doer", "start", KEY, "build it"]));
+  for (const n of ["second", "third", "fourth", "fifth"]) well(await w.app(LEAD, ["doer", "start", KEY, n + " tests", "--" + n, n + " independent tests"]));
+  const others = w.places("crew").map(p => p.agentId);
+  well(await w.app(LEAD, ["doer", "stop", KEY, "done", "--id", others[0]!]));
+  well(await w.app(LEAD, ["doer", "start", KEY, "go on", "--fifth", "take the first place over"]));
+  for (const gone of others.slice(1)) well(await w.app(LEAD, ["doer", "stop", KEY, "done", "--id", gone]));
+  const id = w.places("crew")[0]!.agentId;
+  named(w);
+  well(await run(id, ["leg", KEY, "build", "now"]));
+  well(await run(id, ["open", KEY, "mine", "my work", "--leg", "build", "--check", "nice bun test ./own.test.ts", "--baseline-ok", "green control"]));
+  expect(w.lines().at(-1)?.checkDir).toBe("");
+  well(await run(id, ["close", KEY, "mine", "checked"]));
+  expect(w.lines().at(-1)?.checkedSha).toBeUndefined();
+  expect((await run(id, ["leg", KEY, "build", "now", "ready for check " + sha])).code).toBe(1);
+});
+
 // A fifth doer takes the first place again when the first doer is stopped: its place has a reason and no branch.
 for (const core of ["app", "core"] as const) test(core + ": a doer that fills the first place again proves the mission folder", async () => {
   const w = world(), run = w[core];
