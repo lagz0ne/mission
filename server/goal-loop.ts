@@ -463,7 +463,7 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
       if (give.length && lead && !deaf && free(lead)) await toLead(key, m, lead, goalReports(key, give.map((r) => ({ ...r, by: r.by.slice(6), goals: goalsOf(w.legs.get(r.leg)?.goals ?? []) }))), { given: give.map((r) => r.n), words }, markId(key, words, give.filter((r) => !r.brought).map((r) => [r.leg, r.at, r.text])));
       let wake = due(w, t, now, state.start, facts);
       if (wake?.to === "lead" && lead && free(lead)) {
-        const no = await toLead(key, m, lead, goalCheck(key, { ...wake, mute: wake.mute && Object.keys(wake.mute) }, goalsOf(wake.goals), w.last && { ...w.last, by: w.last.by.slice(6) }, now), { ...(wake.mute ? { mute: wake.mute } : {}), ...(wake.ready ? { ready: wake.ready } : {}), ...(wake.only ? { only: true } : {}) });
+        const no = await toLead(key, m, lead, goalCheck(key, wake, goalsOf(wake.goals), w.last && { ...w.last, by: w.last.by.slice(6) }, now), { ...(wake.mute ? { mute: wake.mute } : {}), ...(wake.ready ? { ready: wake.ready } : {}), ...(wake.only ? { only: true } : {}) });
         wake = no ? due(w, t, now, state.start, { ...facts, deaf: { why: no } }) : null;
       }
       if (wake?.to === "manager" && !(facts.deaf && !lead && now - gone.get(key)! < GONE_MS)) { const p = key.split("/")[0]!; still.set(p, [...(still.get(p) ?? []), { key, wake }]); }

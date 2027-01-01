@@ -190,6 +190,21 @@ test("a doer that works and writes nothing: the lead hears it once for each sile
   expect(w.heard().slice(1)).toEqual([at(105) + " lead"]);
 });
 
+test("each silent doer has its own time in the check; one that wrote within 15 minutes is not named", async () => {
+  // the lead has a turn until 10:30, so one check names both
+  const busy = (w: World, m: number): void => { w.works(w.agents.doer); w.works(w.agents.two); if (m < 30) w.works(w.agents.lead); else if (m === 30) w.rests(w.agents.lead); };
+  for (const [second, named] of [
+    [10, "Doer bbbbbbb works and wrote no report since 10:00 UTC (30 minutes), doer ccccccc since 10:10 UTC (20 minutes). "],
+    [20, "Doer bbbbbbb works and wrote no report since 10:00 UTC (30 minutes). "],
+  ] as const) {
+    const w = await taken();
+    w.lead(leg("b", "next")); w.two(leg("b", "now")); w.lead(leg("b", "now", "go on"));
+    await w.run(0, 30, (m) => { busy(w, m); if (m === second) w.two(note("b", "a fact")); });
+    expect(w.words()).toHaveLength(1);
+    expect(w.words()[0]).toContain("Mission goal check for p/s. " + named);
+  }
+});
+
 test("a doer that begins after a long rest gets its 15 minutes, and a lead whose turn runs hears of a silence when it rests", async () => {
   const w = await taken();
   await w.run(0, 40);
