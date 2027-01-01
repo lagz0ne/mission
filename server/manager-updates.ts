@@ -78,12 +78,12 @@ function due(s: Project, now: number): boolean {
   return now >= (since < woke + QUIET_MS ? woke : since) + QUIET_MS;
 }
 
-function manager(rows: PortAgent[], p: string): string {
+function manager(rows: PortAgent[], p: string, able: readonly string[] = ["idle", "running"]): string {
   const refuse = (): never => { throw Error("missing or ambiguous Project chat"); };
   const id = projectOwner(rows, { p, s: "reporter" }, refuse);
   const found = rows.filter(a => a.id === id);
   const a = found[0], tag = a?.metadata?.mission as Record<string, unknown> | undefined;
-  if (!id || !a || found.length !== 1 || !["idle", "running"].includes(a.status)
+  if (!id || !a || found.length !== 1 || !able.includes(a.status)
     || tag?.key !== p + "/reporter" || (tag.role != null && tag.role !== "lead")
     || (tag.project != null && tag.project !== p) || (tag.slug != null && tag.slug !== "reporter")
     || (tag.workspace != null && tag.workspace !== a.workspaceId)) return refuse();
@@ -91,16 +91,16 @@ function manager(rows: PortAgent[], p: string): string {
 }
 
 /** One message to a project's manager, under the lock that a start or a move of it holds. "busy": that lock is taken now. It throws when the lock fails, when the manager is not one agent
- *  that its own daemon lists, or when the send fails; step says how far it came. get: the port and its list of agents, asked for only under the lock. */
-export async function tellManager(dir: string, p: string, get: () => Promise<{ port: MailPort; roster: PortAgent[] }>, text: string, messageId: string, step: (at: "locked" | "asked") => void = () => {}): Promise<"busy" | "sent"> {
+ *  that its own daemon lists, or when the send fails; step says how far it came, and to which agent. get: the port and its list of agents, asked for only under the lock. able: the states in which it takes the manager. */
+export async function tellManager(dir: string, p: string, get: () => Promise<{ port: MailPort; roster: PortAgent[] }>, text: string, messageId: string, able?: readonly string[], step: (at: "locked" | "asked", id: string) => void = () => {}): Promise<"busy" | "sent"> {
   const release = await tryFlock(join(dir, p, ".reporter.lock"), 0, true);
   if (release === "busy") return "busy";
-  step("locked");
+  step("locked", "");
   try {
     const { port, roster } = await get();
-    const id = manager(roster, p), owner = port.owner(id), daemon = owner && port.at(owner);
-    if (!daemon || manager(await daemon.agents("all"), p) !== id) throw Error("cannot verify the manager on its daemon");
-    step("asked");
+    const id = manager(roster, p, able), owner = port.owner(id), daemon = owner && port.at(owner);
+    if (!daemon || manager(await daemon.agents("all"), p, able) !== id) throw Error("cannot verify the manager on its daemon");
+    step("asked", id);
     // "mission": no agent sends it, and without a name Paseo shows it as the human's word. A controller from before the name can have
     // sent this very news and stopped before it wrote that down: Paseo then has it, and refuses the same id with another sender
     await daemon.send(id, text, { steer: false, from: "mission", messageId })
@@ -210,7 +210,7 @@ export function managerUpdates(dir: string, now: () => number, say?: (line: stri
       if (!s.pending || !PROJECT.test(p) || (again > now() && again <= now() + 60000)) continue;
       let locked = false, attempted = false;
       try {
-        const got = await tellManager(dir, p, async () => { const port = await open(); return { port, roster: await (roster ??= port.port.agents("all")) }; }, managerUpdate(p), s.pending,
+        const got = await tellManager(dir, p, async () => { const port = await open(); return { port, roster: await (roster ??= port.port.agents("all")) }; }, managerUpdate(p), s.pending, undefined,
           (at) => { if (at === "asked") attempted = true; else { locked = true; lockFailures.delete(p); } });
         if (got === "busy") { lockFailures.delete(p); continue; }
         s.unreadSince = s.woke = now(); delete s.pending; delete s.later; delete s.since; delete s.urgent;

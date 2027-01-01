@@ -26,6 +26,8 @@ function world(old: (w: { lead: Edit; doer: Edit }) => void = () => {}) {
   const port = { agents: async () => { f.reads++; if (f.fault > 0) { f.fault--; throw new Error("the daemon does not answer"); } return structuredClone(f.rows); },
     messageSeen: async (_: string, id: string) => { asked.push(id); if (!f.chat) throw new Error("Failed to look for the message"); return chat.has(id); },
     send: async (id: string, text: string, how: { messageId: string; from: string }) => {
+      // the goal check on work that stands still is another one (goal-loop.test.ts)
+      if (text.startsWith("Mission goal check")) return {};
       from.add(how.from);
       if (f.send !== "lost") { chat.add(how.messageId); words.push(text); sent.push(id === LEAD ? "lead" : "doer"); }
       if (f.send !== "ok") throw new Error("Failed to send message: the daemon does not answer");

@@ -1,14 +1,15 @@
 // The goal loop (mission/mediator-2, the human's word of 12-31): doers report, the lead is woken at 15 minutes of silence, the manager at 30.
 // server/mediator.ts calls it in each look, with every ledger already read. It asks no agent, has no timer of its own and no stop hook.
-//  - Work stands still (work is ready or taken and nobody works): the lead once, then the manager once.
-//  - A doer works and writes nothing: the lead once. The manager never: work goes on.
+//  - Work stands still (work is ready or taken and nobody works): the lead once, then the manager once. A lead that can not hear is tried again, and the manager hears why.
+//  - A doer works and writes nothing: the lead once. The manager never: work goes on. When that doer stops, the times of the first rule start at the stop.
 //  - A doer's report goes to the lead while the doer's turn runs. When the turn ends, Paseo tells the lead.
+// A word counts as told only when Paseo took it. The agents are read only when a time limit is reached.
 // A silence from before the first start of this program is told to nobody: an install makes no flood.
 import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pageAt } from "mission-core/mission-page.ts";
-import type { Line, PortAgent } from "mission-core/types.ts";
-import { goalCheck, goalReports, standsStill } from "../shared/manager-send.ts";
+import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
+import { clock, goalCheck, goalReports, standsStill } from "../shared/manager-send.ts";
 import { dependencies, parks } from "../shared/review.ts";
 import { tellManager } from "./manager-updates.ts";
 import type { MailPort } from "./mediator.ts";
@@ -22,13 +23,17 @@ export const LEAD_MS = 15 * MIN, MANAGER_MS = 30 * MIN;
 const SETTLE_MS = 5 * MIN;
 /** A limit that ends within this time is waited for in silence: the window of one account. A later end is no plan. */
 const SOON_MS = 5 * 60 * MIN;
-/** How often the agents are read while a mission needs it. */
+/** How often the agents are read at most. */
 const EACH_MS = MIN;
-/** How often a mission is looked at whose lead is not listed, and a manager is looked for that is not there. */
+/** How often a manager is looked for that is not there, a lead that can not hear when its manager heard, and a doer that waits for the end of a limit. */
 const ALONE_MS = 10 * MIN;
+/** A lead that is not listed for this long is gone: one list without it proves nothing. */
+const GONE_MS = 5 * MIN;
+/** A background job with no turn and no report for this long is no work. Short turns with no report do not keep the manager out for longer either. */
+const JOB_MS = 120 * MIN;
 /** A report this young waits: the turn that wrote it may end now, and then Paseo tells the lead. */
 const FRESH_MS = 30_000;
-/** A send with no answer goes again, the same id and words, for this long. Then it counts as sent. */
+/** A send with no answer goes again, the same id and words, for this long. Then the chat is asked: when it does not have it, nobody was told. */
 const AGAIN_MS = 10 * MIN;
 
 type Leg = { state: string; review: string; waits: string[]; at: number; worker: string; goals: number[] };
@@ -40,8 +45,10 @@ export interface Work {
   doers: Set<string>; stopped: Set<string>; lines: Map<string, number>;
   /** the last note of a doer; the reports that wait, and how many there were in all */
   last?: Report; reports: (Report & { n: number })[]; count: number;
+  /** how many lines were read */
+  read: number;
 }
-export const noWork = (): Work => ({ legs: new Map(), retired: false, moved: 0, reported: 0, readySince: 0, doers: new Set(), stopped: new Set(), lines: new Map(), reports: [], count: 0 });
+export const noWork = (): Work => ({ legs: new Map(), retired: false, moved: 0, reported: 0, readySince: 0, doers: new Set(), stopped: new Set(), lines: new Map(), reports: [], count: 0, read: 0 });
 
 /** The lines that say more than that their writer lives, told from their text before they are parsed. */
 const SAYS = /"kind"\s*:\s*"(?:leg|note|result|sent)"|"text"\s*:\s*"(?:decided: doer|retired:|restarted:|host:|worktree:) ?/;
@@ -58,6 +65,7 @@ const onHold = (w: Work): boolean => [...w.legs].some(([id, l]) => HOLD.test(id)
 
 /** Reads one line of a ledger as it is on disk. Each line of a doer is a sign of life. Moved is: a leg is taken, ready for check, returned or done; a stream closes with a check that passed. */
 export function readWork(w: Work, raw: string): void {
+  w.read++;
   if (!SAYS.test(raw)) {
     const by = writer(BY.exec(raw)?.[1] ?? "");
     if (w.doers.has(by)) wrote(w, by, Date.parse(AT.exec(raw)?.[1] ?? ""));
@@ -94,15 +102,23 @@ export function readWork(w: Work, raw: string): void {
 }
 const wrote = (w: Work, by: string, at: number): void => { if (Number.isFinite(at)) { w.reported = Math.max(w.reported, at); w.lines.set(by, Math.max(w.lines.get(by) ?? 0, at)); } };
 
-/** What the ledger cannot say. works: an agent of the mission has a turn, a queue or a job (one with an open permission waits, it does not work). touched: the last change of one of
- *  them (it goes on while an agent works, and stands still in one long command). limit: no doer can work, and one stopped on a usage limit. out: when the first of them is back, if that is stated.
- *  doers: those that have a leg and work. */
-export interface Facts { works: boolean; touched: number; limit?: boolean; out?: number; doers?: { id: string; touched: number }[] }
+/** What the ledger cannot say. works: an agent of the mission has a turn, a queue or a job (one with an open permission waits, it does not work); builds: one that is not the lead has a turn.
+ *  touched: the last change of the lead; stop: when the last of the others stopped. limit: no doer can work, and one stopped on a usage limit. out: when the first of them is back, if that is stated.
+ *  jobs: those with nothing but a background job for so long that it counts as no work. deaf: why the lead can not hear; until: the end of its usage limit, if that is stated.
+ *  doers: those that have a leg and work, and when the last message came to each. */
+export interface Facts {
+  works: boolean; builds: boolean; touched: number; stop: number; limit?: boolean; out?: number; jobs?: { id: string; at: number }[]; deaf?: Deaf;
+  doers?: { id: string; touched: number; asked: number }[];
+}
+export type Deaf = { why: string; until?: number };
 /** What was told of one mission, kept over a restart. since: the start of the silence; lead, manager: when each heard of it, 0 for not yet. out: the last stated end of a limit.
- *  began: when each doer began to work, as the looks saw it; mute: of each doer the start of the silence that the lead heard of; given: how many reports are dealt with. */
-export interface Told { since: number; lead: number; manager: number; out?: number; began: Record<string, number>; mute: Record<string, number>; given: number }
-export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, began: {}, mute: {}, given });
-export type Wake = { to: "lead" | "manager"; since: number; legs: string[]; why: string; goals: number[]; told: number; mute?: string[] };
+ *  began: when each doer began to work; mute: of each doer the start of the silence that the lead heard of; rest, asked: when each agent at rest stopped, and the last message to it then; given: how many reports are dealt with. */
+export interface Told { since: number; lead: number; manager: number; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; given: number }
+export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, began: {}, mute: {}, rest: {}, asked: {}, given });
+/** told: when the lead heard it, 0 for not; deaf: why not. mute: the doers that work and write nothing, each with the start of its silence. */
+export type Wake = { to: "lead" | "manager"; since: number; legs: string[]; why: string; goals: number[]; told: number; deaf?: string; mute?: Record<string, number> };
+/** What a send tells of one mission: it counts only when Paseo took it. */
+type Mark = { key: string; since: number; mute?: Record<string, number>; given?: number[] };
 
 /** Brings the silence up to date. A report, a move, work that became ready or a limit that ended starts a new one. start: the first start of this program; an older silence counts as told. */
 function silence(w: Work, t: Told, now: number, start: number): void {
@@ -114,66 +130,99 @@ function silence(w: Work, t: Told, now: number, start: number): void {
 }
 
 /** The lead heard another word of Mission in this silence (server/review-watch.ts): it needs no goal check beside it. */
-export function heard(w: Work, t: Told, now: number, start: number): void { silence(w, t, now, start); t.lead ||= now; }
+export function heard(w: Work, t: Told, at: number, now: number, start: number): void { silence(w, t, now, start); if (at >= t.since) t.lead ||= at; }
+
+/** A limit with an end that is waited for in silence: near, or over for less than some minutes, in which its agent goes on by itself. */
+const near = (end: number | undefined, now: number, after = 0): boolean => end !== undefined && now < end + after && end - now <= SOON_MS;
+/** Since when a doer that works is silent. */
+const silentFrom = (w: Work, t: Told, id: string, now: number): number => Math.max(t.began[id] ?? now, w.lines.get(short(id)) ?? 0);
+/** When work began to stand still: at the last word of the ledger, or when the last builder stopped after it. */
+const stoodFrom = (t: Told, f: Facts): number => Math.max(t.since, f.stop);
 
 /** The wake that is due now, or null. It changes only what the looks saw (since, out, began); told() marks a wake as told. */
-export function due(w: Work, t: Told, now: number, start: number, f: Facts, first = false): Wake | null {
+export function due(w: Work, t: Told, now: number, start: number, f: Facts): Wake | null {
   if (f.out !== undefined) t.out = f.out; else if ((t.out ?? 0) > now) delete t.out;
-  // a doer that works at the first start of all may be silent for long: that silence is old too
-  t.began = Object.fromEntries((f.doers ?? []).map((d) => [d.id, t.began[d.id] ?? (first ? start - 1 : now)]));
+  // a doer that worked before the first start of all is silent from that start on
+  t.began = Object.fromEntries((f.doers ?? []).map((d) => [d.id, t.began[d.id] ?? Math.max(start, Math.min(d.asked || now, now))]));
   silence(w, t, now, start);
+  // the silence is older than this program, and a builder stopped after its start: that stop is new
+  if (t.since < start && t.lead === start && t.manager === start && f.stop >= start) t.lead = t.manager = 0;
   const legs = ready(w);
-  if (!legs.length || w.retired || onHold(w) || (t.out !== undefined && t.out > now && t.out - now <= SOON_MS)) return null;
-  const from = (id: string): number => Math.max(t.began[id] ?? now, w.lines.get(short(id)) ?? 0);
-  const mute = (f.doers ?? []).filter((d) => from(d.id) >= start && now - d.touched < SETTLE_MS && now - from(d.id) >= LEAD_MS && t.mute[d.id] !== from(d.id)).map((d) => d.id);
-  const rests = !f.works && now - f.touched >= SETTLE_MS;
-  const to = mute.length || (!t.lead && now - t.since >= LEAD_MS && rests) ? "lead"
-    : t.lead && !t.manager && now - t.since >= MANAGER_MS && now - t.lead >= MANAGER_MS - LEAD_MS && rests ? "manager" : null;
+  if (!legs.length || w.retired || onHold(w) || near(t.out, now) || near(f.deaf?.until, now, SETTLE_MS)) return null;
+  const mute = (f.doers ?? []).map((d) => ({ ...d, from: silentFrom(w, t, d.id, now) })).filter((d) => now - d.touched < SETTLE_MS && now - d.from >= LEAD_MS && d.from > (t.mute[d.id] ?? 0));
+  const rests = !f.works && now - f.touched >= SETTLE_MS, still = now - stoodFrom(t, f);
+  const first = !t.lead && rests && still >= LEAD_MS;
+  const to = !f.deaf && (mute.length || first) ? "lead"
+    : !t.manager && rests && (t.lead ? now - t.lead >= LEAD_MS && (still >= MANAGER_MS || now - t.since >= JOB_MS) : !!f.deaf && still >= MANAGER_MS) ? "manager" : null;
   if (!to) return null;
+  const quiet = to === "lead" && mute.length > 0;
   const leg = (id: string): Leg => w.legs.get(id)!, begun = (l: Leg): number => Number(l.review === "ready" || l.review === "back" || l.state === "now");
   // the leg of the silent doer first, then what was begun, then the newest
-  const his = (l: Leg): number => Number(l.state === "now" && mute.includes(l.worker));
+  const his = (l: Leg): number => Number(quiet && l.state === "now" && mute.some((d) => d.id === l.worker));
   legs.sort((a, b) => his(leg(b)) - his(leg(a)) || begun(leg(b)) - begun(leg(a)) || leg(b).at - leg(a).at);
   const top = leg(legs[0]!);
-  const why = mute.length ? "a doer works and does not report" : t.since === t.out ? "the usage limit of its builder ended and nobody went on" : f.limit ? "its builder stopped on a usage limit"
+  const why = quiet ? "a doer works and does not report" : t.since === t.out ? "the usage limit of its builder ended and nobody went on"
+    : f.jobs?.length ? f.jobs.map((x) => `agent ${x.id.slice(0, 7)} has only a background job, with no turn and no report since ${clock(x.at, now)}`).join(", ")
+    : f.limit ? "its builder stopped on a usage limit" + (f.out ? ` until ${clock(f.out, now)}` : "")
     : top.review === "ready" ? "it waits for the lead's check" : top.review === "back" ? "it was returned and nobody took it" : top.state === "now" ? "it is taken and nobody works on it" : "it is ready and has no builder";
-  return { to, since: mute.length ? Math.min(...mute.map(from)) : t.since, legs, why, goals: top.goals, told: t.lead, ...(mute.length ? { mute } : {}) };
+  return { to, since: quiet ? Math.min(...mute.map((d) => d.from)) : t.since, legs, why, goals: top.goals, told: t.lead, ...(f.deaf ? { deaf: f.deaf.why } : {}), ...(quiet ? { mute: Object.fromEntries(mute.map((d) => [d.id, d.from])) } : {}) };
 }
-/** A silent doer that the lead hears of is also its word on this silence of the mission: when that doer then stops, the manager is next. */
-export function told(w: Work, t: Told, k: Wake, now: number): void {
-  for (const id of k.mute ?? []) t.mute[id] = Math.max(t.began[id] ?? now, w.lines.get(short(id)) ?? 0);
-  if (k.to === "manager") t.manager = now; else t.lead ||= now;
+/** Marks what a send told, now that Paseo took it. A word on a silent doer says that somebody works: when that doer stops, the lead and the manager have their whole time from there. */
+export function told(t: Told, to: "lead" | "manager", m: Mark, now: number): void {
+  if (m.mute) { for (const [id, from] of Object.entries(m.mute)) t.mute[id] = Math.max(t.mute[id] ?? 0, from); t.lead = t.manager = 0; }
+  else if (!m.given && t.since === m.since) { if (to === "manager") t.manager = now; else t.lead ||= now; }
 }
-/** Whether the agents must be read for this mission: something can be due that the ledger alone does not rule out. */
-export function needs(w: Work, t: Told, now: number, start: number): boolean {
-  if (w.retired) return false;
+/** The first moment at which something can be due, by the ledger alone. */
+export function limitOf(w: Work, t: Told, now: number, start: number): number {
+  if (w.retired || onHold(w) || !ready(w).length) return Infinity;
   silence(w, t, now, start);
-  return w.reports.some((r) => r.n > t.given && now - r.at >= FRESH_MS) || [...w.legs.values()].some((l) => l.state === "now" && l.review !== "ready" && l.worker !== "")
-    || (ready(w).length > 0 && ((!t.manager && now - t.since >= LEAD_MS) || (t.out ?? 0) > now));
+  const mine = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "").map((l) => ({ id: l.worker, from: Math.max(w.lines.get(short(l.worker)) ?? l.at, start) }));
+  return Math.min(!t.lead ? t.since + LEAD_MS : !t.manager ? t.since + MANAGER_MS : Infinity, ...mine.map((d) => (t.mute[d.id] ?? 0) >= d.from ? Infinity : d.from + LEAD_MS));
+}
+/** The first moment at which something can be due, after a look at the agents that told nothing more. Infinity: not before the ledger grows. */
+export function nextLook(w: Work, t: Told, now: number, f: Facts): number {
+  if (near(t.out, now)) return now + ALONE_MS;
+  if (near(f.deaf?.until, now, SETTLE_MS)) return Math.min(f.deaf!.until! + SETTLE_MS, now + ALONE_MS);
+  let at = Infinity;
+  if (!t.lead || !t.manager) {
+    // after a stop there is time; a job, or the turn of the lead, can end with no trace in the ledger
+    if (f.works) at = now + (f.builds ? LEAD_MS : SETTLE_MS);
+    else {
+      const from = stoodFrom(t, f), then = t.lead ? Math.max(Math.min(from + MANAGER_MS, t.since + JOB_MS), t.lead + LEAD_MS) : t.manager ? now + ALONE_MS : from + LEAD_MS;
+      at = Math.max(then, f.touched + SETTLE_MS, now + EACH_MS);
+    }
+  }
+  for (const d of f.doers ?? []) { const from = silentFrom(w, t, d.id, now); if (from > (t.mute[d.id] ?? 0)) at = Math.min(at, Math.max(from + LEAD_MS, now + (now - d.touched < SETTLE_MS ? EACH_MS : SETTLE_MS))); }
+  return at;
 }
 
 /** A mission in one look: its ledger, how far it was read, and what it says. */
 export interface Seen { file: string; off: number; ino: number; work: Work }
-/** A send that got no answer yet: it goes again with this id and these words, also after a restart, and Paseo takes an id once. */
-type Out = { id: string; to: "lead" | "manager"; key: string; agent: string; text: string; at: number };
+/** A send that Paseo did not take yet: it goes again with this id and these words, also after a restart, and Paseo takes an id once. marks: what it tells, once it is taken. */
+type Out = { id: string; to: "lead" | "manager"; key: string; agent: string; text: string; at: number; marks: Mark[] };
 type Saved = { version: 1; start: number; missions: Record<string, Told>; out: Out[] };
 /** What a file of this version holds; null: it is none, or damaged. Then this is a first start: silences from before now are told to nobody. */
 function kept(raw: unknown): Saved | null {
   const s = raw as Saved | null, num = (...x: unknown[]): boolean => x.every((v) => typeof v === "number" && Number.isFinite(v)), all = (x: unknown): boolean => !!x && typeof x === "object" && !Array.isArray(x) && num(...Object.values(x));
   if (s?.version !== 1 || !num(s.start) || !Array.isArray(s.out) || !s.missions || typeof s.missions !== "object") return null;
-  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0) && all(t.began) && all(t.mute))
-    && s.out.every((x) => [x?.id, x?.to, x?.key, x?.agent, x?.text].every((v) => typeof v === "string") && num(x.at));
+  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0) && [t.began, t.mute, t.rest, t.asked].every(all))
+    && s.out.every((x) => [x?.id, x?.to, x?.key, x?.agent, x?.text].every((v) => typeof v === "string") && num(x.at) && Array.isArray(x.marks)
+      && x.marks.every((m) => typeof m?.key === "string" && num(m.since) && (m.mute === undefined || all(m.mute)) && (m.given === undefined || (Array.isArray(m.given) && num(...m.given)))));
   return ok ? s : null;
 }
+/** Paseo closes the chat of an agent that rests for an hour, and opens it for a message: a closed lead or manager can hear. */
+const HEARS = ["idle", "running", "closed"], THERE = [...HEARS, "error", "initializing"];
 
-/** ends: the doers of a mission that stopped on a usage limit (server/review-watch.ts). moving: a person moves this lead to another account now.
+/** ends: the agents of a mission that stopped on a usage limit (server/review-watch.ts). moving: a person moves this lead to another account now.
  *  It gives the number of sends Paseo took, and the projects whose manager heard that work stands still. */
-export function goalLoop(o: { dir: string; now: () => number; say?: (line: string) => void; ends: (key: string, doers: PortAgent[]) => Promise<Map<string, LimitEnd>>; moving?: (key: string) => boolean }) {
+export function goalLoop(o: { dir: string; now: () => number; say?: (line: string) => void; ends: (key: string, agents: PortAgent[]) => Promise<Map<string, LimitEnd>>; moving?: (key: string) => boolean }) {
   const file = join(o.dir, ".goal-loop.json"), start = Math.floor(o.now() / 1000) * 1000;
   let saved: Saved | undefined, disk = "", newborn = false, looked = -Infinity;
-  /** when a mission, or a manager, that is not there is looked at again; the reports that need no send any more; what the log said of each manager */
+  /** when a manager that is not there is looked for again; the reports that need no send any more; what the log said last of a thing that lasts */
   const later = new Map<string, number>(), over = new Set<string>(), log = new Map<string, string>();
-  const waits = (what: string, now: number): boolean => { const at = later.get(what) ?? 0; return at > now && at <= now + ALONE_MS; };
+  /** of each mission: when its agents are read next, and how long its ledger was then; since when its lead is not there; its lead as last seen */
+  const plan = new Map<string, { at: number; read: number }>(), gone = new Map<string, number>(), who = new Map<string, string>();
+  const once = (what: string, line: string): void => { if (log.get(what) !== line) o.say?.("goal loop: " + line); log.set(what, line); };
   const save = (s: Saved): void => {
     const text = JSON.stringify(s);
     if (text === disk) return;
@@ -197,103 +246,140 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
   const why = (e: unknown): string => (e instanceof Error ? e.message : String(e));
   const runs = (a: PortAgent): boolean => a.status === "running", free = (a: PortAgent): boolean => !runs(a) && !a.asks?.length;
   const works = (a: PortAgent): boolean => (runs(a) || a.busy === true) && !a.asks?.length;
+  const ms = (x: string | undefined): number => Date.parse(x ?? "") || 0;
+  const given = (key: string, n: number): string => key + " " + n;
 
-  return async (missions: ReadonlyMap<string, Seen>, woken: Set<string>, open: () => Promise<MailPort>): Promise<{ sent: number; stood: Set<string> }> => {
+  /** woken: the missions whose lead heard a word of the review watch, and when. listed: the agents, when this look read them already. */
+  return async (missions: ReadonlyMap<string, Seen>, woken: Map<string, number>, open: () => Promise<MailPort>, listed?: readonly PortAgent[]): Promise<{ sent: number; stood: Set<string> }> => {
     const now = o.now(), stood = new Set<string>(), state = load();
     let sent = 0;
     const toldOf = (key: string): Told => state.missions[key] ??= untold();
-    for (const key of [...woken]) { const m = missions.get(key); if (m) { heard(m.work, toldOf(key), now, state.start); woken.delete(key); } }
+    for (const [key, at] of [...woken]) { const m = missions.get(key); if (m) { heard(m.work, toldOf(key), at, now, state.start); woken.delete(key); } }
     // the clock went back: the next look is now, not later
-    if (looked > now) looked = -Infinity;
-    const want = [...missions].filter(([key, m]) => !key.endsWith("/reporter") && m.work.legs.size > 0 && !waits(key, now) && needs(m.work, toldOf(key), now, state.start));
-    if (now - looked < EACH_MS || (!want.length && !state.out.length)) { save(state); return { sent, stood }; }
-    looked = now;
-    const port = await open(), roster = await port.port.agents("all"), first = newborn && now - start < EACH_MS;
-    newborn = false;
-    /** Kept first, then sent: a restart between the two sends the same id again, never a second message. commit marks it as told; a file that can not be written sends nothing. */
-    const keep = (x: Out, t: Told[], commit: () => void): void => {
-      const before = t.map((one) => structuredClone(one));
-      commit();
-      state.out.push(x);
-      try { save(state); } catch (e) { t.forEach((one, i) => Object.assign(one, before[i])); state.out.pop(); throw e; }
+    if (looked > now) { looked = -Infinity; plan.clear(); later.clear(); }
+    const want = [...missions].filter(([key, m]) => {
+      if (key.endsWith("/reporter") || !m.work.legs.size || m.work.retired) return false;
+      const t = toldOf(key), limit = limitOf(m.work, t, now, state.start), p = plan.get(key), next = p?.read === m.work.read ? p.at : limit;
+      // a list that costs nothing also shows a doer that began again after all was told
+      return next <= now || m.work.reports.some((r) => r.n > t.given && now - r.at >= FRESH_MS) || (ready(m.work).length > 0 && (newborn || (!!listed && next === Infinity)));
+    });
+    if ((!listed && now - looked < EACH_MS) || (!want.length && !state.out.length)) { save(state); return { sent, stood }; }
+    const port = await open(), roster = listed ?? await port.port.agents("all");
+    looked = now; newborn = false;
+    /** One message, kept first: a restart sends the same id again, never a second message. It counts as told when Paseo took it. */
+    const deliver = async (x: Out, send: () => Promise<unknown>): Promise<void> => {
+      if (!state.out.includes(x)) { state.out.push(x); try { save(state); } catch (e) { state.out.pop(); throw e; } }
+      await send();
+      sent++;
+      took(x, now);
     };
-    const done = (x: Out): void => { state.out = state.out.filter((y) => y !== x); save(state); };
-    const toLead = async (key: string, m: Seen, lead: PortAgent, text: string, commit: () => void): Promise<void> => {
+    const took = (x: Out, at: number): void => {
+      for (const m of x.marks) { const t = toldOf(m.key), w = missions.get(m.key)?.work; told(t, x.to, m, at); for (const n of m.given ?? []) over.add(given(m.key, n)); if (w) upTo(m.key, w, t); }
+      log.delete(x.to + " " + x.key);
+      drop(x);
+    };
+    const drop = (x: Out): void => { state.out = state.out.filter((y) => y !== x); save(state); };
+    const upTo = (key: string, w: Work, t: Told): void => { while (over.has(given(key, t.given + 1))) over.delete(given(key, ++t.given)); w.reports = w.reports.filter((r) => r.n > t.given); };
+    const ask = (daemon: PaseoPort, x: Out): Promise<unknown> => daemon.send(x.agent, x.text, { steer: false, from: "mission", messageId: x.id }).catch((e: unknown) => { if (!String(e).includes("agent_request_key_conflict")) throw e; });
+    const UNTAKEN = "Paseo did not take the message to it";
+    /** A word to a lead. It gives why the lead can not hear it; "": it went, or the next look decides again. */
+    const toLead = async (key: string, m: Seen, lead: PortAgent, text: string, mark: Omit<Mark, "key" | "since">): Promise<string> => {
       const at = port.owner(lead.id), daemon = at && port.at(at), [p = "", s = ""] = key.split("/");
-      if (!daemon || o.moving?.(key)) return;
+      // one that is on its way: no second one beside it
+      if (state.out.some((x) => x.to === "lead" && x.key === key)) return UNTAKEN;
+      if (!daemon) return "";
       // a start or a move of this lead holds its lock: the word waits for the next look
-      const lock = await tryFlock(join(o.dir, p, `.${s}.lock`), 0, true);
-      if (lock === "busy") return;
+      const lock = o.moving?.(key) ? "busy" : await tryFlock(join(o.dir, p, `.${s}.lock`), 0, true);
+      if (lock === "busy") return "it is started or moved to another account now";
       try {
-        const same = verified(await daemon.agents("all"), key, "lead", ""), disk = statSync(m.file);
+        const same = verified(await daemon.agents("all"), key, "lead", "", HEARS), disk = statSync(m.file);
         // it has a turn now, or the ledger says more: the next look decides again
-        if (!same || same.id !== lead.id || !free(same) || disk.size !== m.off || disk.ino !== m.ino) return;
-        const x: Out = { id: crypto.randomUUID(), to: "lead", key, agent: lead.id, text, at: now };
-        keep(x, [toldOf(key)], commit);
-        await daemon.send(lead.id, text, { steer: false, from: "mission", messageId: x.id }).catch((e: unknown) => { if (!String(e).includes("agent_request_key_conflict")) throw e; });
-        sent++;
-        done(x);
+        if (!same || same.id !== lead.id || !free(same) || disk.size !== m.off || disk.ino !== m.ino) return "";
+        const x: Out = { id: crypto.randomUUID(), to: "lead", key, agent: lead.id, text, at: now, marks: [{ key, since: toldOf(key).since, ...mark }] };
+        try { await deliver(x, () => ask(daemon, x)); } catch (e) {
+          if (!state.out.includes(x)) throw e;
+          once("lead " + key, `the word to the lead of ${key} waits: ${why(e)}`);
+          return UNTAKEN;
+        }
+        return "";
       } finally { await lock(); }
     };
     for (const x of [...state.out]) try {
-      if (now - x.at > AGAIN_MS) { done(x); continue; }
-      if (x.to === "manager") { if (await tellManager(o.dir, x.key, async () => ({ port, roster }), x.text, x.id) === "busy") continue; stood.add(x.key); }
-      else {
-        const at = port.owner(x.agent), daemon = at && port.at(at);
-        if (!daemon || !verified(roster, x.key, "lead", x.agent)) continue;
-        await daemon.send(x.agent, x.text, { steer: false, from: "mission", messageId: x.id }).catch((e: unknown) => { if (!String(e).includes("agent_request_key_conflict")) throw e; });
-      }
-      sent++;
-      done(x);
-    } catch (e) { o.say?.(`goal loop: the word on ${x.key} waits: ${why(e)}`); }
+      // the silence it tells of is over
+      if (x.marks.every((m) => !m.given && !m.mute && toldOf(m.key).since !== m.since)) { drop(x); continue; }
+      const at = port.owner(x.agent), daemon = at && port.at(at);
+      if (now - x.at > AGAIN_MS) { if (daemon && await daemon.messageSeen?.(x.agent, x.id, new Date(x.at).toISOString())) took(x, x.at); else if (daemon || !x.agent || !(await port.port.silent?.(x.agent) ?? []).length) drop(x); continue; }
+      if (x.to === "manager") { if (await tellManager(o.dir, x.key, async () => ({ port, roster: [...roster] }), x.text, x.id, HEARS) === "busy") continue; stood.add(x.key); sent++; took(x, now); }
+      else if (daemon && verified([...roster], x.key, "lead", x.agent, HEARS)) await deliver(x, () => ask(daemon, x));
+    } catch (e) { once(x.to + " " + x.key, `the word to the ${x.to} of ${x.key} waits: ${why(e)}`); }
     const still = new Map<string, { key: string; wake: Wake }[]>();
     for (const [key, m] of want) try {
-      const w = m.work, t = toldOf(key), rows = roster.filter((a) => a.status !== "archived" && `${a.labels?.project}/${a.labels?.mission}` === key), lead = verified(roster, key, "lead", "");
-      // no lead that can hear it, or a doer on a host that does not answer now: nothing is known, so nothing is told
-      if (!lead) { later.set(key, now + ALONE_MS); continue; }
+      const w = m.work, t = toldOf(key), rows = roster.filter((a) => a.status !== "archived" && `${a.labels?.project}/${a.labels?.mission}` === key), leads = rows.filter((a) => a.labels?.role === "lead"), lead = verified(rows, key, "lead", "", THERE);
+      const wait = (at: number): void => { plan.set(key, { at, read: w.read }); };
+      wait(now + EACH_MS);
       const doers = rows.filter((a) => a.labels?.role === "doer" && !w.stopped.has(short(a.id))), building = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "");
-      let away = false;
-      for (const id of new Set(building.map((l) => l.worker))) if (!rows.some((a) => a.id === id) && (await port.port.silent?.(id) ?? []).length > 0) away = true;
-      if (away) continue;
-      const out = await o.ends(key, doers);
+      // a host that does not answer: nothing is known of its agents, so nothing is told
+      const silent = new Set<string>();
+      for (const id of new Set(building.map((l) => l.worker))) if (!rows.some((a) => a.id === id)) for (const h of await port.port.silent?.(id) ?? []) silent.add(h);
+      if (!leads.length) for (const h of await port.port.silent?.(who.get(key) ?? "") ?? []) silent.add(h);
+      else if (lead && !port.at(port.owner(lead.id) ?? "")) silent.add("the host of its lead");
+      if (silent.size) { once("away " + key, `${key} waits: ${[...silent].join(", ")} does not answer`); gone.delete(key); continue; }
+      log.delete("away " + key);
+      if (lead) { who.set(key, lead.id); gone.delete(key); } else if (!gone.has(key)) gone.set(key, now);
+      const out = await o.ends(key, lead ? [...doers, lead] : doers), stopped = lead && out.get(lead.id);
       // the review watch says in some minutes when that stop ends
-      if ([...out.values()].some((x) => x.open)) continue;
-      const limit = doers.length > 0 && doers.every((a) => out.has(a.id)), back = limit ? [...out.values()].flatMap((x) => x.end ?? []) : [];
-      const changed = (a: PortAgent): number => Date.parse(a.updatedAt ?? "") || 0;
-      const facts: Facts = { works: rows.some(works), touched: Math.max(0, ...rows.map(changed)), limit, ...(back.length ? { out: Math.min(...back) } : {}),
-        doers: doers.filter((a) => works(a) && building.some((l) => l.worker === a.id)).map((a) => ({ id: a.id, touched: changed(a) })) };
-      const near = ["home", "beside"].includes(port.owner(lead.id) ?? "");
+      if (doers.some((a) => out.get(a.id)?.open)) continue;
+      const deaf: Deaf | undefined = !lead ? { why: leads.length > 1 ? `it is listed ${leads.length} times` : "it is not listed" }
+        : stopped ? { why: "it stopped on a usage limit " + (stopped.end ? "until " + clock(stopped.end, now) : "with no known end"), ...(stopped.end ? { until: stopped.end } : {}) }
+        : lead.status === "error" ? { why: "it stopped on an error" } : lead.asks?.length ? { why: "it waits on an open question" } : lead.status === "initializing" ? { why: "it starts now" } : undefined;
+      const limit = doers.length > 0 && doers.every((a) => out.has(a.id)), back = limit ? doers.flatMap((a) => out.get(a.id)!.end ?? []) : [];
+      // the first stop that a look saw counts: a new title, or a person who opens the chat, changes the time of an agent at rest too
+      const rest: Record<string, number> = {}, asked: Record<string, number> = {};
+      for (const a of rows) if (!runs(a)) { const q = ms(a.lastUserMessageAt), same = t.rest[a.id] !== undefined && t.asked[a.id] === q; rest[a.id] = same ? t.rest[a.id]! : ms(a.updatedAt); asked[a.id] = q; }
+      Object.assign(t, { rest, asked });
+      const jobs = rows.filter((a) => works(a) && !runs(a)).map((a) => ({ id: a.id, at: Math.max(rest[a.id]!, w.lines.get(short(a.id)) ?? 0) })).filter((x) => now - x.at >= JOB_MS), old = new Set(jobs.map((x) => x.id));
+      const at = (a: PortAgent): boolean => works(a) && !old.has(a.id), others = rows.filter((a) => a.labels?.role !== "lead");
+      const facts: Facts = { works: rows.some(at), builds: others.some((a) => runs(a) && at(a)), touched: Math.max(0, ...leads.map((a) => ms(a.updatedAt))), stop: Math.max(0, ...others.map((a) => rest[a.id] ?? 0)), limit, jobs,
+        ...(back.length ? { out: Math.min(...back) } : {}), ...(deaf ? { deaf } : {}),
+        doers: doers.filter((a) => at(a) && building.some((l) => l.worker === a.id)).map((a) => ({ id: a.id, touched: ms(a.updatedAt), asked: ms(a.lastUserMessageAt) })) };
+      const local = lead && ["home", "beside"].includes(port.owner(lead.id) ?? "") ? lead.cwd : "";
       const goalsOf = (goals: number[]): { n: number; text?: string }[] => {
-        const items = near && goals.length ? pageAt(key.split("/")[1] ?? "", (path) => { try { return readFileSync(join(lead.cwd, path), "utf8"); } catch { return null; } }).items : [];
+        const items = local && goals.length ? pageAt(key.split("/")[1] ?? "", (path) => { try { return readFileSync(join(local, path), "utf8"); } catch { return null; } }).items : [];
         return goals.map((n) => ({ n, ...(items[n - 1] ? { text: items[n - 1] } : {}) }));
       };
       // the reports: one for a turn that ended is Paseo's to tell
-      const name = (r: { n: number }): string => key + " " + r.n, fresh = w.reports.filter((r) => r.n > t.given && !over.has(name(r)));
-      for (const r of fresh) if (r.at < state.start || !doers.some((a) => short(a.id) === r.by && runs(a))) over.add(name(r));
-      const give = fresh.filter((r) => !over.has(name(r)) && now - r.at >= FRESH_MS), upTo = (): void => { while (over.has(key + " " + (t.given + 1))) over.delete(key + " " + ++t.given); w.reports = w.reports.filter((r) => r.n > t.given); };
-      upTo();
+      const fresh = w.reports.filter((r) => r.n > t.given && !over.has(given(key, r.n)));
+      for (const r of fresh) if (r.at < state.start || !doers.some((a) => short(a.id) === r.by && runs(a))) over.add(given(key, r.n));
+      const give = fresh.filter((r) => !over.has(given(key, r.n)) && now - r.at >= FRESH_MS);
+      upTo(key, w, t);
       // a ledger that was written again has fewer
       if (t.given > w.count) t.given = w.count;
-      if (give.length && free(lead)) await toLead(key, m, lead, goalReports(key, give.map((r) => ({ ...r, by: r.by.slice(6), goals: goalsOf(w.legs.get(r.leg)?.goals ?? []) }))), () => { for (const r of give) over.add(name(r)); upTo(); });
-      const wake = due(w, t, now, state.start, facts, first);
-      if (!wake) continue;
-      if (wake.to === "lead") { if (free(lead)) await toLead(key, m, lead, goalCheck(key, wake, goalsOf(wake.goals), w.last && { ...w.last, by: w.last.by.slice(6) }, now), () => told(w, t, wake, now)); }
-      else { const p = key.split("/")[0]!; still.set(p, [...(still.get(p) ?? []), { key, wake }]); }
-    } catch (e) { o.say?.(`goal loop: ${key}: ${why(e)}; the other missions go on`); }
-    for (const [p, rows] of still) if (!waits("manager " + p, now)) try {
-      const x: Out = { id: crypto.randomUUID(), to: "manager", key: p, agent: "", text: standsStill(rows.map(({ key, wake }) => ({ key, ...wake })), now), at: now };
-      const got = await tellManager(o.dir, p, async () => ({ port, roster }), x.text, x.id, (at) => {
-        if (at === "asked") keep(x, rows.map((r) => toldOf(r.key)), () => { for (const { key, wake } of rows) told(missions.get(key)!.work, toldOf(key), wake, now); });
-      });
-      if (got === "busy") continue;
-      sent++;
-      stood.add(p);
-      done(x);
-      log.delete(p);
-    } catch (e) {
-      later.set("manager " + p, now + ALONE_MS);
-      if (log.get(p) !== why(e)) o.say?.(`goal loop: the manager of ${p}: ${why(e)}`);
-      log.set(p, why(e));
+      if (give.length && lead && !deaf && free(lead)) await toLead(key, m, lead, goalReports(key, give.map((r) => ({ ...r, by: r.by.slice(6), goals: goalsOf(w.legs.get(r.leg)?.goals ?? []) }))), { given: give.map((r) => r.n) });
+      let wake = due(w, t, now, state.start, facts);
+      if (wake?.to === "lead" && lead && free(lead)) {
+        const no = await toLead(key, m, lead, goalCheck(key, { ...wake, mute: wake.mute && Object.keys(wake.mute) }, goalsOf(wake.goals), w.last && { ...w.last, by: w.last.by.slice(6) }, now), wake.mute ? { mute: wake.mute } : {});
+        wake = no ? due(w, t, now, state.start, { ...facts, deaf: { why: no } }) : null;
+      }
+      if (wake?.to === "manager" && !(facts.deaf && !lead && now - gone.get(key)! < GONE_MS)) { const p = key.split("/")[0]!; still.set(p, [...(still.get(p) ?? []), { key, wake }]); }
+      wait(nextLook(w, t, now, facts));
+      log.delete("look " + key);
+    } catch (e) { once("look " + key, `${key}: ${why(e)}; the other missions go on`); }
+    for (const [p, rows] of still) {
+      const again = later.get(p) ?? 0;
+      if (state.out.some((x) => x.to === "manager" && x.key === p)) continue;
+      if (again > now) { for (const { key } of rows) plan.set(key, { at: again, read: missions.get(key)!.work.read }); continue; }
+      const x: Out = { id: crypto.randomUUID(), to: "manager", key: p, agent: "", text: standsStill(rows.map(({ key, wake }) => ({ key, ...wake })), now), at: now, marks: rows.map(({ key }) => ({ key, since: toldOf(key).since })) };
+      try {
+        const got = await tellManager(o.dir, p, async () => ({ port, roster: [...roster] }), x.text, x.id, HEARS, (at, id) => { if (at === "asked") { x.agent = id; state.out.push(x); try { save(state); } catch (e) { state.out.pop(); throw e; } } });
+        if (got === "busy") continue;
+        sent++;
+        stood.add(p);
+        took(x, now);
+        for (const { key } of rows) plan.delete(key);
+      } catch (e) {
+        if (!state.out.includes(x)) later.set(p, now + ALONE_MS);
+        once("manager " + p, `the manager of ${p}: ${why(e)}`);
+      }
     }
     save(state);
     return { sent, stood };

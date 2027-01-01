@@ -53,12 +53,13 @@ const hash = (x: unknown): string => createHash("sha256").update(JSON.stringify(
 /** An agent as the ledger names it, and the one that wrote a line, without its host. */
 export const short = (id: string): string => "paseo-" + id.slice(0, 7), writer = (by: string): string => by.split("@")[0] ?? "";
 
-export function verified(rows: PortAgent[], key: string, role: string, worker: string) {
+/** able: the states in which the caller takes it. */
+export function verified(rows: PortAgent[], key: string, role: string, worker: string, able: readonly string[] = ["idle", "running"]) {
   const found = rows.filter(a => a.labels?.role === role && a.labels.project + "/" + a.labels.mission === key &&
     (!worker || a.id === worker) && a.status !== "archived");
   const a = found[0], tag = a?.metadata?.mission as Record<string, unknown> | undefined;
   if (!a || found.length !== 1 || tag?.key !== key || (tag.role ?? "lead") !== role ||
-    (tag.workspace && tag.workspace !== a.workspaceId) || !["idle","running"].includes(a.status)) return;
+    (tag.workspace && tag.workspace !== a.workspaceId) || !able.includes(a.status)) return;
   return a;
 }
 
@@ -104,8 +105,8 @@ function keptWakes(raw: unknown): Saved | null {
 
 /** A doer that stopped on a usage limit. end: when that ends, if it is stated. open: this watch still reads when that is. */
 export type LimitEnd = { end?: number; open?: boolean };
-/** told: the lead of this mission got a word of this watch. */
-export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void, told?: (key: string) => void) {
+/** told: the lead of this mission got a word of this watch, sent then. listed: the agents that a look read. */
+export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void, told?: (key: string, at: number) => void, listed?: (rows: PortAgent[]) => void) {
   const file = join(dir, ".review-wakes.json"), due = new Map<string, number>(), since = Math.floor(now() / 1000) * 1000;
   // missing: the legs whose worker one look did not list
   const missing = new Set<string>();
@@ -162,18 +163,20 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     };
     const sending = (slot: string, line: string): boolean => state.out.some(o => o.legs.some(([s, x]) => s === slot && x === line));
     let roster: Promise<PortAgent[]> | undefined;
+    const list = async (port: PaseoPort): Promise<PortAgent[]> => { const rows = await port.agents("all"); listed?.(rows); return rows; };
     // a send with no answer may have arrived: it counts as sent once the chat has it, and goes again much later when it has not
     for (const o of state.out.filter(o => o.key === key && (due.get(o.id) ?? 0) <= now())) {
       due.set(o.id, now() + CUT_AGAIN_MS);
       let seen: boolean | undefined;
       try {
         const port = await open();
-        await (roster ??= port.port.agents("all"));
+        await (roster ??= list(port.port));
         const host = port.owner(o.agent), daemon = host && port.at(host);
         seen = daemon ? await daemon.messageSeen?.(o.agent, o.id, new Date(o.at).toISOString()) : false;
       } catch (e) { wait(e); }
       if (!seen && now() - o.at < (o.cut ? CUT_AGAIN_MS : AGAIN_MS)) continue;
       if (seen) for (const [slot, line] of o.legs) heard(slot, line, o.at);
+      if (seen && !o.cut) told?.(key, o.at);
       state.out = state.out.filter(x => x !== o);
       due.delete(o.id);
       try { save(state); } catch (e) { wait(e); }
@@ -201,7 +204,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
       for (const { slot, line } of group) due.set(slot + line, now() + 60000);
       if (!worker) due.set(quiet, now() + REST_MS);
       try {
-        const port = await open(), rows = await (roster ??= port.port.agents("all"));
+        const port = await open(), rows = await (roster ??= list(port.port));
         const cut = !!worker, role = cut ? "doer" : "lead";
         const target = verified(rows, key, role, worker);
         if (!target) continue;
@@ -312,9 +315,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         try { save({ ...state, out: [...state.out, out] }); } catch (e) { wait(e); continue; }
         state.out.push(out);
         due.set(out.id, now() + 60000);
-        // also when no answer comes: it may have arrived, and if not it goes again
-        if (!cut) told?.(key);
         await daemon.send(same.id, text, { steer: cut && !same.asks?.length, from: "mission", messageId: out.id });
+        if (!cut) told?.(key, out.at);
         for (const [slot, line] of says) { heard(slot, line, out.at); due.delete(slot + line); }
         state.out = state.out.filter(x => x !== out);
         due.delete(out.id);

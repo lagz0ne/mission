@@ -118,9 +118,10 @@ export interface KeepMail {
 export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
   const now = o.now ?? Date.now;
   const persons = moveHolds(o.ledgerDir, now);
-  // the missions whose lead got a word of the review watch: the goal loop counts it as told
-  const woken = new Set<string>();
-  const watch = reviewWatch(o.ledgerDir, now, o.say, (key) => { woken.add(key); });
+  // the missions whose lead got a word of the review watch, and when: the goal loop counts it as told. The agents, when that watch read them in this look
+  const woken = new Map<string, number>();
+  let listed: PortAgent[] | undefined;
+  const watch = reviewWatch(o.ledgerDir, now, o.say, (key, at) => { woken.set(key, at); }, (rows) => { listed = rows; });
   const silences = goalLoop({ dir: o.ledgerDir, now, say: o.say, ends: watch.ends, moving: (key) => persons.lead(key) });
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
@@ -358,6 +359,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
         } finally { if (failed === null) told.delete(key); if (unlock) await unlock(); }
       }
       const changes = new Map<string, Changes>();
+      listed = undefined;
       for (const {key, file} of files) {
         const r = read.get(file);
         if (r) changes.set(key, r.changes);
@@ -368,7 +370,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
       if (mode === "on") try {
         const seen = new Map<string, Seen>();
         for (const { key, file } of files) { const r = read.get(file); if (r && !r.rest) seen.set(key, { file, off: r.off, ino: r.ino, work: r.work }); }
-        const got = await silences(seen, woken, open);
+        const got = await silences(seen, woken, open, listed);
         sent += got.sent; stood = got.stood; loopSaid = "";
       } catch (e) { if (loopSaid !== why(e)) o.say?.(`goal loop: ${why(e)}`); loopSaid = why(e); }
       sent += await updates(mode === "on", changes, open, stood);

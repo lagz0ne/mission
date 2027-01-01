@@ -278,7 +278,9 @@ const BACK = "1776bbb0" + "0".repeat(32);
 /** The lead writes on a leg what it did with what came back: a new leg line, as only that answers a return. */
 const answer = (w: ReturnType<typeof world>, leg: string) => w.leg(leg, "now", "building", "read, and what comes next", { by: ME });
 const noted = (w: ReturnType<typeof world>, leg: string, text = "decided: read, and what comes next") => w.put({ kind: "note", leg, by: ME, text });
-const wakes = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.from === "mission").map((s) => s.to + " " + s.at);
+/** The words of the goal loop are another matter (goal-loop.test.ts). */
+const loops = (s: { text: string }): boolean => /^Mission goal check|Work stands still/.test(s.text);
+const wakes = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.from === "mission" && !loops(s)).map((s) => s.to + " " + s.at);
 
 test("while the doer waits for a stated end its lead hears nothing of the legs that it answered or cannot act on, and then one word for them all", async () => {
   const w = world();
@@ -516,7 +518,7 @@ function goWorld(text = GO, shows = true) {
   w.port.timeline = async () => ({ whole: true, entries: [{ type: "user_message", at: "2026-12-31T00:43:53.000Z" }, ...entries] });
   return w;
 }
-const doerTold = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.to === "doer").length, farWords = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.to === "lead" && s.text.includes("usage limit until")).map((s) => s.text);
+const doerTold = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.to === "doer").length, farWords = (w: ReturnType<typeof world>) => w.sent.filter((s) => s.to === "lead" && !loops(s) && s.text.includes("usage limit until")).map((s) => s.text);
 const FAR = "Doer bbbbbbb stopped on a usage limit until 2027-01-04 16:38 UTC.";
 
 const ends = capsule({ label: "go-limit.test", config: {}, exports: { limits: operation({ label: "go-limit.test.limits", depends: { turnLimits }, run: ({ turnLimits }, { input }: { input: { agents: PortAgent[]; now: number } }) => turnLimits.run({ input: { ...input, all: true } }) }) } })({});
@@ -713,7 +715,8 @@ test("a timeline that does not read is asked again for 5 minutes, also over a re
     const w = await touchedWorld(LATER);
     reads(w, how);
     await looks(w, day("04:00:00"), 3); w.restart(); await looks(w, day("04:03:00"), 2);
-    expect([how, wakes(w)]).toEqual([how, []]);
+    // the goal loop waits with it
+    expect([how, w.sent.filter((s) => s.to === "lead")]).toEqual([how, []]);
     await looks(w, day("04:05:00"), 2);
     expect([how, farWords(w).length, farWords(w)[0]?.includes(LATE_FAR)]).toEqual([how, 1, true]);
     // the row shows now: the end that was told stays, so the word after the end comes after that one

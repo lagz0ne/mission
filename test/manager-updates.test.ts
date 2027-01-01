@@ -36,6 +36,8 @@ function world() {
   // each a leg of its own, so that an ask is one that becomes ask
   const leg = (key="p/a", state="ask", name="unsafe;exit"+legs++) => add(key,{ kind:"leg",leg:name,state });
   const read = () => add("p/reporter",{kind:"seen",upto:new Date(w.now).toISOString(),by:"paseo-p-manag"});
+  // the goal loop (goal-loop.test.ts) has nothing to say here: for it all of this is from before its first start
+  writeFileSync(join(root, ".goal-loop.json"), JSON.stringify({ version: 1, start: 9e15, missions: {}, out: [] }));
   let k = start();
   const tick = () => { w.now += 10000; return k.look(); };
   /** looks as the controller does, each 10 s, until so long from now */
@@ -68,8 +70,7 @@ test("no startup history, mail, manager echoes, baseline failure, chatter or qui
   x.add("p/a",{kind:"result",when:"verify",res:"ok"});
   x.leg("p/a","next");
   await x.tick(); x.restart(); await x.wait(2*QUIET_MS);
-  // a leg is ready and nobody took it: from 15 minutes on the goal loop looks for its lead, each 10 minutes while there is none
-  expect(x.w.opens).toBe(5);
+  expect(x.w.opens).toBe(0);
   expect(x.calls).toEqual([]);
 });
 

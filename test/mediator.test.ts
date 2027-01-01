@@ -294,7 +294,8 @@ test("a receiver's failure is said once until its text changes; once it clears, 
   // a look that does not fail (on: it opens no port), then the old text again: said again
   x.w.mode = "on"; x.w.min = 6; expect(await k.look()).toBe(0);
   x.w.mode = "off";
-  expect(x.said).toHaveLength(4);
+  // the goal loop says it too: its first look of all reads the agents once
+  expect(x.said.splice(4)).toEqual(["goal loop: connection refused"]);
   x.w.down = "connection refused"; x.w.min = 7; expect(await k.look()).toBe(0);
   expect(x.said.slice(4)).toEqual([fail("p/m", "connection refused"), fail("p/x", "connection refused")]);
 });
