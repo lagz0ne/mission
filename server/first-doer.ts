@@ -20,7 +20,6 @@ import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
 import { limitCounts, sameModel, windowCounts } from "../shared/model-window.ts";
 import { NO_MODE } from "../shared/boxed-check.ts";
 import { isLayer } from "../shared/profile.ts";
-import { writeProfileDoer } from "./profile-doers.ts";
 import { doerMode, doerOnlyRefusal, guardSays } from "../shared/provider-mode.ts";
 import { doerWords } from "../shared/role-defaults.ts";
 import { startGate, type Wanted } from "../shared/start-gate.ts";
@@ -261,8 +260,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       const F = record(c, w);
       let r = F.read();
       if (!isDue(r, now())) return;
-      // no agent came of an attempt: its id opens on no profile
-      ends = () => { for (const x of F.read()?.attempts ?? []) if (x.end === "no_create") { writeProfileDoer(c.ledgerDir, x.agentId, null); lineOf(c, w, x.agentId, "stop", NONE_CAME("doer"), "start"); } };
+      ends = () => { for (const x of F.read()?.attempts ?? []) if (x.end === "no_create") { lineOf(c, w, x.agentId, "stop", NONE_CAME("doer"), "start"); } };
       const open = r.state === "pending" || r.state === "blocked", lost = r.attempts.some((a) => a.end === null), requestId = r.requestId;
       const unsure = (message: string): void => { if (F.read()?.state === "pending") F.wait({ code: lost ? "launch_unknown" : "lead_unconfirmed", message }, iso()); };
       const net = await netOf(listed, routes).catch((e) => words(e));
@@ -313,14 +311,11 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         // that its checks run in a box is in the ledger before there is a doer: nothing that is cut can lose it
         if (go.runs) lineOf(c, w, a.agentId, "start", startSays(go));
         const labels = { project: w.p, mission: w.s, role: "doer", ...(roleStart(c, w.key, "doer") ? { startLogin: go.provider.split("/")[0]! } : {}), ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
-        const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}), ...(isLayer(go.provider) ? { profile: go.provider.split("/")[0]! } : {}) } } };
+        const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}) } } };
         const session = go.runs ? undefined : at.far ? hostChildSession(a.agentId, "doer") : toolSession(c, home, a.agentId, "doer");
         let late: ReturnType<typeof setTimeout> | undefined;
         const since = await go.still();
         if (since) return blocked(since, a.id);
-        const profile = isLayer(go.provider) ? go.provider.split("/")[0]! : "";
-        // Mission's own word of which agent may open on the profile (server/plugin.ts), before there is one
-        if (profile) writeProfileDoer(c.ledgerDir, a.agentId, { key: w.key, profile, byRow: assignedTo(rowsNow(c, readText) ?? c, w.key) !== "" });
         try {
           // a client whose connection went may never answer: the lock is not held for it
           await Promise.race([

@@ -133,8 +133,6 @@ export interface Host {
   exec?(argv: string[], ms: number): Promise<{ code: number | null; out: string; err: string }>;
   /** writes the config file whole, only while it still says was, under the lock the app takes too; throws else */
   editConfig?(file: string, was: string, text: string): Promise<void>;
-  /** Mission's own word of which agent it started on a profile (server/profile-doers.ts); null: forget it */
-  profileDoer?(ledgerDir: string, agentId: string, doer: { key: string; profile: string; byRow: boolean } | null): void;
   /** takes a file away; none there is no fault */
   unlink(path: string): void;
   /** the size of a file in bytes, or -1 when there is none */

@@ -1,7 +1,7 @@
 // What the review of leg profiles found (mission/new-feature): ways round the assignment. The fake Paseo and launcher of
 // test/profile-world.ts; the races are made by changing the file or an entry from inside a call that the start makes.
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { startPlugin } from "../server/plugin.ts";
@@ -16,7 +16,6 @@ const UNDER_WAY = "its assignment or its Paseo profile changed while the start w
 const add = (w: World) => w.cli(["profile", "add", KEY, "trial", MODEL, "--launcher", w.launcher]);
 const doers = (w: World) => w.runs().filter((r) => r.labels.role === "doer").map((r) => r.provider);
 const status = async (w: World) => JSON.parse((await w.cli(["doer", "status", KEY, "--json"])).out);
-const registered = (w: World) => (existsSync(join(w.ledgers, ".profile-doers")) ? readdirSync(join(w.ledgers, ".profile-doers")) : []);
 const row = (w: World, model: string) => w.write((c) => { c.roleStarts.missions[KEY].doer = { model }; });
 
 test("a first doer that names a provider for doers only is refused while a profile is assigned", async () => {
@@ -81,13 +80,13 @@ for (const path of ["the command", "the first doer"] as const)
     expect(w.places()).toEqual([]);
   });
 
-/** The entry is turned off by the time its nth read comes: 1 before the checks, 2 in them, 3 before the place is booked,
- *  4 before the run call. */
+/** The entry is turned off by the time its nth read comes: 1 in the checks, 2 before the place is booked, 3 before the run
+ *  call. */
 const offAt = (w: World, n: number) => {
   let reads = 0;
   w.over.providerEntries = async () => (++reads >= n ? { [ID]: { ...w.entry, enabled: false } } : w.get().providerSets ?? {});
 };
-for (const [when, n] of [["before its place is booked", 3], ["before the run call", 4]] as const)
+for (const [when, n] of [["before its place is booked", 2], ["before the run call", 3]] as const)
   for (const path of ["the command", "the first doer"] as const)
     test(`an entry that is turned off ${when} starts nothing and keeps no place: ${path}`, async () => {
       const w = world();
@@ -99,26 +98,57 @@ for (const [when, n] of [["before its place is booked", 3], ["before the run cal
       else { await w.keeper().look(); expect((await status(w)).reason.message).toBe(REFUSED(UNDER_WAY).slice("mission: ".length, -1)); }
       expect(w.runs()).toHaveLength(before);
       expect(w.places()).toEqual([]);
-      expect(registered(w)).toEqual([]);
     });
 
-test("a worktree made for a doer whose profile changed before the run call is taken away with its new branch", async () => {
+// off, ready, off, off reached the run call: what was judged must be what the later reads are held against
+for (const [what, bad] of [["off", "off"], ["another", "another"], ["unreadable", "unreadable"]] as const)
+  for (const path of ["the command", "the first doer"] as const)
+    test(`an entry that is ${what} at each read but the second starts nothing: ${path}`, async () => {
+      const w = world();
+      w.entered();
+      if (path === "the first doer") expect((await w.cli(FIRST)).code).toBe(0);
+      let reads = 0;
+      w.over.providerEntries = async () => {
+        if (++reads === 2) return w.get().providerSets ?? {};
+        if (bad === "unreadable") throw new Error("no config");
+        return { [ID]: bad === "off" ? { ...w.entry, enabled: false } : { extends: "claude" } };
+      };
+      if (path === "the command") expect((await w.cli(START)).code).toBe(1);
+      else { await w.keeper().look(); expect((await status(w)).state).toBe("blocked"); }
+      expect(doers(w)).toEqual([]);
+      expect(w.places()).toEqual([]);
+    });
+
+test("a late refusal leaves the new worktree with its uncommitted file, names it, and the start run again works", async () => {
   const w = world({ config: { worktrees: { proj: true } } });
   for (const a of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "start"], ["clone", "-q", "--bare", ".", "../origin.git"], ["remote", "add", "origin", "../origin.git"], ["fetch", "-q", "origin"]])
     expect(Bun.spawnSync(["git", ...a], { cwd: w.proj }).exitCode).toBe(0);
   w.entered();
   expect((await w.cli(["start", KEY])).code).toBe(0);
   expect((await w.cli(START)).code).toBe(0);
-  const trees = () => Bun.spawnSync(["git", "worktree", "list", "--porcelain"], { cwd: w.proj }).stdout.toString();
-  const branches = () => Bun.spawnSync(["git", "branch", "--list", "--format=%(refname:short)"], { cwd: w.proj }).stdout.toString();
-  const before = [trees(), branches(), w.places()] as const;
-  const make = w.port().createWorktree;
-  w.over.createWorktree = async (x) => { const made = await make(x); w.entered({ ...w.entry, enabled: false }); return made; };
-  const r = await w.cli([...START, "--second", "the API part"]);
-  expect(r.code).toBe(1);
-  expect(r.err).toBe(REFUSED(UNDER_WAY));
+  const places = w.places(), make = w.port().createWorktree;
+  let tree = "";
+  w.over.createWorktree = async (x) => {
+    const made = await make(x);
+    tree = made.dir;
+    writeFileSync(join(tree, "scratch.txt"), "not committed\n");
+    w.entered({ ...w.entry, enabled: false });
+    return made;
+  };
+  const second = [...START, "--second", "the API part"];
+  const r = await w.cli(second);
+  expect([r.code, r.err]).toEqual([1, REFUSED(UNDER_WAY).slice(0, -1) + `. Its worktree stays: ${tree} on m-one-d2\n`]);
+  expect(readFileSync(join(tree, "scratch.txt"), "utf8")).toBe("not committed\n");
   expect(doers(w)).toHaveLength(1);
-  expect([trees(), branches(), w.places()]).toEqual([...before]);
+  expect(w.places()).toEqual(places);
+  expect(w.get().calls.filter((c) => c.op === "ws-archive")).toEqual([]);
+
+  delete w.over.createWorktree;
+  w.entered();
+  const again = await w.cli(second);
+  expect(again.code).toBe(0);
+  expect(again.out).toContain(`its worktree: ${tree} on m-one-d2 (there already)`);
+  expect(doers(w)).toHaveLength(2);
 });
 
 test("remove keeps an entry that took the profile's name while it looked", async () => {
@@ -131,12 +161,13 @@ test("remove keeps an entry that took the profile's name while it looked", async
   expect(readFileSync(w.file, "utf8")).toBe(file);
 });
 
-/** The open hook of the plugin, on this world's config. */
+/** The open hook of the plugin, on this world's config and Paseo entries. */
 const hook = (w: World) => {
   const hooks: Record<string, any> = {};
   const stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => {}; }) as any, handle: (() => {}) as any }, { HOME: w.dir, MISSION_CONFIG: w.file });
-  const open = (agentId: string, provider: string, labels: Record<string, string> = { role: "doer" }, metadata?: unknown) =>
-    hooks["agent.open.before"]({ request: { agentId, provider, labels, metadata, cwd: w.dir, purpose: "interactive" } }, {});
+  const paseo = { config: { get: async () => ({ config: { providers: w.get().providerSets ?? {} } }) } };
+  const open = (provider: string, labels: Record<string, string>, metadata?: unknown, agentId = "11111111-2222-4333-8444-555555555555") =>
+    hooks["agent.open.before"]({ request: { agentId, provider, labels, metadata, cwd: w.dir, purpose: "interactive" } }, { paseo });
   return { open, stop };
 };
 const NO = (who: string) => `mission: ${ID} is for its assigned doer only: no ${who} runs there`;
@@ -147,47 +178,115 @@ const started = async (w: World, path: "the command" | "the first doer" = "the c
   else { expect((await w.cli(FIRST)).code).toBe(0); await w.keeper().look(); }
   const run = w.runs().at(-1)!;
   expect(run.provider).toBe(PROVIDER);
-  return { id: run.birth.agentId as string, labels: run.labels, metadata: run.birth.metadata };
+  return { id: run.birth.agentId as string, labels: run.labels as Record<string, string>, metadata: run.birth.metadata as unknown };
 };
+/** Doer tags and birth tag of a mission, written by hand. */
+const tagged = (slug: string) => [{ project: "proj", mission: slug, role: "doer" }, { mission: { key: "proj/" + slug, role: "doer" } }] as const;
 
 for (const path of ["the command", "the first doer"] as const)
-  test(`the hook lets in the agent that Mission registered and no copy of it: ${path}`, async () => {
+  test(`the hook opens the profile for the doer tags of the mission that holds it: ${path}`, async () => {
     const w = world(), doer = await started(w, path), h = hook(w);
-    await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).resolves.toBeUndefined();
-    await expect(h.open("11111111-2222-4333-8444-555555555555", ID, doer.labels, doer.metadata)).rejects.toThrow(NO("other doer"));
-    await expect(h.open(doer.id, ID, { role: "lead" })).rejects.toThrow(NO("lead"));
-    await expect(h.open("another", ID, {})).rejects.toThrow(NO("other agent"));
-    await expect(h.open("another", "codex", doer.labels, doer.metadata)).resolves.toBeUndefined();
+    await expect(h.open(ID, doer.labels, doer.metadata, doer.id)).resolves.toBeUndefined();
+    // accepted: copied doer tags open it too, and an agent that was moved off goes back
+    await expect(h.open(ID, doer.labels, doer.metadata)).resolves.toBeUndefined();
+    await expect(h.open("codex", doer.labels, doer.metadata, doer.id)).resolves.toBeUndefined();
+    await expect(h.open(ID, doer.labels, doer.metadata, doer.id)).resolves.toBeUndefined();
+    await expect(h.open(ID, { role: "lead" })).rejects.toThrow(NO("lead"));
+    await expect(h.open(ID, {})).rejects.toThrow(NO("other agent"));
+    await expect(h.open(ID, doer.labels)).rejects.toThrow(NO("other doer"));
+    await expect(h.open(ID, { ...doer.labels, mission: "two" }, doer.metadata)).rejects.toThrow(NO("other doer"));
     h.stop();
   });
 
-test("a doer that was moved off its profile does not go back", async () => {
+test("an old doer does not open once the profile's name was given to another mission", async () => {
   const w = world(), doer = await started(w), h = hook(w);
-  await expect(h.open(doer.id, "codex", doer.labels, doer.metadata)).resolves.toBeUndefined();
-  await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).rejects.toThrow(NO("other doer"));
+  w.says({ mission: "two" });
+  await expect(h.open(ID, doer.labels, doer.metadata, doer.id)).rejects.toThrow(NO("other doer"));
+  w.says({ role: "lead" });
+  await expect(h.open(ID, doer.labels, doer.metadata, doer.id)).rejects.toThrow(NO("other doer"));
   h.stop();
 });
 
-test("the registered agent opens only while its mission still has that assignment", async () => {
-  const w = world(), doer = await started(w), h = hook(w);
-  row(w, "layer-other/" + MODEL);
-  await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).rejects.toThrow(NO("other doer"));
-  w.write((c) => { delete c.roleStarts; });
-  await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).rejects.toThrow(NO("other doer"));
-  w.write((c) => { c.roleStarts = { missions: { [KEY]: { doer: { model: PROVIDER } } } }; });
-  await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).resolves.toBeUndefined();
+test("an agent tagged as the doer of a mission that does not hold the profile does not open it", async () => {
+  const w = world(), doer = await started(w), h = hook(w), [labels, metadata] = tagged("two");
+  await expect(h.open(ID, labels, metadata, doer.id)).rejects.toThrow(NO("other doer"));
   h.stop();
 });
+
+test("only who the profile is for counts at an open, not whether it is ready", async () => {
+  const w = world(), doer = await started(w), h = hook(w);
+  for (const said of [{ state: "blocked" }, { state: "no-route" }, { state: "unknown" }, { state: "full", until: "2027-01-01T00:00:00Z" }]) {
+    w.says(said);
+    await expect(h.open(ID, doer.labels, doer.metadata, doer.id)).resolves.toBeUndefined();
+  }
+  h.stop();
+});
+
+test("a check that fails or does not read refuses the open, and so do a missing entry and a row that names another", async () => {
+  const w = world(), doer = await started(w), h = hook(w), no = () => expect(h.open(ID, doer.labels, doer.metadata, doer.id)).rejects.toThrow(NO("other doer"));
+  w.says("Cannot reach the login layer.");
+  await no();
+  w.says({ state: "nonsense" });
+  await no();
+  w.says({});
+  w.entered({ extends: "claude" });
+  await no();
+  w.entered();
+  for (const model of ["layer-other/" + MODEL, "codex/doer-model"]) { row(w, model); await no(); }
+  w.write((c) => { delete c.roleStarts; });
+  await expect(h.open(ID, doer.labels, doer.metadata, doer.id)).resolves.toBeUndefined();
+  writeFileSync(w.file, "{");
+  await no();
+  h.stop();
+});
+
+test("a check that does not answer refuses the open in time", async () => {
+  const w = world(), doer = await started(w), h = hook(w);
+  writeFileSync(w.launcher, "#!/bin/sh\nexec sleep 60\n");
+  chmodSync(w.launcher, 0o755);
+  const since = Date.now();
+  await expect(h.open(ID, doer.labels, doer.metadata, doer.id)).rejects.toThrow(NO("other doer"));
+  expect(Date.now() - since).toBeLessThan(30_000);
+  h.stop();
+}, 45_000);
+
+// nothing keeps a record of agents: what an old one would hold is not read
+test("a torn or half record of an agent changes no open", async () => {
+  const w = world({ config: { roleStarts: {} } }), h = hook(w), id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  w.entered();
+  mkdirSync(join(w.ledgers, ".profile-doers"), { recursive: true });
+  writeFileSync(join(w.ledgers, ".profile-doers", id), "{");
+  for (const provider of ["claude", "codex"]) await expect(h.open(provider, {}, undefined, id)).resolves.toBeUndefined();
+  writeFileSync(join(w.ledgers, ".profile-doers", id), JSON.stringify({ key: KEY, profile: ID }));
+  await expect(h.open(ID, { role: "doer" }, undefined, id)).rejects.toThrow(NO("other doer"));
+  h.stop();
+});
+
+for (const path of ["the command", "the first doer"] as const)
+  test(`no record is written, so none can fail a start: ${path}`, async () => {
+    const w = world();
+    writeFileSync(join(w.ledgers, ".profile-doers"), "in the way\n");
+    await started(w, path);
+    expect((w.places() as unknown as { state: string }[]).map((p) => p.state)).toEqual(["live"]);
+  });
 
 test("a doer that --model put on a profile, with no row, opens while no row names another", async () => {
   const w = world({ config: { roleStarts: {} } });
   w.entered();
   expect((await w.cli([...START, "--model", PROVIDER])).code).toBe(0);
-  const run = w.runs()[0]!, h = hook(w);
-  await expect(h.open(run.birth.agentId, ID, run.labels)).resolves.toBeUndefined();
+  const run = w.runs()[0]!, h = hook(w), open = () => h.open(ID, run.labels, run.birth.metadata, run.birth.agentId);
+  await expect(open()).resolves.toBeUndefined();
   w.write((c) => { c.roleStarts = { missions: { [KEY]: { doer: { model: "layer-other/" + MODEL } } } }; });
-  await expect(h.open(run.birth.agentId, ID, run.labels)).rejects.toThrow(NO("other doer"));
+  await expect(open()).rejects.toThrow(NO("other doer"));
   h.stop();
+});
+
+test("--model does not put a doer on a profile while the mission's row names another provider", async () => {
+  const w = world({ config: { roleStarts: { missions: { [KEY]: { doer: { model: "codex/doer-model" } } } } } });
+  w.entered();
+  const r = await w.cli([...START, "--model", PROVIDER]);
+  expect([r.code, r.err]).toEqual([1, REFUSED("its config row names codex")]);
+  expect(w.made()).toEqual([]);
 });
 
 test("an unfinished start that is run again with another --model is refused, in the approved words", async () => {

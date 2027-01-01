@@ -69,6 +69,11 @@ Merge the object printed by `entry` into **agents.providers** in Mission's Paseo
 
 **Or let Mission do it.** The operator, not an agent, runs `mission profile add <project>/<slug> trial <model> --launcher "$side/launch" [--effort <effort>]`. It asks the launcher about the profile, writes the entry through the running daemon, reads it back, then names the profile in the doer row of the mission. `mission profile remove trial` refuses while an agent is still on the profile, else takes out the entry and then the row. Paseo has no change that holds only while an entry is as it was read. Mission reads the entry right before it writes or removes it, so a different entry of the same name that someone writes in the moment between that read and the write is lost. Do not edit `layer-*` entries while either command runs.
 
+**Who can open a profile.** Mission opens `layer-<profile>` for an agent with the doer tags of a mission while `launch check` gives the profile to that mission's doer and the mission's doer row, where there is one, names it. It keeps no list of agents. So:
+
+- An agent with copied doer tags on the assigned profile opens there too, also a stopped doer while its mission still holds the assignment.
+- A doer that was moved off its profile can be moved back while the assignment holds.
+
 **Ask before a start.** `"$side/launch" check trial` says whether a new builder can start on this profile. It needs the grant, as `run` does, starts nothing and changes nothing. It prints one JSON line with `project`, `mission`, `role`, `models` and one `state`. It never names a login or an account.
 
 | State | Meaning |

@@ -45,6 +45,15 @@ async function checkSays(exec: NonNullable<Host["exec"]>, launcher: string, prof
   if (!known || [project, mission, role].some((s) => typeof s !== "string") || !Array.isArray(models)) return "the login kit's launcher gave no state";
   return { project: project as string, mission: mission as string, role: role as string, models, state: state as string, until: String(until ?? "") };
 }
+/** Does the profile open for the doer of this mission (server/plugin.ts)? The login layer gives it to that mission's doer
+ *  now, which a name that went to another mission since does not, and the mission's doer row, where there is one, names it.
+ *  Ready, full or blocked is for the layer to hold against each request. A word that does not read or does not come: no. */
+export async function opensFor(x: { id: string; key: string; rows: unknown; entry: unknown; exec: NonNullable<Host["exec"]> }): Promise<boolean> {
+  const launcher = kitLauncher(x.id, x.entry), read = roleStart(x.rows, x.key, "doer");
+  if (x.rows === null || launcher === "" || (read && providerOf(read.row?.model ?? "") !== x.id)) return false;
+  const said = await checkSays(x.exec, launcher, x.id.slice(LAYER.length));
+  return typeof said !== "string" && `${said.project}/${said.mission}` === x.key && said.role === "doer";
+}
 const STATE: Record<string, (a: Assignment) => string> = {
   "no-route": () => "its assignment has no login",
   blocked: () => "its login is blocked",

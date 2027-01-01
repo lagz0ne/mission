@@ -77,7 +77,7 @@ test("a ready profile takes its doer, in auto-review, with the tag that lets it 
   expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: expect.stringContaining("doer: Starting on " + PROVIDER) });
   expect(w.runs()).toHaveLength(1);
   expect(w.runs()[0]).toMatchObject({ provider: PROVIDER, mode: "auto-review", thinking: "high" });
-  expect(w.runs()[0]!.birth.metadata.mission.profile).toBe(ID);
+  expect(w.runs()[0]!.birth.metadata.mission).toMatchObject({ key: KEY, role: "doer" });
 });
 
 test("the first doer starts on its ready profile, with the same tag", async () => {
@@ -86,7 +86,7 @@ test("the first doer starts on its ready profile, with the same tag", async () =
   expect((await w.cli(["new", KEY, "goal", "--first-doer", "v1"])).code).toBe(0);
   await w.keeper().look();
   const run = w.runs().at(-1)!;
-  expect([run.provider, run.mode, run.labels.role, run.birth.metadata.mission.profile]).toEqual([PROVIDER, "auto-review", "doer", ID]);
+  expect([run.provider, run.mode, run.labels.role, run.birth.metadata.mission.key]).toEqual([PROVIDER, "auto-review", "doer", KEY]);
 });
 
 test("--model of another provider is refused while the row names a profile; another model of the profile is judged by its assignment", async () => {

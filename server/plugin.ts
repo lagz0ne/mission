@@ -32,8 +32,8 @@ import { callLog } from "./mcp-route.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView, panelAnswer, panelAsks } from "../shared/contracts.ts";
 import { isLayer, onlyAssigned } from "../shared/profile.ts";
-import { assignedTo, rowsNow } from "mission-core/profile.ts";
-import { profileDoerAt, writeProfileDoer } from "./profile-doers.ts";
+import { opensFor, rowsNow } from "mission-core/profile.ts";
+import { runProgram } from "./run-program.ts";
 import { type DoerOnly, doerOnlyOf } from "../shared/provider-mode.ts";
 import { panelInspect, panelSocketPath } from "./inspect.ts";
 
@@ -49,26 +49,18 @@ type Held = { l: Link; port: PaseoPort; wanted: string; slow: boolean; at: numbe
 export interface LinkTimes { retryMs: number; idleMs: number; capMs: number }
 const TIMES: LinkTimes = { retryMs: 30_000, idleMs: 60_000, capMs: 600_000 };
 
-/** Is this agent the doer that Mission started on this profile, and does its mission still have that assignment? One that
- *  --model named has no row: it keeps it while no row names another. */
-function assignedDoer(c: Config, agentId: string, provider: string): boolean {
-  const doer = profileDoerAt(c.ledgerDir, agentId);
-  if (doer?.profile !== provider) return false;
-  const now = assignedTo(rowsNow(c, (path) => readFileSync(path, "utf8")) ?? c, doer.key);
-  return now === provider || (now === "" && !doer.byRow);
-}
-/** An agent of a profile that opens on another provider was moved off it: it does not go back. */
-function leftProfile(ledgerDir: string, agentId: string): void {
-  const doer = ledgerDir === "" ? null : profileDoerAt(ledgerDir, agentId);
-  if (doer && doer.profile !== "") writeProfileDoer(ledgerDir, agentId, { ...doer, profile: "" });
+/** A doer by Mission's tags and birth tag, whose mission holds the profile now (src/mission/profile.ts). */
+async function doerOfProfile(config: () => Config, request: { provider: string; labels: Record<string, string>; metadata?: Record<string, unknown> }, paseo: () => Promise<Record<string, unknown>>): Promise<boolean> {
+  const born: unknown = request.metadata?.mission, key = `${request.labels.project}/${request.labels.mission}`;
+  if (request.labels.role !== "doer" || born === null || typeof born !== "object" || Reflect.get(born, "role") !== "doer" || Reflect.get(born, "key") !== key) return false;
+  const c = config(), entry = (await paseo())[request.provider];
+  return opensFor({ id: request.provider, key, rows: rowsNow(c, (path) => readFileSync(path, "utf8")), entry, exec: runProgram });
 }
 
 export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handle">, env: Record<string, string | undefined>, openLink?: Open, times: LinkTimes = TIMES): () => void {
   // read at each use: a change of the config file needs no reload of the plugin. otherHome: the daemon beside this one
   // while it runs, so who.ts finds the record of an agent of either daemon (the go-live blocker, 12-22)
   const config = (): Config => { const c = loadConfig(env); return { ...c, ...besideHomes(env, c.paseoHome) }; };
-  /** "" when the config does not load: then no open on a profile passes, and there is no registration to end */
-  const ledgerHere = (): string => { try { return config().ledgerDir; } catch { return ""; } };
 
   // Who is for doers only. Only a config that is there and reads may take a provider off this list: one that is gone, or has a fault, adds what it says and forgets nothing
   let onlyDoers: Record<string, DoerOnly> = {};
@@ -243,13 +235,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (closed && request.labels.role !== "doer") throw new Error(`mission: ${request.provider} is for doers only (config doerOnly)`);
     const born: unknown = closed ? request.metadata?.mission : null;
     if (closed && (born === null || typeof born !== "object" || Reflect.get(born, "runs") !== request.provider)) throw new Error(`mission: ${request.provider} takes only a doer that mission doer start put there (config doerOnly)`);
-    // a profile of the login layer opens for its assigned doer only: the agent id that Mission registered when it started that
-    // doer (labels and a birth tag can be copied to another agent), while its mission still has that assignment. A move off a
-    // profile by a person stays open, and ends the registration: it does not go back
-    if (request.provider && isLayer(request.provider)) {
-      if (request.labels.role !== "doer" || !assignedDoer(config(), request.agentId, request.provider))
-        throw new Error(`mission: ${onlyAssigned(request.provider, request.labels.role === "doer" ? "other doer" : request.labels.role || "other agent")}`);
-    } else if (request.provider) leftProfile(ledgerHere(), request.agentId);
+    // a profile of the login layer opens for the doer of the mission that holds it now, and no other provider asks anything
+    if (request.provider && isLayer(request.provider) && !await doerOfProfile(config, request, async () => (await context.paseo.config.get()).config.providers).catch(() => false))
+      throw new Error(`mission: ${onlyAssigned(request.provider, request.labels.role === "doer" ? "other doer" : request.labels.role || "other agent")}`);
     const saved = request.labels.missionTools === "mcp";
     const delivery = !saved && request.capabilities?.tools === false && request.capabilities.mcpServers
       ? { call, disabled: request.capabilities.disabledTools } : undefined;
