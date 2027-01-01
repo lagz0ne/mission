@@ -59,7 +59,9 @@ test("start --host picks the account with room on that host: its accounts, its u
     const home: PaseoPort = { ...fakePort(homeState, NOW), usage: async () => [used("claude-b", 100, at(1))] };
     let bUsage: PortUsage[] = [used("claude", 99, at(2))];
     let bHas = async (): Promise<string[]> => ["claude", "claude-b", "claude-c"];
-    const b: PaseoPort = { ...fakePort(bState, NOW), providerBases: async () => ({ "claude-b": "codex", "claude-c": "claude" }), usage: async () => bUsage, providers: () => bHas() };
+    const b: PaseoPort = { ...fakePort(bState, NOW), providerBases: async () => ({ "claude-b": "codex", "claude-c": "claude" }), usage: async () => bUsage, providers: () => bHas(),
+      // each login lists the model of the config's lead: a start that changes account asks (shared/start-gate.ts)
+      moveModels: async () => [{ id: "claude-opus-5-6", names: [], efforts: [] }] };
     const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(home, [{ name: "host hostb", port: b, strict: false, serverId: "srv-b" }]).port, close: async () => {} }) }) });
     const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
     const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });

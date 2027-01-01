@@ -13,7 +13,8 @@ import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, rep
 // The commands that start, talk to and end leads: start, new, send, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
-import { leadStart } from "../../shared/role-defaults.ts";
+import { leadStart, leadWants } from "../../shared/role-defaults.ts";
+import { startGate } from "../../shared/start-gate.ts";
 import { type Operation, operation, resource } from "@tinkered/core";
 
 import { keyOf, lsRows, spaceAt, spacesHere, wsFind } from "./agents.ts";
@@ -305,11 +306,10 @@ export const spawnLead = operation({
     const limits = rotate ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } }), ...d.fullOuts.run({ input: { host: probed, now, usage } })] : [];
     // what each profile is built on: a model goes only to an account of its own kind
     const bases = rotate ? await T.providerBases?.().catch(() => undefined) : undefined;
-    const account = choice?.start ? { ...choice.start, lead: choice.start.provider, said: "", why: "", fallback: undefined, other: undefined, no: undefined } : d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
+    const account = choice?.start ? { ...choice.start, lead: choice.start.provider, said: "", why: "", fallback: undefined, other: undefined } : d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback || account.other ? account.provider : account.lead).split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
-    if (account.no) throw new Die(account.no);
     for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
     if (account.fallback) h.err(`mission: ${account.why === "" ? "every account is out; " : ""}the lead starts on the fallback ${account.provider}\n`);
@@ -318,6 +318,9 @@ export const spawnLead = operation({
       h.err("mission: " + startSays("lead", choice.why, account.provider) + "\n");
     }
     const mode = choice?.start?.mode ?? await startMode(T, w, account.provider, account.mode, account.fallback, account.other).catch(noStart);
+    const refused = await startGate({ role: m.s === "reporter" ? "project chat" : "lead", wanted: leadWants(c, m.s, choice?.row), run: { provider: account.provider, mode },
+      on: rotate ? T : await P.workspacePort?.(w).catch(() => P) ?? P, workspace: w, dir: m.dir });
+    if (refused !== "") throw new Die(refused);
     const launch = homeLaunch(h.launchStore, c.ledgerDir, m);
     if (!input.chat) { labels.launch = launch.begin(w, gen); d.first.run({ input: m }).launched(labels.launch); }
     try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider: account.provider, mode, thinking: account.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
@@ -745,7 +748,6 @@ export const hostStart = operation({
           const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } }), ...d.modelOuts.run({ input: { host: plan.serverId, now } }), ...d.refusalOuts.run({ input: { host: plan.serverId, now } }), ...d.fullOuts.run({ input: { host: plan.serverId, now, usage } })];
           const bases = await T.providerBases?.().catch(() => undefined);
           const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: plan.serverId, now } }) } });
-          if (account.no) throw new Die(account.no);
           for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
           if (account.fallback) h.err(`mission: ${account.why === "" ? `every account is out on host ${name}; ` : ""}the lead starts on the fallback ${account.provider}\n`);
           start = account;
@@ -756,6 +758,9 @@ export const hostStart = operation({
         h.err("mission: " + startSays("lead", choice.why, start.provider) + "\n");
       }
       const { provider, thinking, fallback, other } = start, mode = choice?.start?.mode ?? await startMode(T ?? P, w, provider, start.mode, fallback, other).catch(noStart);
+      const refused = await startGate({ role: m.s === "reporter" ? "project chat" : "lead", wanted: { ...leadWants(c, m.s, choice?.row), from: P }, run: { provider, mode },
+        on: T ?? await P.host?.(plan.serverId).catch(() => null) ?? {}, workspace: w, dir });
+      if (refused !== "") throw new Die(refused);
       let id = "";
       workspace = w;
       made = plan.agentId;

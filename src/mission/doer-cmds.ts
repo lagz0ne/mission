@@ -22,6 +22,7 @@ import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../
 import { sameModel } from "../../shared/model-window.ts";
 import { DOER_MODES, doerMode, doerOnlyRefusal, guardSays, leadReviewsTool, rootOf, REVIEWER_WORD, type DoerMode } from "../../shared/provider-mode.ts";
 import { doerWords } from "../../shared/role-defaults.ts";
+import { startGate, type Wanted } from "../../shared/start-gate.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { modelOuts } from "./accounts.ts";
@@ -653,8 +654,8 @@ export const reviewerModel = operation({
     const own = await home.providerBases?.().catch(() => undefined), far = await there.providerBases?.().catch(() => undefined);
     const [account = "", ...name] = model.split("/"), kind = rootOf(account, own), have = await there.providers?.().catch(() => null);
     const takes = (id: string): boolean => (!have || have.includes(id)) && rootOf(id, far) === kind;
-    const login = [lead.provider, account, ...have ?? []].find(takes);
-    if (login === undefined) throw new Die(`no login on the lead's host is known to take the reviewer's model ${model}, and it changes to no other kind: not started. Name one there with --model <login>/<model>`);
+    // none: its own login stays, and the gate says why it does not start there (shared/start-gate.ts)
+    const login = [lead.provider, account, ...have ?? []].find(takes) ?? account;
     return `${login}/${name.join("/")}`;
   },
 });
@@ -763,6 +764,15 @@ export const doerStart = operation({
         if (no !== "") throw new Die(no);
         if (!once) throw new Die(`the Paseo of this machine cannot promise to start a ${hand} only once: update it`);
       }
+      // what was asked for, before any pick: the flags, else the row of roleStarts, else the config's word
+      const word0 = f.model ?? choice?.row?.model ?? (reads ? word?.model : leadsOwn || (d.cfg.doer ?? d.cfg.lead));
+      const meant: Wanted = open?.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true }
+        : { provider: word0 ?? provider, ...(only ? {} : { mode: f.mode ?? choice?.row?.mode ?? (reads ? word?.mode : d.cfg.doerMode) ?? cap[0] ?? "auto" }),
+          ...(f.model !== undefined || (reads && !choice?.row) ? { named: true } : {}), ...(f.mode !== undefined ? { modeNamed: true } : {}),
+          // a name of this machine's config or command, for a start on another: the lead's own login is a name there
+          ...(far !== null && (reads || word0 !== leadsOwn || f.model !== undefined) ? { from: await d.paseo.get().open() } : {}) };
+      const refused = await startGate({ role: hand, wanted: meant, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
+      if (refused !== "") throw new Die(refused);
       checkRegistration();
     } catch (e) {
       const s = book.read().find((y) => y.request === p.request)?.state;

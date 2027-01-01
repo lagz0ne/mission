@@ -15,7 +15,8 @@ export interface RoleRequest {
   extra?: (usage: PortUsage[]) => Limit[];
 }
 export interface Selected { provider: string; thinking: string; mode: string }
-export interface Selection { start?: Selected; why: string }
+/** row: what the config's roleStarts asks for, picked or not (shared/start-gate.ts judges the start against it) */
+export interface Selection { start?: Selected; why: string; row?: { model: string; mode?: string } }
 
 export const rolePick = operation({
   label: "account.role",
@@ -35,16 +36,17 @@ export const rolePick = operation({
     if (given?.model || (role === "lead" && c.roleLocks?.model)) return { why: "" };
     const { row, problems } = read;
     if (!row || problems.length) return { why: problems.join(", ") + fallback };
+    const asked = { model: row.model, ...(row.mode ? { mode: row.mode } : {}) };
     const slash = row.model.indexOf("/"), login = row.model.slice(0, slash), model = row.model.slice(slash + 1);
     const target = input.server && input.server !== "home" && port.host ? await port.host(input.server).catch(() => null)
       : workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => null) : port;
-    if (!target) return { why: "Cannot read the workspace's logins" + fallback };
+    if (!target) return { why: "Cannot read the workspace's logins" + fallback, row: asked };
     const on = input.server ?? (workspace && port.workspaceHost ? await port.workspaceHost(workspace).catch(() => "") : "home");
     const [have, reported, agents, bases] = await Promise.all([
       target.providers?.().catch(() => null), target.usage?.().catch(() => null),
       target.agents("all").catch(() => []), target.providerBases?.().catch(() => undefined),
     ]);
-    if (!have) return { why: "Cannot read the login list" + fallback };
+    if (!have) return { why: "Cannot read the login list" + fallback, row: asked };
     // The login kit names its assigned builders layer-<agent>. Discovery alone cannot select one.
     const accounts = c.rotation?.accounts ?? have.filter(id => !id.startsWith("layer-"));
     const others = [...new Set([...accounts, ...(c.rotation?.fallback ?? [])])].filter(id => id !== login);
@@ -85,8 +87,8 @@ export const rolePick = operation({
         if (id === login) why = id + " cannot use this effort or mode";
         continue;
       }
-      return { start: { provider, thinking, mode }, why: id === login ? "" : why + "." };
+      return { start: { provider, thinking, mode }, why: id === login ? "" : why + ".", row: asked };
     }
-    return { why: why + fallback };
+    return { why: why + fallback, row: asked };
   },
 });

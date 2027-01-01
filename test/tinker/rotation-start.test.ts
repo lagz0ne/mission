@@ -37,7 +37,9 @@ async function start(rotation: object | null, usage: PortUsage[], slug: string, 
   const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), ...(named ? { MISSION_LEAD: lead } : {}) };
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
-  const port: PaseoPort = { ...fakePort(STATE, NOW), providerBases: async () => ({ reserve: "codex", "claude-b": "claude" }), usage: async () => usage };
+  const port: PaseoPort = { ...fakePort(STATE, NOW), providerBases: async () => ({ reserve: "codex", "claude-b": "claude" }), usage: async () => usage,
+    // each login lists the models of these cases: a start that changes account asks (shared/start-gate.ts)
+    moveModels: async () => ["claude-opus-5-5", "claude-fable-5-2", "gpt-5", "gpt-6.3-astra"].map((id) => ({ id, names: [], efforts: [] })) };
   if (slug === "toknew") {
     port.rotationProfiles = async () => ({ bases: {}, keys: new Map([["claude", "tok:new"]]) });
     writeFileSync(join(ROOT, "account-probes.json"), JSON.stringify({ probes: [
@@ -120,7 +122,7 @@ test("a start never pairs a login with the other kind's model", async () => {
   const a = await start(two, [used("claude", 99, at(1)), used("codex", 10, at(2))], "kind1");
   const b = await start(two, [used("claude", 10, at(1)), used("codex", 99, at(2))], "kind2", undefined, "codex/gpt-6.3-astra");
   expect([a.code, a.provider, a.mode, b.code, b.provider, b.mode]).toEqual([0, "codex", "auto-review", 0, "claude", "auto"]);
-  expect(a.err).toContain("mission: codex is picked for claude/claude-opus-5-5 and is of another kind: it starts on its own model\n");
+  expect(a.err).not.toContain("is of another kind");
 });
 
 test("a lead that MISSION_LEAD names changes to no other kind, by rotation or by fallback: it waits", async () => {

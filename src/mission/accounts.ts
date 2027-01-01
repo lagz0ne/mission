@@ -368,7 +368,7 @@ export const accountRooms = operation({
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true; keep?: true }>): { provider: string; why: string; fallback?: true; other?: true; no?: string } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true; keep?: true }>): { provider: string; why: string; fallback?: true; other?: true } => {
     const model = input.model ?? input.lead.split("/").slice(1).join("/");
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
@@ -382,12 +382,6 @@ export const pickAccount = operation({
       const [next] = free(rot.fallback ?? []);
       if (next) return { provider: next.id, why: "", fallback: true };
 
-      // the lead's own login is not here: it can not wait on it
-      const own = input.lead.split("/")[0] ?? "";
-      if ((!input.bases || strategy === "same-family-only") && input.have && !input.have.includes(own)) {
-        const no = `no account of the same kind is here, and neither is ${own}: not started. Name another model or login with the start: MISSION_LEAD=<login>/<model>`;
-        return { provider: input.lead, why: no, no };
-      }
       // never to the other kind by accident: the caller hears why
       if (!input.bases) return { provider: input.lead, why: `what the accounts are built on does not read, so none of the same kind as ${input.lead.split("/")[0] ?? ""} is known: the lead stays on it` };
 
@@ -423,11 +417,6 @@ export const pickAccount = operation({
       const one = spare();
       if (one) return { provider: one.id, why: skipped.length === 0 ? "" : not, fallback: true };
 
-      // the lead's own account is not here either: no start, and the words say the way on
-      if (rot && (input.keep || not !== "") && input.have && !input.have.includes(own)) {
-        const no = `${not === "" ? "" : `${not}; and `}${own} is not here: not started. Name another model or login with the start: MISSION_LEAD=<login>/<model>`;
-        return { provider: input.lead, why: no, no };
-      }
       return { provider: input.lead, why: [noStart(), not].filter((x) => x !== "").join("; ") };
     }
 
@@ -466,7 +455,7 @@ export const pickAccount = operation({
 export const startAccount = operation({
   label: "account.start",
   depends: { pickAccount, cfg },
-  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; other?: true; no?: string; lead: string; mode: string; thinking?: string; said: string } => {
+  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; other?: true; lead: string; mode: string; thinking?: string; said: string } => {
     const c = d.cfg, own = leadStart(c, slug), narrow = narrower(c.mode, own.mode);
     // a lead keeps its kind when the environment names it, and when its mode has no equal on Codex
     const pick = (lead: string, mode: string) => {
@@ -482,7 +471,7 @@ export const startAccount = operation({
     const first = pick(own.provider, own.mode), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead, narrow);
     // on another account's words, or a fallback, the chat gets no more rights than its own mode
     const mode = not !== "" || got.fallback ? narrow : own.mode, defaults = got.fallback || got.other;
-    const said = [not && not + (got.provider.split("/")[0] ?? ""), got.other ? `${got.provider} is picked for ${got.lead} and is of another kind: it starts on its own model` : ""].filter((x) => x !== "").join("\nmission: ");
+    const said = not && not + (got.provider.split("/")[0] ?? "");
     // the chat's effort does not go with it to another kind, unless every kind knows it
     const effort = not !== "" && !["low", "medium", "high"].includes(own.thinking) ? undefined : own.thinking;
     // a chat's mode word can go with it to Claude: there it is said in Claude's words

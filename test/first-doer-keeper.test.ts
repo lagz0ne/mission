@@ -219,6 +219,15 @@ test("the notice is tried again alone, with its one id, and not after the daemon
   expect(w.runs().length).toBe(1);
 });
 
+test("probe, the first doer keeps the allowed plan mode: no start in review, and the refusal is its reason", async () => {
+  const w = await world("srv");
+  Object.assign(w.cfg, { doerMode: "plan", doerModes: ["auto", "plan", "auto-review"] });
+  await w.look();
+  const s = await w.status();
+  expect([s.state, s.reason?.code, w.runs().length]).toEqual(["blocked", "launch_refused", 0]);
+  expect(s.reason.message).toContain("that mode gives more rights than plan");
+});
+
 test("what cannot start is blocked with its reason and no doer; it waits for the human", async () => {
   const other = { title: null, status: "idle", metadata: {}, cwd: "/x", createdAt: "2026-12-24T08:00:00Z", background: false, archivedAt: null };
   const cases: [string, string[], (w: Awaited<ReturnType<typeof world>>) => void][] = [
@@ -259,10 +268,6 @@ test("the first doer takes the config's own effort and mode of a doer; what the 
   const cases: [Place, string[], (w: W) => void, unknown[], string][] = [
     ["home", [], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["claude/opus", "acceptEdits", "low"], ""],
     ["home", ["--doer-mode", "auto", "--doer-effort", "max"], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["claude/opus", "auto", "max"], ""],
-    ["home", [], (w) => Object.assign(w.cfg, { doerMode: "plan" }), ["claude/opus", "auto", "high"], cap],
-    ["home", ["--doer-model", "codex/gpt"], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["codex/gpt", "auto-review", "high"], kind],
-    // its lead there is on codex: the words are for the kind of the config's doer
-    ["srv", [], (w) => Object.assign(w.cfg, { doerThinking: "low", doerMode: "acceptEdits" }), ["codex/gpt", "auto-review", "high"], kind],
     ["srv", [], (w) => Object.assign(w.cfg, { doer: "work/any", doerThinking: "low", doerMode: "auto" }), ["codex/gpt", "auto-review", "low"], ""],
   ];
   for (const [place, ask, change, want, said] of cases) {
@@ -277,6 +282,21 @@ test("the first doer takes the config's own effort and mode of a doer; what the 
     const id = (await w.status()).doerId, line = w.ledger().map((l) => String(l.text)).find((l) => l.startsWith("decided: doer "));
     expect(line).toBe(`decided: doer ${id} start: model ${want[0]}, effort ${want[2]}, mode ${want[1]}: asked by the human with the mission${said ? "; " + said : ""}`);
     expect(w.said.filter((l) => l.includes("the config's doer"))).toEqual(said ? [`first doer: ${KEY}: ${said}`] : []);
+  }
+  // a word that is not used, and what would run instead gives more: no doer, and both are said
+  const wider: [Place, string[], object, string, string][] = [
+    ["home", [], { doerMode: "plan" }, "plan", cap],
+    ["home", ["--doer-model", "codex/gpt"], { doerThinking: "low", doerMode: "acceptEdits" }, "acceptEdits", kind],
+    // its lead there is on codex: the words are for the kind of the config's doer
+    ["srv", [], { doerThinking: "low", doerMode: "acceptEdits" }, "acceptEdits", kind],
+  ];
+  for (const [place, ask, words, mode, said] of wider) {
+    const w = await world(place, { ask });
+    Object.assign(w.cfg, words);
+    await w.look();
+    const s = await w.status();
+    expect([w.runs().length, s.state, s.reason?.message.includes("gives more rights than " + mode)], said).toEqual([0, "blocked", true]);
+    expect(w.said.filter((l) => l.includes(said))).toEqual([`first doer: ${KEY}: ${said}`]);
   }
 });
 

@@ -24,9 +24,9 @@ test("to Claude: a fallback asks before it acts, plan stays plan; for a model th
   expect(await row("work", false, true)).toEqual({ auto: "auto", "auto-review": "auto", "read-only": "plan", plan: "plan", default: "default", acceptEdits: "acceptEdits", bypassPermissions: "bypassPermissions", "full-access": "bypassPermissions" });
 });
 
-test("an account whose kind does not read takes no lead from elsewhere; one that is neither keeps its own defaults", async () => {
+test("an account whose kind does not read gets no mode here (the gate refuses the change to it); one that is neither keeps its own defaults", async () => {
   const lost = { providerBases: async () => { throw new Error("no answer"); } };
-  for (const on of [lost, {}]) expect([await said("spare", "auto", true, false, on), await said("spare", "auto", false, true, on)]).toEqual(["refused", "refused"]);
+  for (const on of [lost, {}]) expect([await said("spare", "auto", true, false, on), await said("spare", "auto", false, true, on)]).toEqual(["none", "auto"]);
   expect(await said("pi", "auto", true, false)).toBe("none");
 });
 

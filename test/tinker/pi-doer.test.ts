@@ -43,7 +43,7 @@ function world(o: { config?: Record<string, unknown>; plain?: boolean } = {}) {
     dir, tree, file, env, lines, row, over: {} as Partial<PaseoPort>, listed: [{ id: GO, label: "one " + GUARDED }, { id: VC, label: "two " + GUARDED }] as { id: string; label: string }[] | undefined, sets: [] as unknown[],
     cfg: () => loadConfig(env),
     port: (): PaseoPort => ({ ...fakePort(state, NOW), startsOnce: async () => true, providerBases: async () => ({}), providers: async () => ["claude", "pi"], serverId: async () => "srv", creation: async () => null, messageSeen: async () => false,
-      providerModels: async () => { if (!w.listed) throw new Error("no such provider"); return w.listed; }, setAgent: async (_, x) => { w.sets.push(x); }, ...w.over }),
+      providerModels: async (login) => { if (login === "claude") return [{ id: "opus", label: "opus" }]; if (!w.listed) throw new Error("no such provider"); return w.listed; }, setAgent: async (_, x) => { w.sets.push(x); }, ...w.over }),
     agents: () => loadState(state).agents, runs: () => loadState(state).calls.filter((c) => c.op === "run"),
     put: (f: (s: FakeState) => void) => { const x = loadState(state); f(x); writeFileSync(state, JSON.stringify(x)); },
     ledger: (): any[] => readFileSync(ledger, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)),

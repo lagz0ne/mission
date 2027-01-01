@@ -109,6 +109,7 @@ const base: Config = {
   thinking: env.MISSION_THINKING || (words.thinking ?? "high"),
   ...(words.doer !== undefined ? { doer: words.doer } : {}),
   ...(doerModes !== null ? { doerModes } : {}),
+  ...(env.MISSION_LEAD ? { leadNamed: true as const } : {}),
   ...reviewerOf(raw.reviewer),
   ...doerOnlyOf(raw.doerOnly),
   // "reporter", "reporterMode", "doerThinking", "doerMode": what a new project chat and a new doer run on

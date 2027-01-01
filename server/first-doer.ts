@@ -20,6 +20,7 @@ import { limitCounts, sameModel, windowCounts } from "../shared/model-window.ts"
 import { NO_MODE } from "../shared/boxed-check.ts";
 import { doerMode, doerOnlyRefusal, guardSays } from "../shared/provider-mode.ts";
 import { doerWords } from "../shared/role-defaults.ts";
+import { startGate, type Wanted } from "../shared/start-gate.ts";
 import { type Config, DOER_MODES } from "./core/config.ts";
 import { worktreeOf } from "./core/ctx.ts";
 import { launchStore } from "./core/launch-store.ts";
@@ -152,7 +153,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
   }
 
   /** Why no doer can be started here now, or what to start. */
-  async function plan(c: Config, w: Work, r: FirstDoer, at: Place): Promise<{ provider: string; thinking: string; mode: string; said: string[]; runs?: string } | { no: Reason } | { wait: Reason }> {
+  async function plan(c: Config, w: Work, r: FirstDoer, at: Place): Promise<{ provider: string; thinking: string; mode: string; said: string[]; runs?: string; asked: Wanted } | { no: Reason } | { wait: Reason }> {
     const no = (code: string, message: string) => ({ no: { code, message } });
     const tokens = `${c.ledgerDir}/.doer-tokens.json`, held = remoteSlots(existsSync(tokens) ? readFileSync(tokens, "utf8") : null, w.key);
     const named = pageIds(pageText({ hd: worktreeOf({ cfg: c }, w).dir || c.projects[w.p]!, s: w.s }));
@@ -165,7 +166,11 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     const choice = c.roleStarts ? await selectRole(c, { key: w.key, role: "doer", given: r, port, workspace: lead.workspaceId ?? "", server: lead.host,
       dir: lead.cwd ?? c.projects[w.p] ?? "", now: requestedAt, home: at.far ? at.open.find((x) => x.id === "home")?.port : undefined,
       extra: (usage) => [...(o.models?.(lead.host) ?? []), ...(o.full?.(lead.host, usage, requestedAt) ?? [])] }) : null;
-    if (choice?.start) return { ...choice.start, said: [roleSays("doer", choice.why, choice.start.provider)] };
+    // what was asked for, before any pick: the request, else the row of roleStarts, else the config's words (shared/start-gate.ts)
+    const word = r.model ?? choice?.row?.model ?? (own || (c.doer ?? c.lead)), home0 = at.far ? at.open.find((x) => x.id === "home")?.port : undefined;
+    const wants: Wanted = { provider: word, ...(c.doerOnly?.[word.split("/")[0] ?? ""] ? {} : { mode: r.mode ?? choice?.row?.mode ?? c.doerMode ?? (c.doerModes ?? DOER_MODES)[0] ?? "auto" }),
+      ...(r.model !== null ? { named: true } : {}), ...(r.mode !== null ? { modeNamed: true } : {}), ...(home0 && word !== own ? { from: home0 } : {}) };
+    if (choice?.start) return { ...choice.start, said: [roleSays("doer", choice.why, choice.start.provider)], asked: wants };
     if (choice?.why) say(w.key + ": " + roleSays("doer", choice.why));
     const provider = r.model ?? (own || (c.doer ?? c.lead)), account = provider.split("/")[0]!, cap = c.doerModes ?? DOER_MODES;
     // a provider for doers only: named by the human, at its own effort, with no mode, on this machine and with its guard
@@ -188,13 +193,13 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (full) return no("account_out", `the account ${account} has no room left (${full.says})`);
     if (only) {
       const dir = (await port.workspaces("all")).find((x) => x.id === lead.workspaceId)?.dir ?? "", shut = guardSays(provider, await port.providerModels?.(account, dir).catch(() => undefined));
-      return shut !== "" ? no("launch_refused", shut) : { provider, mode: "", thinking: only.effort, said: [], runs: account };
+      return shut !== "" ? no("launch_refused", shut) : { provider, mode: "", thinking: only.effort, said: [], runs: account, asked: wants };
     }
     const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {
       const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });
       if (choice) said.push(roleSays("doer", "", provider));
-      return { provider, mode, thinking: r.effort ?? thinking, said };
+      return { provider, mode, thinking: r.effort ?? thinking, said, asked: wants };
     } catch (e) {
       const why = words(e);
       return why.startsWith("cannot check") ? { wait: { code: "permission_refused", message: why } } : no("permission_refused", why);
@@ -268,8 +273,10 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         const go = await plan(c, w, r, at).catch((e) => ({ wait: { code: "lead_unconfirmed", message: `the lead's daemon did not say what it can start: ${words(e)}` } }));
         if ("no" in go) { say(`${w.key} is blocked: ${go.no.message}`); return F.block(go.no, iso()); }
         if ("wait" in go) return F.wait(go.wait, iso());
-        chosen = go;
         for (const x of go.said) say(`${w.key}: ${x}`);
+        const refused = await startGate({ role: "doer", wanted: go.asked, run: go, on: at.port, workspace: at.lead.workspaceId ?? "", dir: at.lead.cwd ?? c.projects[w.p] ?? "" });
+        if (refused !== "") { say(`${w.key} is blocked: ${refused}`); return F.block({ code: "launch_refused", message: refused }, iso()); }
+        chosen = go;
         const home = go.runs || at.far ? "" : ownHome(c, existsSync);
         if (home && !c.self?.length) return F.block({ code: "launch_refused", message: "cannot name the doer's Mission MCP server: set the config word self to the installed command" }, iso());
         const a = F.begin({ serverId: at.serverId, workspaceId: at.lead.workspaceId! }, iso());

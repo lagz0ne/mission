@@ -55,7 +55,9 @@ function world(config: Record<string, unknown>, o: { env?: Record<string, string
   for (const f of Object.values(files)) writeFileSync(f, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: file, ...o.env });
   const on = (f: string, bases: () => Promise<Record<string, string>>): PaseoPort => ({ ...fakePort(f, NOW), providerBases: bases,
-    moveModels: async id => [{ id: "model", names: ["alias"], efforts: ["low", "high"] }, { id: f === files.home ? "here" : "there", names: [], efforts: ["high"] }],
+    // every model the cases name is listed, on each login: the gate takes no other (shared/start-gate.ts)
+    moveModels: async id => [{ id: "model", names: ["alias"], efforts: ["low", "high"] }, { id: f === files.home ? "here" : "there", names: [], efforts: ["high"] },
+      ...["lead-model", "chat-model", "doer-model", "env-model", "env", "explicit", "normal", "rev", "other", "there", "x", "claude-opus-5-5", "claude-sonnet-5-6"].filter(m => f !== files.b || m !== "there").map(m => ({ id: m, names: [], efforts: [] }))],
     providerModes: async ids => Object.fromEntries(ids.map(id => [id, ["auto", "auto-review", "plan"]])),
     usage: async () => o.usage ?? [], providers: async () => ["claude", "claude-b", "codex", "codex-b"] });
   const home = on(files.home, o.bases ?? (async () => BASES)), b = on(files.b, o.there ?? (async () => BASES));
@@ -177,7 +179,8 @@ test("with a rotation the chat's words go with it to an account of the same kind
   const other = world({ ...WORDS, reporterMode: "auto", ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
   const said = ok(await other.app(["reporter", "gamma"]));
   expect(other.last()).toEqual(["codex-b", "auto-review", null]);
-  expect(said.err).toContain("mission: codex-b is picked for claude/lead-model and is of another kind: it starts on its own model\n");
+  // a start that goes through says no more than it did before
+  expect(said.err).not.toContain("is of another kind");
   expect(said.err).toContain("mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, picked for this chat, is not known to be one: it starts by the lead's words, on codex-b\n");
 
   // what the accounts are built on does not read: an account that is not plainly of its kind is not taken
@@ -288,7 +291,6 @@ test("a new doer takes its own effort and mode; a value given with the command g
     // automatic is one word for both harnesses
     [{ doer: "codex/doer-model", doerMode: "auto" }, [], ["codex/doer-model", "auto-review", "high"], ""],
     // a model of the other kind: not its words, and that is said; what was given needs none of them
-    [WORDS, ["--model", "codex/other"], ["codex/other", "auto-review", "high"], "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude; codex, where the doer starts, is not known to be one: not used\n"],
     [WORDS, ["--model", "codex/other", "--mode", "auto-review"], ["codex/other", "auto-review", "high"], "mission: the config's doerThinking is for accounts of the same kind as claude; codex, where the doer starts, is not known to be one: not used\n"],
     [WORDS, ["--model", "codex/other", "--mode", "auto-review", "--effort", "max"], ["codex/other", "auto-review", "max"], ""],
   ];
@@ -296,6 +298,10 @@ test("a new doer takes its own effort and mode; a value given with the command g
     const r = await doer(config, flags);
     expect({ got: r.got, code: r.code, err: r.err }, JSON.stringify([config, flags])).toEqual({ got: want, code: 0, err });
   }
+  // the config's mode is not used for the other kind, and what would run instead gives more: no start
+  const wider = await doer(WORDS, ["--model", "codex/other"]);
+  expect([wider.got, wider.code === 0]).toEqual([null, false]);
+  expect(wider.err).toContain("would have run on codex/other in mode auto-review: that mode gives more rights than acceptEdits");
 }, 60_000);
 
 test("a doerMode above the cap is not used and that is said; the first of the cap is", async () => {
@@ -333,9 +339,11 @@ test("a doer on a linked host: its words when its lead's account there is of the
   };
   expect(await go(WORDS, "claude/lead-model")).toEqual({ got: ["claude/lead-model", "acceptEdits", "low"], err: "" });
   // the doer's own account is of the other kind than the lead's there
-  expect(await go({ ...WORDS, doer: "codex/doer-model" }, "claude/lead-model")).toEqual({ got: ["claude/lead-model", "auto", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as codex; claude, where the doer starts, is not known to be one: not used\n" });
-  // claude-b is a Claude account at home and a Codex one on that host
-  expect(await go({ ...WORDS, doer: "claude-b/x" }, "claude-b/lead-model", { there: async () => ({ "claude-b": "codex" }) })).toEqual({ got: ["claude-b/lead-model", "auto-review", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude-b; claude-b, where the doer starts, is not known to be one: not used\n" });
+  const other = await go({ ...WORDS, doer: "codex/doer-model" }, "claude/lead-model");
+  expect([other.got, other.err.includes("that mode gives more rights than acceptEdits")]).toEqual([null, true]);
+  // claude-b is a Claude account at home and a Codex one on that host: review there gives more than acceptEdits
+  const kind = await go({ ...WORDS, doer: "claude-b/x" }, "claude-b/lead-model", { there: async () => ({ "claude-b": "codex" }) });
+  expect([kind.got, kind.err.includes("that mode gives more rights than acceptEdits")]).toEqual([null, true]);
   // a read that fails, there or at home, is not made good by the other side's: the same name can be another account
   const gone = async (): Promise<Record<string, string>> => { if (down) throw new Error("offline"); return BASES; }, cap = { ...WORDS, doerModes: ["plan", "acceptEdits"] };
   const left = { got: ["claude-b/lead-model", "plan", "high"], err: "mission: the config's doerThinking and doerMode are for accounts of the same kind as claude-b; claude-b, where the doer starts, is not known to be one: not used\n" };
@@ -476,3 +484,59 @@ test("scoped doer and reviewer fall back through a full login, then to the machi
   expect(none.got).toEqual(["claude/normal", "auto", "high"]);
   expect(none.err).toContain("Using the usual settings.");
 }, 30000);
+
+// What a review got past the picks with (login-model return 2), each through the real command and a Paseo that records
+// the starts: nothing reaches it with a wider mode or a model its login does not list.
+const full = (id: string) => used(id, 100);
+const CODEX_MODES = async (ids: string[]): Promise<Record<string, string[]>> => Object.fromEntries(ids.map((id) => [id, id.startsWith("codex") ? ["auto", "auto-review", "full-access"] : ["auto", "plan", "default", "acceptEdits"]]));
+for (const at of CORES) test(at + ": probe, a role pick that fails keeps the row's mode: no lead starts wider than it", async () => {
+  for (const mode of ["plan", "default", "acceptEdits"]) {
+    const w = world({ rotation: { accounts: ["claude"], switchAt: 95, fallback: ["codex"] }, roleStarts: { machine: { lead: { model: "claude/model", mode } } } }, { usage: [full("claude"), used("codex", 5)] });
+    w.home.providerModes = CODEX_MODES;
+    const r = await w[at](["new", "gamma/fresh", "a goal"]);
+    expect([mode, w.last(), r.err.includes("that mode gives more rights than " + mode)]).toEqual([mode, null, true]);
+  }
+});
+test("probe, a linked doer that inherits its lead's login keeps the allowed plan mode: no start in review", async () => {
+  const w = world({ lead: "codex/lead-model", doer: "claude/doer-model", doerMode: "plan", doerModes: ["auto", "plan", "auto-review"] });
+  ok(await w.app(["start", "gamma/one", "--host", "hostb"]));
+  const st = loadState(join(w.dir, "b.json"));
+  Object.assign(st.agents.find((a) => a.labels.role === "lead") ?? {}, { provider: "codex", model: "lead-model" });
+  writeFileSync(join(w.dir, "b.json"), JSON.stringify(st));
+  const r = await w.app(["doer", "start", "gamma/one", "the work"]);
+  expect([w.runs("b").filter((c) => c.labels.role === "doer"), r.err.includes("that mode gives more rights than plan")]).toEqual([[], true]);
+});
+test("probe, an unknown profile while the kinds do not read is not taken as the lead's kind", async () => {
+  for (const mode of ["plan", "auto"]) {
+    const w = world({ lead: "claude", mode, rotation: { accounts: ["mystery"], switchAt: 95 } }, { bases: async () => { throw new Error("offline"); }, usage: [used("mystery", 5)] });
+    w.home.providers = async () => ["claude", "mystery"];
+    const r = await w.app(["new", "gamma/fresh", "a goal"]);
+    expect([mode, w.last(), r.err.includes("what mystery is built on does not read there")]).toEqual([mode, null, true]);
+  }
+});
+test("probe, a linked host with another base for the same name: no model that its login does not list", async () => {
+  const w = world({ lead: "codex-b/chat-model", ...accounts("codex-b", "claude") }, { usage: [used("codex-b", 99), used("claude", 10)], there: async () => ({ "codex-b": "claude" }) });
+  w.b.moveModels = async (id) => (id === "claude" ? [{ id: "lead-model", names: [], efforts: [] }] : [{ id: "chat-model", names: [], efforts: [] }]);
+  const r = await w.app(["start", "gamma/one", "--host", "hostb"]);
+  expect([w.runs("b"), r.err.includes("claude does not list the model chat-model")]).toEqual([[], true]);
+});
+test("probe, a login of the same kind that lists only another model takes no lead", async () => {
+  const w = world(accounts("claude", "claude-b"), { usage: [used("claude", 99), used("claude-b", 10)] });
+  w.home.moveModels = async (id) => [{ id: id === "claude-b" ? "sonnet" : "lead-model", names: [], efforts: [] }];
+  const r = await w.app(["new", "gamma/fresh", "a goal"]);
+  expect([w.last(), r.err.includes("claude-b does not list the model lead-model")]).toEqual([null, true]);
+});
+test("probe, a full reviewer is not picked onto the other kind by an alias both list", async () => {
+  const r = await (async () => {
+    const w = world({ worktrees: { gamma: { setup: "" } }, ...accounts("claude", "codex"), roleStarts: { machine: { reviewer: { model: "claude/alias", mode: "auto" } } } }, { usage: [full("claude"), used("codex", 5)] });
+    const lead = await w.app(["start", "gamma/one"]);
+    return { lead, w, got: await w.app(["doer", "start", "gamma/one", "review it", "--reviewer"]) };
+  })();
+  expect([r.w.runs().filter((c) => c.labels.role === "reviewer"), r.got.err.includes("a reviewer does not change kind")]).toEqual([[], true]);
+});
+test("probe, a project chat does not start on a login the daemon does not list; both command lines mark a named lead", async () => {
+  const w = world({ reporter: "gone/chat-model" });
+  const r = await w.app(["reporter", "gamma"]);
+  expect([w.last(), r.err.includes("does not list the login gone")]).toEqual([null, true]);
+  expect(readFileSync(join(import.meta.dir, "../../cmds/mission.ts"), "utf8")).toContain("leadNamed: true");
+});

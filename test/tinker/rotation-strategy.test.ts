@@ -147,9 +147,10 @@ async function asked(input: { lead: string; usage: PortUsage[]; bases?: Record<s
   return out;
 }
 
-test("no account that takes the lead's model and none of its own: no start, and the words say the way on", async () => {
+test("no account that takes the lead's model and none of its own: the lead stays as it is, and the words say which were passed over", async () => {
   const out = await asked({ lead: "claude/opus", usage: use({ work: 5, gpt: 5 }), have: ["work", "gpt"] });
-  expect(out.no).toBe("not taken for claude/opus, as not known to be of its kind: work, gpt; and claude is not here: not started. Name another model or login with the start: MISSION_LEAD=<login>/<model>");
+  // the gate refuses that start: the daemon does not list claude (test/tinker/start-gate.test.ts)
+  expect(out).toEqual({ provider: "claude/opus", why: "not taken for claude/opus, as not known to be of its kind: work, gpt" });
   // the same host with kinds that read: the account of its kind takes it
   expect(await asked({ lead: "claude/opus", usage: use({ work: 5, gpt: 5 }), bases: BASES, have: ["work", "gpt"] })).toEqual({ provider: "work/opus", why: "" });
 });
@@ -162,12 +163,12 @@ test("a named model changes to no other kind: a fallback of its own kind, else i
   expect(waits.why).toContain("not taken for claude/opus, as not known to be of its kind: gpt");
 });
 
-test("only the same kind, and the lead's login is not on the host: no start, by name", async () => {
+test("only the same kind, and the lead's login is not on the host: the lead stays as it is", async () => {
   const p = probe({ cfg: { ...base, rotation, rotationStrategy: { fallback: "same-family-only" } } });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
   const out = await live.run(p.pick, { input: { lead: "claude/opus", usage: use({ gpt: 5 }), now: NOW, bases: BASES, have: ["gpt"] } });
   await live.close();
-  expect(out.no).toContain("no account of the same kind is here, and neither is claude: not started");
+  expect(out).toEqual({ provider: "claude/opus", why: "no Claude account has room, and the config allows no other kind: the lead waits" });
 });
 
 test("a fallback whose kind does not read waits behind one that does", async () => {

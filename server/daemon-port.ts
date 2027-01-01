@@ -526,7 +526,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       const r: any = await c.listProviderModes(p).catch(() => null);
       return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
     })))),
-    providerModels: (provider, cwd) => as("Failed to list provider models", async () => { const r: any = await c.listProviderModels(provider, { cwd }); if (r?.error) throw new Error(String(r.error)); return (r?.models ?? []).map((m: any) => ({ id: String(m?.id ?? ""), label: String(m?.label ?? "") })); }),
+    providerModels: (provider, cwd) => as("Failed to list provider models", async () => { const r: any = await c.listProviderModels(provider, { cwd }); if (r?.error) throw new Error(String(r.error)); return (r?.models ?? []).map((m: any) => ({ id: String(m?.id ?? ""), label: String(m?.label ?? ""), ...(m?.aliases?.length ? { names: m.aliases.map(String) } : {}) })); }),
     // after the running turn (queue), so a lead is never moved inside one
     switchProvider: async (id, to, text, messageId) => {
       if (messageId && c.getLastServerInfoMessage) {

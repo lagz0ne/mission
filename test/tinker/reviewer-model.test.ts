@@ -1,8 +1,10 @@
 // A reviewer on a linked host never changes kind: a login of its kind there, or no reviewer.
 import { expect, test } from "bun:test";
+
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope, type Operation, operation } from "@tinkered/core";
 
+import { startGate } from "../../shared/start-gate.ts";
 import { reviewerModel } from "../../src/mission/doer-cmds.ts";
 import type { PaseoPort, PortAgent } from "../../src/mission/types.ts";
 
@@ -21,6 +23,9 @@ async function asked(model: string, lead: string, own: Record<string, string>, f
   finally { await live.close(); }
 }
 
+const gated = (own: Record<string, string>, far: Record<string, string>, logins: string[]): Promise<string> => startGate({ role: "reviewer", workspace: "w", dir: "/d",
+  wanted: { provider: "mine/opus", named: true, from: { providerBases: async () => own } }, run: { provider: "mine/opus" }, on: { providers: async () => logins, providerBases: async () => far } });
+
 test("the lead's account there when it is of the reviewer's kind, else the reviewer's own login when the host has it", async () => {
   expect(await asked("claude/opus", "work", {}, { work: "claude" }, ["claude", "work"])).toBe("work/opus");
   expect(await asked("codex/astra", "work", {}, { work: "claude" }, ["codex", "work"])).toBe("codex/astra");
@@ -31,10 +36,15 @@ test("another login of the reviewer's kind there serves; a name that is another 
   expect(await asked("claude/opus", "codex", {}, { work: "claude" }, ["codex", "work"])).toBe("work/opus");
   // the lead's own login is off there now
   expect(await asked("claude/opus", "old", {}, { old: "claude", work: "claude" }, ["work"])).toBe("work/opus");
-  await expect(asked("mine/opus", "codex", { mine: "claude" }, { mine: "codex" }, ["codex", "mine"])).rejects.toThrow("changes to no other kind");
+  // none of its kind there: its own name stays, and the gate refuses that start
+  expect(await asked("mine/opus", "codex", { mine: "claude" }, { mine: "codex" }, ["codex", "mine"])).toBe("mine/opus");
+  expect(await gated({ mine: "claude" }, { mine: "codex" }, ["codex", "mine"])).toContain("a reviewer does not change kind");
 });
 
 test("a login that only this machine has never takes the model of the other kind's account", async () => {
   for (const own of [{ mine: "claude" }, {}] as Record<string, string>[])
-    await expect(asked("mine/opus", "codex", own, {}, ["codex"])).rejects.toThrow("changes to no other kind: not started");
+  {
+    expect(await asked("mine/opus", "codex", own, {}, ["codex"])).toBe("mine/opus");
+    expect(await gated(own, {}, ["codex"])).toContain("does not list the login mine");
+  }
 });

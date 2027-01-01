@@ -121,11 +121,13 @@ or later and npm.
    the other kind, it goes by the lead's words as before, and says so; a fallback keeps its own defaults. The app edits these
    words when the running controller names them in its state file (`roleDefaults`).
 
-   A start never pairs a login with a model of another kind, and never gets more rights than its mode by changing kind.
-   An account whose kind the daemon cannot say takes no other account's model. A lead that `MISSION_LEAD` names changes to no
-   other kind: it waits. A lead moved to Codex gets the equal or narrower mode; `plan`, `default` and `acceptEdits` have none,
-   so that start is refused and says what to name. A reviewer on a linked host takes a login of its own kind there, or does
-   not start.
+   Every start of a lead, a project chat, a doer and a reviewer is checked once, just before Paseo is asked, against what was
+   asked for (the command, the environment, the config) and what the daemon that runs it says. It is refused when that daemon
+   does not list the login or the model; when the login is not the one asked for and what it is built on or its models do not
+   read; when its mode gives more rights than the one asked for (Codex with `auto` or no mode runs on its own config's
+   sandbox, so it counts as full access unless `--mode` asked for it); or when a reviewer would change kind. The refusal
+   says what was asked for, what would have run, why, and the next step. A login and model you name yourself start as before
+   when the daemon's lists do not read. A lead that `MISSION_LEAD` names changes to no other kind: it waits.
 
    What a mission's reviewer runs on (`mission doer start <mission> "<brief>" --reviewer`) is
    `"reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }`. There is no default: without that word the start

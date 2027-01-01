@@ -36,6 +36,13 @@ export const leadStart = (c: Roles, slug: string): { provider: string; mode: str
   ? { provider: c.lead, mode: c.mode, thinking: c.thinking, own: [] }
   : { provider: c.reporter ?? c.lead, mode: c.reporterMode ?? c.mode, thinking: c.reporterThinking, own: ROLE_DEFAULTS.slice(0, 2).filter((k) => c[k] !== undefined) });
 
+/** What a lead or the project chat was asked for, before any pick: what the environment locks, else its row of roleStarts,
+ *  else the config's words (shared/start-gate.ts). */
+export function leadWants(c: Roles & { leadNamed?: true }, slug: string, row?: { model: string; mode?: string }): { provider: string; mode: string; named?: true } {
+  const usual = leadStart(c, slug), locks = slug === "reporter" ? undefined : c.roleLocks;
+  return { provider: locks?.model ? c.lead : row?.model ?? usual.provider, mode: locks?.mode ? c.mode : row?.mode ?? usual.mode, ...(c.leadNamed && usual.provider === c.lead ? { named: true as const } : {}) };
+}
+
 /** The chat's words are for its own kind of account: with another one picked for them they are not used. "" when they hold.
  *  Where it starts instead, a second pick says. */
 export const chatElsewhere = (start: ReturnType<typeof leadStart>, got: string, bases: Bases): string =>

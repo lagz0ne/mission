@@ -19,7 +19,8 @@ import { REPORTER_README, existingReporter, projectOwner, projectChatPrompt, rep
 // The commands that talk to Paseo about leads: start, new, send, status, list, retire, adopt, reporter.
 // Each does what the bash CLI does, in the same order, and prints the same text.
 import { DOER_MODES, startMode } from "../../shared/provider-mode.ts";
-import { leadStart } from "../../shared/role-defaults.ts";
+import { leadStart, leadWants } from "../../shared/role-defaults.ts";
+import { startGate } from "../../shared/start-gate.ts";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -153,6 +154,9 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
     labels.startLogin = start.provider.split("/")[0] ?? "";
     c.e("mission: " + startSays("lead", choice.why, start.provider));
   }
+  const refused = await startGate({ role: m.s === "reporter" ? "project chat" : "lead", wanted: leadWants(c.cfg, m.s, choice?.row), run: { provider: start.provider, mode },
+    on: P.workspacePort ? await P.workspacePort(w).catch(() => P) : P, workspace: w, dir: m.dir });
+  if (refused !== "") die(refused);
   const home = ownHome(c.cfg, existsSync), session = toolSession(c.cfg, home, crypto.randomUUID());
   if (home && !session) c.e("mission: this program cannot be named for the lead's MCP server (set the config word self): no session");
   const launch = homeLaunch(launchStore, c.cfg.ledgerDir, m);

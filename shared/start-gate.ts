@@ -1,0 +1,84 @@
+// The one gate every start of an agent goes through. The picks before it (role, rotation, fallback, inherited login) may
+// choose; this looks at what was wanted and at what is about to run, and at what the daemon that runs it says.
+import { knownHarness, rootOf } from "./provider-mode.ts";
+
+type Bases = Record<string, string> | undefined;
+
+export interface GatePort {
+  providers?(): Promise<string[]>;
+  providerBases?(): Promise<Record<string, string>>;
+  moveModels?(provider: string, cwd: string): Promise<{ id: string; names: string[] }[]>;
+  /** what a port that has no moveModels gives (the plugin's and its socket's): names are its other names for a model */
+  providerModels?(provider: string, cwd: string): Promise<{ id: string; names?: string[] }[]>;
+  workspaces?(mode: "all"): Promise<{ id: string; dir: string }[]>;
+}
+
+/** What the flags, the environment or the config say, before any automatic pick. */
+export interface Wanted {
+  /** "<login>" or "<login>/<model>" */
+  provider: string;
+  /** none: no mode word anywhere, and none is judged */
+  mode?: string;
+  /** the caller named login and model on the command, in the environment, or as the reviewer's word */
+  named?: boolean;
+  /** the mode word was said on the command */
+  modeNamed?: boolean;
+  /** set when the login is a name of another daemon than the one that runs the start: that daemon */
+  from?: GatePort;
+}
+
+export interface Start {
+  role: "lead" | "project chat" | "doer" | "reviewer";
+  wanted: Wanted;
+  run: { provider: string; mode?: string | null };
+  on: GatePort;
+  workspace: string;
+  dir: string;
+}
+
+/** One table of rights. A word that is not here is as narrow as can be when wanted, and as wide when it runs. */
+const RANK: Record<string, number> = { plan: 0, "read-only": 0, default: 1, acceptEdits: 2, auto: 3, "auto-review": 3, bypassPermissions: 4, "full-access": 4 };
+
+const split = (provider: string): [string, string] => {
+  const at = provider.indexOf("/");
+  return at === -1 ? [provider, ""] : [provider.slice(0, at), provider.slice(at + 1)];
+};
+const kindOf = (login: string, bases: Bases): string | null => (knownHarness(login, bases) ? rootOf(login, bases) : null);
+const basesOf = async (port: GatePort): Promise<Bases> => port.providerBases?.().catch(() => undefined);
+
+/** "" when the start may go; else what was wanted, what would have run, why not, and the one next step. */
+export async function startGate({ role, wanted, run, on, workspace, dir }: Start): Promise<string> {
+  const [login, model] = split(run.provider), [asked, askedModel] = split(wanted.provider), mode = run.mode ?? "";
+  const [have, bases, there] = await Promise.all([on.providers?.().catch(() => null), basesOf(on), wanted.from ? basesOf(wanted.from) : undefined]);
+  const kind = kindOf(login, bases), askedKind = kindOf(asked, wanted.from ? there : bases);
+  // a name alone does not make a login of another daemon the wanted one: not one whose kind does not read there, or reads
+  // as another than where the name is meant. The caller's own word does
+  const moved = login !== asked || (!!wanted.from && !wanted.named && (kind === null || (askedKind !== null && kind !== askedKind)));
+
+  const lead = role === "lead" || role === "project chat";
+  const no = (why: string, next: "model" | "mode"): string => {
+    const way = next === "mode" ? (lead ? "give the mode with the start (MISSION_MODE=<mode>)" : "give the mode with --mode <mode>")
+      : "name a login and model that daemon lists, " + (lead ? "with MISSION_LEAD=<login>/<model>" : "with --model <login>/<model>");
+    return `not started: the ${role} was asked for on ${wanted.provider}${wanted.mode ? " in mode " + wanted.mode : ""}, and would have run on ${run.provider}${mode ? " in mode " + mode : " in its own mode"}: ${why}. Next: ${way}`;
+  };
+
+  if (have && !have.includes(login)) return no(`the daemon that runs it does not list the login ${login}`, "model");
+  // an automatic change needs proof; what the caller asked for starts as before when a list does not read
+  const proof = moved || (model !== "" && model !== askedModel);
+  if (model !== "" || moved) {
+    const cwd = (await on.workspaces?.("all").catch(() => []))?.find((w) => w.id === workspace)?.dir ?? dir;
+    const models: { id: string; names?: string[] }[] | null = await (on.moveModels ? on.moveModels(login, cwd) : on.providerModels?.(login, cwd))?.catch(() => null) ?? null;
+    if (models && model !== "" && !models.some((m) => m.id === model || m.names?.includes(model))) return no(`${login} does not list the model ${model}`, "model");
+    if (!models && proof) return no(`the models of ${login} do not read there`, "model");
+  }
+  if (moved && kind === null) return no(`what ${login} is built on does not read there`, "model");
+  // judged by both kinds where they read; where one does not, only the word as it is stays
+  if (role === "reviewer" && (kind !== null && askedKind !== null ? kind !== askedKind : moved)) return no(`a reviewer does not change kind, and ${login} is not known to be of the kind of ${asked}`, "model");
+
+  if (wanted.mode === undefined) return "";
+  // Codex with "auto" or no mode runs on the sandbox of its own config, which may be the widest
+  const sandbox = kind === "codex" && (mode === "" || mode === "auto");
+  if (mode === wanted.mode && !moved && (!sandbox || wanted.modeNamed)) return "";
+  const rights = sandbox ? 4 : mode === "" ? 1 : RANK[mode] ?? 4;
+  return rights > (RANK[wanted.mode] ?? 0) ? no(sandbox ? "Codex would run on the sandbox of its own config, which may give more rights" : `that mode gives more rights than ${wanted.mode}`, "mode") : "";
+}
