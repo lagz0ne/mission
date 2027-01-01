@@ -167,7 +167,8 @@ export const turnEnds = resource({
         const file = stateFile.run({ input: FILE });
         if (!file) return;
 
-        disk.text = await textOf.run({ input: file });
+        // what the file held only keeps marks down: without it the app starts all the same
+        disk.text = await textOf.run({ input: file }).catch(() => "");
         const read = keptAll.safeParse(jsonOf.run({ input: disk.text }));
         for (const one of read.success ? read.data : []) {
           marks.set(`${one.server} ${one.agent}`, { ...one, reads: 0, told: 0, text: "" });
@@ -235,7 +236,7 @@ export const turnEnds = resource({
 
         const plain =
           agent.status !== "idle" ||
-          agent.pendingPermissions.length > 0 ||
+          !!agent.pendingPermissions?.length ||
           (raw.due && !raw.finished);
         if (plain || !mark.run) return self.tell(mark, live);
 

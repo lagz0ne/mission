@@ -163,7 +163,9 @@ test("a sent message's line shows its files, on every tab and after a restart; o
     [kept("plan.pdf")],
     undefined,
   ]);
-  await expect.poll(() => readdirSync(dir)).toEqual(["sent-files.json"]);
+  await expect
+    .poll(() => readdirSync(dir).toSorted())
+    .toEqual(["sent-files.json", "turn-ends.json"]);
   await first.close();
 
   const text = readFileSync(`${dir}/sent-files.json`, "utf8");

@@ -287,7 +287,10 @@ test("the agents come live from the server's link to the daemon; out of reach, i
 
   // the daemon says an agent changed, then that one went
   fake.tell({ kind: "upsert", entry: { ...entry, agent: { ...entry.agent, status: "idle" } } });
-  await expect.poll(() => live.resolve(backend.agents).get()).toEqual([{ ...row, status: "idle" }]);
+  // its turn ended, and nothing says that it ended quiet: it counts as told
+  await expect
+    .poll(() => live.resolve(backend.agents).get())
+    .toEqual([{ ...row, status: "idle", told: 1 }]);
   fake.tell({ kind: "remove", id: "a1" });
   await expect.poll(() => live.resolve(backend.agents).get()).toEqual([]);
   await live.close();
