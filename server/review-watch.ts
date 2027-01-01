@@ -5,6 +5,7 @@ import { readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { capsule, createScope, operation } from "@tinkered/core";
 import { GO_LIMIT, goTime, turnLimits } from "mission-core/accounts.ts";
+import { jobAtLimit } from "./doer-heal.ts";
 import { type GoStop, stopOf, isGoStop, sameEnd } from "./go-stop.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 import { dependencies, needsWatch } from "../shared/review.ts";
@@ -74,7 +75,7 @@ const reads = capsule({ label: "review-watch", config: {}, exports: { limits } }
 /** A doer that stopped on a usage limit that says when it ends: until when the word on its legs waits, that end, and if it is far from the stop. told: the lead heard of that end. */
 type Rest = { until: number; end: number; far: boolean; told?: boolean };
 async function waitsUntil(doers: PortAgent[], now: number, counted: (a: PortAgent) => Promise<Rest>): Promise<Map<string, Rest>> {
-  const stopped = doers.filter(a => a.lastError && a.status !== "running" && a.busy !== true), go = stopped.filter(a => GO_LIMIT.test(a.lastError ?? "")), agents = stopped.filter(a => !go.includes(a));
+  const stopped = doers.filter(a => a.lastError && a.status !== "running" && (a.busy !== true || jobAtLimit(a))), go = stopped.filter(a => GO_LIMIT.test(a.lastError ?? "")), agents = stopped.filter(a => !go.includes(a));
   const back = new Map(await Promise.all(go.map(async a => [a.id, await counted(a)] as const)));
   if (!agents.length) return back;
   const live = await createScope({ capsules: [reads] }).ready;
@@ -191,7 +192,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         if (!daemon) continue;
         const same = verified(await daemon.agents("all"), key, role, worker);
         if (!same || same.id !== target.id) continue;
-        const active = (a: PortAgent) => a.status === "running" || a.busy === true || !!a.asks?.length;
+        // one that stopped on a usage limit does not work, also when a background job of it runs on
+        const active = (a: PortAgent) => a.status === "running" || (a.busy === true && !jobAtLimit(a)) || !!a.asks?.length;
         const before = JSON.stringify([state.legs, state.stops]), mine = (by?: string) => by !== undefined && writer(by) === short(same.id);
         const at = (id: string) => rows.find(a => a.id === id && a.status !== "archived");
         /** Whether a leg has something new for the lead. */

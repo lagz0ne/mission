@@ -74,6 +74,11 @@ const pathsOf = (p: any): { paths?: string[]; unsure?: true } => {
   const all = [p?.detail?.filePath, p?.input?.file_path, p?.input?.notebook_path, p?.input?.path, p?.input?.cwd, p?.detail?.cwd, ...(Array.isArray(p?.detail?.filePaths) ? p.detail.filePaths : []), ...diff.files, ...moved].filter((x): x is string => typeof x === "string" && x !== "");
   return { ...(all.length > 0 ? { paths: [...new Set(all)] } : {}), ...(diff.unsure ? { unsure: true as const } : {}) };
 };
+/** Background work of its own that runs. A schedule that targets the agent is a heartbeat item of it: not work that runs (the migrate proof,
+ *  scripts/ops-migrate.ts: a lead with a schedule was never idle) */
+const jobsOf = (a: any): number => typeof a.backgroundWork?.count === "number" ? a.backgroundWork.count - (typeof a.backgroundWork.heartbeatCount === "number" ? a.backgroundWork.heartbeatCount : 0) : 0;
+/** What else keeps it busy: a turn runs or is queued, a permission is open, or it waits on other agents. Paseo's waitingOn counts its background work too. */
+const heldOf = (a: any): boolean => a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0) || (typeof a.waitingOn === "number" && a.waitingOn > Math.max(0, jobsOf(a)));
 const agentOf = (a: any): PortAgent => ({
   id: a.id, title: a.title ?? null, status: a.status, labels: a.labels ?? {}, metadata: a.metadata ?? {}, workspaceId: a.workspaceId ?? null, cwd: a.cwd, createdAt: a.createdAt, background: a.background === true,
   ...(typeof a.provider === "string" ? { provider: a.provider, model: a.model ?? null, thinking: a.thinkingOptionId ?? null } : {}),
@@ -87,12 +92,8 @@ const agentOf = (a: any): PortAgent => ({
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0
     ? { asks: a.pendingPermissions.map((p: any) => ({ id: String(p.id), ...(typeof p.provider === "string" ? { provider: p.provider } : {}), name: String(p.name ?? ""), kind: String(p.kind ?? ""), ...(typeof p.title === "string" ? { title: p.title } : {}), ...(p.kind === "question" && p.input?.questions?.length === 1 ? { options: (p.input.questions[0].options ?? []).map((o: any) => String(o?.label ?? "")) } : {}), ...pathsOf(p) })) } : {}),
-  // busy: a turn runs or is queued, a permission is open, it waits on other agents, or work of its own runs in the background.
-  // A schedule that targets the agent is a heartbeat item of its background work: not work that runs (the migrate proof,
-  // scripts/ops-migrate.ts: a lead with a schedule was never idle)
-  busy: a.activeTurn != null || a.nextTurnPending === true || (Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0)
-    || (typeof a.waitingOn === "number" && a.waitingOn > 0)
-    || (typeof a.backgroundWork?.count === "number" && a.backgroundWork.count - (typeof a.backgroundWork.heartbeatCount === "number" ? a.backgroundWork.heartbeatCount : 0) > 0),
+  busy: heldOf(a) || jobsOf(a) > 0,
+  ...(!heldOf(a) && jobsOf(a) > 0 ? { jobOnly: true as const } : {}),
 });
 const workspaceOf = (w: any): PortWorkspace => ({ id: w.id, name: w.name, dir: w.workspaceDirectory, createdAt: w.createdAt, metadata: w.metadata ?? {}, background: w.background === true });
 

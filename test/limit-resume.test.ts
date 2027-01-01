@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { accountMemory, memoryFile } from "../server/account-memory.ts";
 import { resting } from "../server/doer-heal.ts";
 import { moveFiles } from "../server/interrupt.ts";
+import { portOn } from "../server/daemon-port.ts";
 import { keepMail } from "../server/mediator.ts";
 import { keepAccounts } from "../server/rotation.ts";
 import { type Limit, planResumes, turnLimits } from "../src/mission/accounts.ts";
@@ -211,6 +212,56 @@ test("a closed doer and a reviewer are not moved to an account with room: they w
   expect(w.moved).toEqual([DOER]);
 });
 
+test("a doer whose background job runs on through the limit, as on 12-31 at 23:40, goes on once after the end and is not moved; one that is busy with more hears nothing", async () => {
+  for (const status of ["error", "idle"]) {
+    const w = world();
+    Object.assign(w.doer, { status, busy: true, jobOnly: true }); w.f.room = true;
+    for (const t of ["01:45:00", "03:39:00"]) await w.at(t);
+    expect([status, w.moved, told(w)]).toEqual([status, [], []]);
+    expect(w.logs.filter((l) => l.includes("doer bbbbbbb")).join("\n")).toContain("a background job of it runs still, and a move would end that: it goes on here when its limit ends");
+    await w.at("03:41:00"); w.restart();
+    for (const t of ["03:42:00", "04:30:00"]) await w.at(t);
+    expect([status, w.moved, told(w)]).toEqual([status, [], ["doer 03:41", "reviewer 03:41"]]);
+  }
+  // a turn or a message waits, it waits on another agent, or its daemon does not say with what it is busy
+  const w = world();
+  w.doer.busy = true;
+  for (const t of ["01:45:00", "03:41:00", "03:42:00"]) await w.at(t);
+  expect(told(w)).toEqual(["reviewer 03:41"]);
+  // nor one that did not stop on a limit
+  const other = world();
+  Object.assign(other.doer, { busy: true, jobOnly: true, lastError: "API Error: 500" });
+  for (const t of ["01:45:00", "03:41:00", "03:42:00"]) await other.at(t);
+  expect(told(other)).toEqual(["reviewer 03:41"]);
+});
+
+test("when that background job ends before the limit does, the doer may be moved to an account with room as any other", async () => {
+  const w = world();
+  Object.assign(w.doer, { busy: true, jobOnly: true }); w.f.room = true;
+  await w.at("01:45:00");
+  expect(w.moved).toEqual([]);
+  w.doer.busy = false; w.doer.jobOnly = undefined;
+  await w.at("01:46:00");
+  expect(w.moved).toEqual([DOER]);
+});
+
+test("the daemon's row says when only background work of its own keeps an agent busy", async () => {
+  const row = async (more: object) => {
+    const agent = { id: DOER, status: "error", labels: {}, cwd: "/", createdAt: "", pendingPermissions: [], waitingOn: 0, ...more };
+    const [a] = await portOn({ fetchAgents: async () => ({ entries: [{ agent }], pageInfo: {} }) }).agents("all");
+    return [a!.busy, a!.jobOnly];
+    // Paseo counts each job in waitingOn too: a live row with two jobs had backgroundWork.count 2 and waitingOn 2
+  }, job = { backgroundWork: { count: 2 }, waitingOn: 2 };
+  expect(await row(job)).toEqual([true, true]);
+  expect(await row({ backgroundWork: { count: 3, heartbeatCount: 1 }, waitingOn: 2 })).toEqual([true, true]);
+  expect(await row({})).toEqual([false, undefined]);
+  expect(await row({ backgroundWork: { count: 1, heartbeatCount: 1 } })).toEqual([false, undefined]);
+  for (const more of [{ activeTurn: { turnId: "t" } }, { nextTurnPending: true }, { pendingPermissions: [{ id: "q" }] }, { waitingOn: 3 }]) {
+    expect(await row({ ...job, ...more })).toEqual([true, undefined]);
+    expect(await row(more)).toEqual([true, undefined]);
+  }
+});
+
 /** The looks of the mail keeper each 10 s from one time to another. */
 const mails = async (w: ReturnType<typeof world>, from: string, to: string, every = 10_000) => { for (let t = day(from); t <= day(to); t += every) { w.box.now = t; const had = w.sent.length; await w.watch(); if (w.sent.length > had) t += 20_000; } };
 /** Three legs that each came at a time of its own while the lead worked, as on 12-31: each has a clock of its own then. */
@@ -392,6 +443,18 @@ test("an end more than 5 hours after the stop is told once at the stop, for all 
       expect(wakes(w)).toEqual(["lead 01:44", "lead 09:03"]);
       expect(w.sent.at(-1)!.text).not.toContain("usage limit");
     }
+  }
+});
+
+test("a stop on a limit is told in the same way when a background job of the doer runs on: a far end at once, a near one after it", async () => {
+  for (const [error, heard] of [["You've hit your weekly limit · resets Jan 2, 9am (UTC)", ["lead 01:44"]], [LIMIT, ["lead 03:43"]],
+    // what stopped on something else has its job to wait for, as before
+    ["API Error: 500", []]] as const) {
+    const w = world();
+    await lateLegs(w); Object.assign(w.doer, { lastError: error, busy: true, jobOnly: true });
+    answer(w, "first"); answer(w, "second");
+    await mails(w, "01:44:30", "03:50:00");
+    expect([error, wakes(w)]).toEqual([error, [...heard]]);
   }
 });
 

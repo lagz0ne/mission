@@ -91,8 +91,11 @@ export function missedDoers(c: Config, name: string, host: string, port: PaseoPo
 
 const cancelled = (a: PortAgent) => /\b(?:cancelled|canceled|interrupted|stopped by|aborted)\b/i.test(a.lastError ?? "");
 const limitStop = (a: PortAgent) => !cancelled(a) && [LIMIT, MODEL_LIMIT].some(re => re.test(a.lastError ?? ""));
-/** Only told to go on where it is, never moved: a reviewer, and one that Paseo closed after an idle hour, which keeps the error of its last turn. */
-export const resumesOnly = (a: PortAgent) => a.status === "closed" || reads(a);
+/** It stopped on a usage limit while a background job of it runs on. A word to go on leaves that job alone; a move to another account ends it. On 12-31
+ *  a doer with a watcher of two hours got no word at the end of its limit: it did not count as at rest. */
+export const jobAtLimit = (a: PortAgent) => a.jobOnly === true && (a.status === "error" || a.status === "idle") && limitStop(a);
+/** Only told to go on where it is, never moved: a reviewer, one that Paseo closed after an idle hour, which keeps the error of its last turn, and one whose background job runs. */
+export const resumesOnly = (a: PortAgent) => a.status === "closed" || reads(a) || jobAtLimit(a);
 /** It stopped on OpenCode Go's limit, on a provider for doers only: that one has no modes, is in no rotation and is never moved. */
 export const goStop = (a: PortAgent, c: Config) => GO_LIMIT.test(a.lastError ?? "") && !a.mode && Object.hasOwn(c.doerOnly ?? {}, a.provider ?? "");
 const accountStop = (a: PortAgent) => !cancelled(a) && [LIMIT, MODEL_LIMIT, REFUSED].some(re => re.test(a.lastError ?? ""));
@@ -109,7 +112,7 @@ export function resting(a: PortAgent): string | Unplaced {
   if ((!a.mode && !GO_LIMIT.test(a.lastError ?? "")) || !a.provider) return new Unplaced("its mode or its account is not known");
   if (a.status === "running") return reads(a) ? "it works" : "";
   if (a.status !== "error" && a.status !== "idle" && !(a.status === "closed" && limitStop(a))) return "its state is " + a.status;
-  if (a.busy !== false) return "its daemon does not say that it is at rest";
+  if (a.busy !== false && !jobAtLimit(a)) return "its daemon does not say that it is at rest";
   if (cancelled(a)) return "its last turn was cancelled, so it does not go on by itself";
   if (!accountStop(a)) return "it is at rest, and its last turn did not stop on its account: it moves when a turn of it runs, or stops on that";
   if (reads(a) && !limitStop(a)) return "its last turn did not stop on a usage limit";
@@ -117,6 +120,8 @@ export function resting(a: PortAgent): string | Unplaced {
 }
 /** What a doer that was moved goes on with. A doer without a leg has its lead's last order (server/interrupt.ts says the same). */
 export const YOURS = "Continue only unfinished, unblocked work still assigned to your id, by a leg or by your lead's last order. Stop if ownership changed. Report blockers and proof to your lead.";
+/** Why one whose background job runs is not moved. */
+export const JOB = "a background job of it runs still, and a move would end that: it goes on here when its limit ends";
 const CHECKS = "Finish only the check that your lead gave you, when its leg still waits for a check. Stop if that leg was cut, went back or is accepted. Give your verdict to your lead.";
 export const candidate = (a: PortAgent) => resting(a) === "";
 
@@ -441,8 +446,7 @@ export async function recover(c: Config, routes: Route[], host: string, port: Pa
   const ready = (row: PortAgent) => {
     const why = resting(row);
     if (why instanceof Unplaced) throw why;
-    if (why) blocked(why);
-  };
+    if (why) blocked(why);  };
   ready(original);
   allThere(routes, host);
   const key = keyOf(original), base = c.ledgerDir + "/" + key, id = original.id;

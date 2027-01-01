@@ -260,6 +260,8 @@ export interface PortAgent {
   /** a turn runs or is queued, a permission is open, it waits on other agents, or its background work runs (Paseo's
    *  activeTurn, nextTurnPending, pendingPermissions, waitingOn, backgroundWork.count) */
   busy?: boolean;
+  /** it is busy, and only with background work of its own: no turn, no message that waits, no question, no agent that it waits on */
+  jobOnly?: true | undefined;
   /** when the last user message came (Paseo's lastUserMessageAt) */
   lastUserMessageAt?: string;
   activeTurnId?: string;

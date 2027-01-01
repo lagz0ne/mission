@@ -1,5 +1,5 @@
 import { bornDoer, bornHand } from "../shared/doer-slots.ts";
-import { Asked, didNotGo, goStop, missedDoers, named, observeRecovery, ofMission, reads, recover, releaseRecovery, resting, resumesOnly, standing, Stays, stoppedOnAccount, takeBack, Unplaced, unsafe } from "./doer-heal.ts";
+import { Asked, didNotGo, goStop, JOB, jobAtLimit, missedDoers, named, observeRecovery, ofMission, reads, recover, releaseRecovery, resting, resumesOnly, standing, Stays, stoppedOnAccount, takeBack, Unplaced, unsafe } from "./doer-heal.ts";
 import { interrupter, type MoveStore } from "./interrupt.ts";
 import { PROFILES_MS, roomReadAt, within, withTokenRoom } from "./token-room.ts";
 // The rotation keeper (mission/account-auto-rotation): beside the lead MCP, it looks at the accounts and the leads of
@@ -458,7 +458,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
           // its labels first: what follows makes a path of them
           const its = !(named(a) || reads(a)) || mine(a);
           const [on] = its && a.provider ? await check.run(p.roomList, { input: { usage, now: now(), limits: known, ids: [a.provider], model: modelNow(a) } }) : [];
-          if (on?.out && !resumesOnly(a)) out.add(a.id);
+          if (on?.out && (!resumesOnly(a) || jobAtLimit(a))) out.add(a.id);
           // no usage and no limit known is not known: what was said is kept
           else if (on && !on.out && on.room !== null) room.add(a.id);
           if ((bornDoer(a.metadata?.mission) || reads(a)) && await observed(a)) continue;
@@ -495,7 +495,7 @@ export function keepAccounts(o: KeepAccounts): { look: () => Promise<Move[]>; cl
         if (!out.has(a.id) || stands(a)) continue;
         // where its last move failed, and until when, was said then (cleared): one line for each try
         if (failed.get(a.id)?.length) continue;
-        doerStays(a, unsure ? "which kind each account is does not read" : running(a) && known.some((l) => l.id === a.provider && l.refused !== undefined && l.refused + TOLD_MS > now())
+        doerStays(a, jobAtLimit(a) ? JOB : unsure ? "which kind each account is does not read" : running(a) && known.some((l) => l.id === a.provider && l.refused !== undefined && l.refused + TOLD_MS > now())
           ? "its login was refused a moment ago, and a turn that runs shows first if that holds" : "no other account that it may go to has room");
       }
       for (const proposal of proposals) {
