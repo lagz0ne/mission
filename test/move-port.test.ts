@@ -2,6 +2,7 @@
 // a profile. "Not there" is a proof here, so a read that is not whole must never say it.
 import { expect, test } from "bun:test";
 import { portOn } from "../server/daemon-port.ts";
+import { startGate } from "../shared/start-gate.ts";
 
 const now = Date.UTC(2026, 2, 1, 12), t = (min: number) => new Date(now + min * 60_000).toISOString(), row = (min: number, item: object) => ({ timestamp: t(min), item });
 const user = (id: string) => ({ type: "user_message", messageId: id }), page = (entries: object[], more: object = {}) => ({ epoch: "e", gap: false, reset: false, staleCursor: false, hasNewer: false, entries, hasOlder: false, startCursor: null, ...more });
@@ -54,6 +55,14 @@ test("the models of a profile come with their efforts and other names; one that 
   const p = portOn({ listProviderModels: async (id: string, o: any) => { expect([id, o]).toEqual(["sky", { cwd: "/w" }]); return r; } });
   expect(await p.moveModels!("sky", "/w")).toEqual([{ id: "opus", names: ["claude-opus-5-6"], efforts: ["low", "high"] }]);
   for (const bad of [{ models: [], error: "no login" }, {}, { models: null }]) { r = bad; await expect(p.moveModels!("sky", "/w")).rejects.toThrow("Failed to list provider models"); }
+});
+
+test("probe, a model that may not be picked is in neither list, by no name, and no start takes it", async () => {
+  const p = portOn({ listProviderModels: async () => ({ models: [{ id: "opus" }, { id: "old", aliases: ["latest"], isSelectable: false }] }) });
+  expect(await p.providerModels!("sky", "/w")).toEqual([{ id: "opus", label: "" }]);
+  expect(await p.moveModels!("sky", "/w")).toEqual([{ id: "opus", names: [], efforts: [] }]);
+  // the plugin and its socket read by providerModels only
+  expect(await startGate({ role: "lead", wanted: { provider: "sky/latest" }, run: { provider: "sky/latest" }, on: { providerModels: p.providerModels }, workspace: "w", dir: "/w" })).toContain("sky does not list the model latest");
 });
 
 test("a partial page can show our message, never absence or a last switch", async () => {

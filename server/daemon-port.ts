@@ -161,6 +161,12 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     const bases = Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
     return { bases, keys: await tokenKeys(providers, ids, localProfiles) };
   };
+  /** The models of a login that may be picked: one the daemon marks as not selectable is none, by its id or another name. */
+  const pickable = async (provider: string, cwd: string): Promise<any[]> => {
+    const r: any = await c.listProviderModels(provider, { cwd });
+    if (r?.error || !Array.isArray(r?.models)) throw new Error(String(r?.error ?? "no list"));
+    return r.models.filter((m: any) => m?.isSelectable !== false);
+  };
   const visible = terminalVisibility((id) => c.fetchWorkspace(id, { timeout: 3000 }), Date.now);
   /** every page of a list */
   const pages = async (fetch: (page: object) => Promise<any>): Promise<any[]> => {
@@ -517,16 +523,14 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
           ...(e.item?.type === "tool_call" ? { tool: { name: String(e.item.name ?? ""), server: String(e.item.mcp?.server ?? ""), tool: String(e.item.mcp?.tool ?? ""), status: String(e.item.status ?? "") } } : {}) })) };
     }),
     moveModels: (provider, cwd) => as("Failed to list provider models", async () => {
-      const r: any = await c.listProviderModels(provider, { cwd });
-      if (r?.error || !Array.isArray(r?.models)) throw new Error(String(r?.error ?? "no list"));
-      return r.models.filter((m: any) => m?.isSelectable !== false).map((m: any) => ({ id: String(m?.id ?? ""), names: (m?.aliases ?? []).map(String), efforts: (m?.thinkingOptions ?? []).map((o: any) => String(o?.id ?? "")) }));
+      return (await pickable(provider, cwd)).map((m: any) => ({ id: String(m?.id ?? ""), names: (m?.aliases ?? []).map(String), efforts: (m?.thinkingOptions ?? []).map((o: any) => String(o?.id ?? "")) }));
     }),
     // a move to another harness keeps the lead's mode only where the target has it (src/mission/accounts.ts planMoves)
     providerModes: (providers) => as("Failed to list provider modes", async () => Object.fromEntries(await Promise.all(providers.map(async (p) => {
       const r: any = await c.listProviderModes(p).catch(() => null);
       return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
     })))),
-    providerModels: (provider, cwd) => as("Failed to list provider models", async () => { const r: any = await c.listProviderModels(provider, { cwd }); if (r?.error) throw new Error(String(r.error)); return (r?.models ?? []).map((m: any) => ({ id: String(m?.id ?? ""), label: String(m?.label ?? ""), ...(m?.aliases?.length ? { names: m.aliases.map(String) } : {}) })); }),
+    providerModels: (provider, cwd) => as("Failed to list provider models", async () => { return (await pickable(provider, cwd)).map((m: any) => ({ id: String(m?.id ?? ""), label: String(m?.label ?? ""), ...(m?.aliases?.length ? { names: m.aliases.map(String) } : {}) })); }),
     // after the running turn (queue), so a lead is never moved inside one
     switchProvider: async (id, to, text, messageId) => {
       if (messageId && c.getLastServerInfoMessage) {
