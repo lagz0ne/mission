@@ -991,6 +991,36 @@ for (const core of ["app", "core"] as const) test(core + ": a doer that fills th
   expect(await proof("clean")).toBe(sha);
   no(await ready(before), "build needs a passing check on this clean commit. Run the check again on " + before + ".");
   well(await ready(sha));
+
+  // the same place on another host has no folder on this machine
+  const ords = ["Doer", "second", "third", "fourth", "fifth"];
+  const name = (): void => {
+    writeFileSync(join(w.wt, "docs/handoff/one.md"), w.places("crew").map((p, n) => ords[n] + ": " + p.agentId + (n ? " the " + ords[n] + " part" : "")).join("; ") + "\n");
+    git(w.wt, "commit", "-qam", "name each doer");
+  };
+  name();
+  const crew = join(w.ledgers, "proj", ".one.crew"), book = JSON.parse(readFileSync(crew, "utf8"));
+  const on = (serverId: string): void => writeFileSync(crew, JSON.stringify({ ...book, places: book.places.map((p: Place) => (p.agentId === id ? { ...p, serverId } : p)) }));
+  const folder = async (by: string, stream: string, leg = "build"): Promise<unknown> => {
+    well(await run(by, ["open", KEY, stream, "my work", "--leg", leg, "--check", "nice bun test ./own.test.ts", "--baseline-ok", "green control"]));
+    return w.lines().at(-1)?.checkDir;
+  };
+  on("far");
+  expect(await folder(id, "away")).toBe("");
+  on("");
+
+  // an adopted agent in that place has a reason and no branch too, and its folder is not known to be the mission's
+  well(await w.app(LEAD, ["doer", "stop", KEY, "done", "--id", id]));
+  const { dir, id: ws } = await w.port.createWorktree({ repo: w.proj, branch: "adopted", base: "one-br", fresh: true });
+  const other = "bead2000-0000-4000-8000-000000000000";
+  w.add(other, { project: "proj", mission: "one", role: "worker" }, {}, ws, dir);
+  well(await w.app(LEAD, ["doer", "adopt", KEY, "helper", "--id", other, "--fifth", "a helper from outside"]));
+  const adopted = w.places("crew").find(p => p.agentId === other)!;
+  expect([adopted.how, adopted.branch, adopted.dir, adopted.serverId]).toEqual(["adopt", "", "", ""]);
+  name();
+  well(await w.app(LEAD, ["leg", KEY, "more", "next", "more work"], { tool: true }));
+  well(await run(other, ["leg", KEY, "more", "now"]));
+  expect(await folder(other, "theirs", "more")).not.toBe(w.wt);
 });
 
 for (const core of ["app", "core"] as const) for (const mode of ["relative", "gone", "page", "unknown", "legacy"]) {
