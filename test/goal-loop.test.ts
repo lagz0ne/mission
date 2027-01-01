@@ -760,6 +760,21 @@ test("a turn that begins after an install, or after all was told, and does not e
   expect(short.words()).toEqual([]);
 }, 30_000);
 
+test("a restart does not read the agents again, and still finds a turn that does not end in time", async () => {
+  const w = world(); await w.run(-10, -9);
+  w.box.now = T0; w.lead(leg("a", "next"));
+  await w.run(0, 40);
+  expect(w.heard()).toEqual(["10:15 lead", "10:30 manager"]);
+  const before = w.f.lists;
+  await w.run(41, 100, () => w.restart());
+  expect(w.f.lists).toBe(before);
+  // the turn begins at 11:40; each restart after it forgets what was planned
+  w.works(w.agents.two);
+  await w.run(101, 260, (m) => { if (m % 7 === 0) w.restart(); });
+  expect(w.heard().slice(2)).toEqual(["13:40 lead", "13:55 manager"]);
+  expect(w.f.lists - before).toBeLessThan(12);
+});
+
 test("a word of the review watch on one leg counts for that leg alone: the others keep their 15 and 30 minutes, and the manager reads when the lead heard of the leg that it names", async () => {
   // b stops at 10:12 and the review watch says so; a came back at 10:00 while its doer goes on with a turn of its own
   const run = async (ready: boolean, then: (w: World, m: number) => void = () => {}): Promise<World> => {

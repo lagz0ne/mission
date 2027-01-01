@@ -142,8 +142,9 @@ export type Deaf = { why: string; until?: number };
  *  work: since when each agent works; did: when each stopped after real work.
  *  hung: the start of the newest turn that did not end and was a silence of its own.
  *  ready, readyUp: of each ready mark ("<leg> <time>") when the lead and when the manager heard of it.
- *  began: when each doer began to work; mute: of each doer the start of the silence that the lead heard of; rest, asked: when each agent at rest stopped, and the last message to it then; given: how many reports are dealt with. */
-export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number; hung?: number }
+ *  began: when each doer began to work; mute: of each doer the start of the silence that the lead heard of; rest, asked: when each agent at rest stopped, and the last message to it then; given: how many reports are dealt with.
+ *  list: when its agents are read again at the latest, to find a turn that does not end. */
+export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number; hung?: number; list?: number }
 export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, legs: {}, began: {}, mute: {}, rest: {}, asked: {}, work: {}, did: {}, ready: {}, readyUp: {}, given });
 /** each: of every leg its last note or change, and when the lead was told of it, 0 for no receipt in this silence; deaf: why the lead can not be reached now. mute: the doers that work and write nothing, each with the start of its silence. ready: the ready marks it tells of.
  *  check: it comes for them alone, not for a silence; only: somebody works on, so it says nothing of work that stands still. */
@@ -288,7 +289,7 @@ type Saved = { version: 1; start: number; missions: Record<string, Told>; out: O
 function kept(raw: unknown): Saved | null {
   const s = raw as Saved | null, num = (...x: unknown[]): boolean => x.every((v) => typeof v === "number" && Number.isFinite(v)), all = (x: unknown): boolean => !!x && typeof x === "object" && !Array.isArray(x) && num(...Object.values(x));
   if (s?.version !== 1 || !num(s.start) || !Array.isArray(s.out) || !s.missions || typeof s.missions !== "object") return null;
-  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0, t?.hung ?? 0) && [t.legs, t.began, t.mute, t.rest, t.asked, t.work, t.did, t.ready, t.readyUp].every(all))
+  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0, t?.hung ?? 0, t?.list ?? 0) && [t.legs, t.began, t.mute, t.rest, t.asked, t.work, t.did, t.ready, t.readyUp].every(all))
     && s.out.every((x) => [x?.id, x?.to, x?.key, x?.agent, x?.text].every((v) => typeof v === "string") && num(x.at) && Array.isArray(x.marks)
       && x.marks.every((m) => typeof m?.key === "string" && num(m.since) && (m.mute === undefined || all(m.mute)) && (m.given === undefined || (Array.isArray(m.given) && num(...m.given))) && (m.words === undefined || (Array.isArray(m.words) && m.words.every((v) => typeof v?.leg === "string" && typeof v.what === "string" && num(v.at)))) && (m.ready === undefined || (Array.isArray(m.ready) && m.ready.every((v) => typeof v === "string")))));
   return ok ? s : null;
@@ -304,8 +305,8 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
   let saved: Saved | undefined, disk = "", newborn = false, looked = -Infinity;
   /** when a manager that is not there is looked for again; the reports that need no send any more; what the log said last of a thing that lasts */
   const later = new Map<string, number>(), over = new Set<string>(), log = new Map<string, string>();
-  /** of each mission: when its agents are read next, and how long its ledger was then; when they were read last; since when its lead is not there; its lead as last seen */
-  const plan = new Map<string, { at: number; read: number }>(), last = new Map<string, number>(), gone = new Map<string, number>(), who = new Map<string, string>();
+  /** of each mission: when its agents are read next, and how long its ledger was then; since when its lead is not there; its lead as last seen */
+  const plan = new Map<string, { at: number; read: number }>(), gone = new Map<string, number>(), who = new Map<string, string>();
   const once = (what: string, line: string): void => { if (log.get(what) !== line) o.say?.("goal loop: " + line); log.set(what, line); };
   const save = (s: Saved): void => {
     const text = JSON.stringify(s);
@@ -343,12 +344,12 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
     const toldOf = (key: string): Told => state.missions[key] ??= untold();
     for (const [key, words] of [...woken]) { const m = missions.get(key); if (m) { heard(m.work, toldOf(key), words, now, state.start); woken.delete(key); } }
     // the clock went back: the next look is now, not later
-    if (looked > now) { looked = -Infinity; plan.clear(); last.clear(); later.clear(); }
+    if (looked > now) { looked = -Infinity; plan.clear(); later.clear(); }
     const want = [...missions].filter(([key, m]) => {
       if (key.endsWith("/reporter") || !m.work.legs.size || m.work.retired) return false;
       const t = toldOf(key), limit = limitOf(m.work, t, now, state.start), p = plan.get(key), next = p?.read === m.work.read ? p.at : limit;
       // a list that costs nothing also shows a doer that began again after all was told. One list in two hours finds each turn that does not end in time
-      return next <= now || (ready(m.work).length > 0 && now - (last.get(key) ?? -Infinity) >= JOB_MS) || ripe(m.work.reports.filter((r) => r.n > t.given && !r.over && !has(key, m, r)), now).length > 0 || (ready(m.work).length > 0 && (newborn || (!!listed && next === Infinity)));
+      return next <= now || (ready(m.work).length > 0 && (t.list === undefined ? now - state.start >= JOB_MS : t.list <= now || t.list > now + JOB_MS)) || ripe(m.work.reports.filter((r) => r.n > t.given && !r.over && !has(key, m, r)), now).length > 0 || (ready(m.work).length > 0 && (newborn || (!!listed && next === Infinity)));
     });
     if ((!listed && now - looked < EACH_MS) || (!want.length && !state.out.length)) { save(state); return { sent, stood }; }
     const port = await open(), roster = listed ?? await port.port.agents("all");
@@ -405,7 +406,7 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
     for (const [key, m] of want) try {
       const w = m.work, t = toldOf(key), rows = roster.filter((a) => a.status !== "archived" && `${a.labels?.project}/${a.labels?.mission}` === key), leads = rows.filter((a) => a.labels?.role === "lead"), lead = verified(rows, key, "lead", "", THERE);
       const wait = (at: number): void => { plan.set(key, { at, read: w.read }); };
-      wait(now + EACH_MS); last.set(key, now);
+      wait(now + EACH_MS); t.list = now + JOB_MS;
       const doers = rows.filter((a) => a.labels?.role === "doer" && !w.stopped.has(short(a.id))), building = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "");
       // a host that does not answer: nothing is known of its agents, so nothing is told
       const silent = new Set<string>();
@@ -466,6 +467,7 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
       }
       if (wake?.to === "manager" && !(facts.deaf && !lead && now - gone.get(key)! < GONE_MS)) { const p = key.split("/")[0]!; still.set(p, [...(still.get(p) ?? []), { key, wake }]); }
       wait(nextLook(w, t, now, state.start, facts));
+      t.list = Math.max(now + EACH_MS, Math.min(t.list, facts.soon ?? Infinity));
       log.delete("look " + key);
     } catch (e) { once("look " + key, `${key}: ${why(e)}; the other missions go on`); }
     for (const [p, rows] of still) {
