@@ -767,10 +767,11 @@ export const doerStart = operation({
       // what was asked for, before any pick: the flags, else the row of roleStarts, else the config's word
       // a doer on another host runs on its lead's login there: that is a pick too, so the config's word stays what was asked
       // a model given with the command takes no row of roleStarts (role-pick.ts), at a retry as at the first try
-      const row = !open ? choice?.row : f.model === undefined ? roleStart(d.cfg, key, hand)?.row : undefined;
+      const read = open && f.model === undefined ? roleStart(d.cfg, key, hand) : undefined;
+      const row = !open ? choice?.row : read && !read.problems.length ? read.row : undefined;
       const word0 = f.model ?? row?.model ?? (reads ? word?.model : d.cfg.doer ?? d.cfg.lead);
       // only a start Paseo was already asked for has been judged: one that was cut before is judged as a new one
-      const meant: Wanted = open?.state === "starting" && open.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true, ...(f.mode !== undefined ? { modeNamed: true } : {}) }
+      const meant: Wanted = open?.state === "starting" && open.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true, ...(f.mode === open.selected.mode ? { modeNamed: true } : {}) }
         : { provider: word0 ?? provider, ...(only ? {} : { mode: f.mode ?? row?.mode ?? (reads ? word?.mode : d.cfg.doerMode) ?? cap[0] ?? "auto" }),
           ...(f.model !== undefined || (reads && !row) ? { named: true } : {}), ...(f.mode !== undefined ? { modeNamed: true } : {}),
           // a name of this machine's config or command, for a start on another
