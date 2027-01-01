@@ -671,6 +671,8 @@ test("a lead that can not hear: the manager hears at 30 minutes that ready work 
 test("after an install each agent answers one role text in a turn of a minute: nobody hears of the old silences", async () => {
   const w = world((e) => { e.lead(leg("a", "next")); e.doer(leg("a", "now")); e.lead(leg("b", "next")); e.two(leg("b", "now")); e.doer(leg("a", "now", "ready for check deadbeef")); e.two(note("b", "report: old")); });
   const { lead, doer, two, boss } = w.agents, all = [lead, doer, two, boss], reader = { ...structuredClone(two), id: id("e") }; reader.labels!.role = "reviewer"; w.f.rows.push(reader); all.push(reader);
+  // thirty agents in all, as on the night of 12-31
+  for (let i = 0; i < 25; i++) { const a = { ...structuredClone(i % 3 ? two : reader), id: (i + 10) + "ffffff-1111-4111-8111-111111111111" }; w.f.rows.push(a); all.push(a); }
   await w.run(0, 240, (m) => { all.forEach((a, i) => { if (m === 20 + 7 * i) { w.works(a); a.lastUserMessageAt = a.updatedAt; } else if (m === 21 + 7 * i) w.rests(a); }); });
   expect(w.words()).toEqual([]);
   // real work with no line in the ledger is no such turn: its end is new
