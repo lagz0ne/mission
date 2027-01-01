@@ -443,7 +443,7 @@ test("plugin selector resolves all scoped roles on the linked workspace, includi
   await port.workspaces("all");
   const input = { key: "gamma/one", port, workspace, dir: "/home", now: NOW };
   for (const role of ["lead", "doer", "reviewer"] as const) {
-    expect(await selectRole(w.cfg, { ...input, role })).toEqual({ start: { provider: "codex-b/there", thinking: "high", mode: "auto-review" }, why: "" });
+    expect(await selectRole(w.cfg, { ...input, role })).toEqual({ start: { provider: "codex-b/there", thinking: "high", mode: "auto-review" }, why: "", row: { model: "codex-b/there" } });
   }
   writeFileSync(join(w.led, ".account-memory.json"), JSON.stringify({ refused: [["srv-b\ncodex-b", { at: NOW, here: NOW }]] }));
   expect(await selectRole(w.cfg, { ...input, role: "lead" })).toMatchObject({ start: { provider: "codex/there" } });

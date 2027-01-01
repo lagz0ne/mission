@@ -66,7 +66,7 @@ function world(o: { ownTree?: boolean } = {}) {
   const lost = (what: string): never => { throw new Error("the connection to the daemon went away before its answer (" + what + ")"); };
   const port: PaseoPort = {
     providers: async () => ["claude", "codex"],
-    moveModels: async () => [{ id: "far-review", names: [], efforts: ["high"] }, { id: "far-1", names: [], efforts: ["high"] }],
+    moveModels: async () => [{ id: "far-review", names: [], efforts: ["high"] }, { id: "far-1", names: [], efforts: ["high"] }, { id: "fable", names: [], efforts: ["high"] }],
     providerModes: async () => ({ codex: ["auto-review"], claude: ["auto"] }),
     providerBases: async () => ({}), schedules: async () => [], pauseSchedule: async () => ({ id: "", name: null, cadence: "", target: "", status: "", nextRunAt: null }),
     agents: async () => { if (w.cut.read || w.cut.list) lost("agents"); const all = agents.filter((a) => a.status !== "archived"), then = w.then; w.then = undefined; then?.(); return all; },
