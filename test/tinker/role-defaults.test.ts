@@ -540,3 +540,21 @@ test("probe, a project chat does not start on a login the daemon does not list; 
   expect([w.last(), r.err.includes("does not list the login gone")]).toEqual([null, true]);
   expect(readFileSync(join(import.meta.dir, "../../cmds/mission.ts"), "utf8")).toContain("leadNamed: true");
 });
+
+// The mode words of the setup in use (2027-01-01): the gate stops none of the four roles (the lead's condition on "refuse").
+const TODAY = { mode: "auto", reporter: "codex/chat-model", reporterMode: "auto-review", reviewer: { model: "codex/rev", mode: "auto-review" }, worktrees: { gamma: { setup: "" } } };
+for (const at of CORES) test(at + ": today's setup, a lead and the manager start", async () => {
+  const w = world(TODAY);
+  ok(await w[at](["new", "gamma/fresh", "a goal"]));
+  expect(w.last()).toEqual(["claude/lead-model", "auto", "high"]);
+  ok(await w[at](["reporter", "gamma"]));
+  expect(w.last()).toEqual(["codex/chat-model", "auto-review", "medium"]);
+});
+test("today's setup, a doer on Claude and a reviewer on Codex start; with no doerMode a doer on Codex gets review for auto", async () => {
+  const claude = await doer(TODAY);
+  expect([claude.code, claude.got]).toEqual([0, ["claude/lead-model", "auto", "high"]]);
+  const review = await doer(TODAY, ["--reviewer"]);
+  expect([review.code, review.got]).toEqual([0, ["codex/rev", "auto-review", "high"]]);
+  const codex = await doer({ ...TODAY, doer: "codex/doer-model" });
+  expect([codex.code, codex.got]).toEqual([0, ["codex/doer-model", "auto-review", "high"]]);
+});
