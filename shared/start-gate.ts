@@ -6,10 +6,11 @@ type Bases = Record<string, string> | undefined;
 
 export interface GatePort {
   providers?(): Promise<string[]>;
-  providerBases?(): Promise<Record<string, string>>;
+  /** workspace: a port that holds several daemons (the plugin's socket) reads the one that has it */
+  providerBases?(workspace?: string): Promise<Record<string, string>>;
   moveModels?(provider: string, cwd: string): Promise<{ id: string; names: string[] }[]>;
   /** what a port that has no moveModels gives (the plugin's and its socket's): names are its other names for a model */
-  providerModels?(provider: string, cwd: string): Promise<{ id: string; names?: string[] }[]>;
+  providerModels?(provider: string, cwd: string, workspace?: string): Promise<{ id: string; names?: string[] }[]>;
   workspaces?(mode: "all"): Promise<{ id: string; dir: string }[]>;
 }
 
@@ -44,12 +45,12 @@ const split = (provider: string): [string, string] => {
   return at === -1 ? [provider, ""] : [provider.slice(0, at), provider.slice(at + 1)];
 };
 const kindOf = (login: string, bases: Bases): string | null => (knownHarness(login, bases) ? rootOf(login, bases) : null);
-const basesOf = async (port: GatePort): Promise<Bases> => port.providerBases?.().catch(() => undefined);
+const basesOf = async (port: GatePort, workspace?: string): Promise<Bases> => port.providerBases?.(workspace).catch(() => undefined);
 
 /** "" when the start may go; else what was wanted, what would have run, why not, and the one next step. */
 export async function startGate({ role, wanted, run, on, workspace, dir }: Start): Promise<string> {
   const [login, model] = split(run.provider), [asked, askedModel] = split(wanted.provider), mode = run.mode ?? "";
-  const [have, bases, there] = await Promise.all([on.providers?.().catch(() => null), basesOf(on), wanted.from ? basesOf(wanted.from) : undefined]);
+  const [have, bases, there] = await Promise.all([on.providers?.().catch(() => null), basesOf(on, workspace), wanted.from ? basesOf(wanted.from) : undefined]);
   const kind = kindOf(login, bases), askedKind = kindOf(asked, wanted.from ? there : bases);
   // a name alone does not make a login of another daemon the wanted one: not one whose kind does not read there, or reads
   // as another than where the name is meant. The caller's own word does
@@ -67,7 +68,7 @@ export async function startGate({ role, wanted, run, on, workspace, dir }: Start
   const proof = moved || (model !== "" && model !== askedModel);
   if (model !== "" || moved) {
     const cwd = (await on.workspaces?.("all").catch(() => []))?.find((w) => w.id === workspace)?.dir ?? dir;
-    const models: { id: string; names?: string[] }[] | null = await (on.moveModels ? on.moveModels(login, cwd) : on.providerModels?.(login, cwd))?.catch(() => null) ?? null;
+    const models: { id: string; names?: string[] }[] | null = await (on.moveModels ? on.moveModels(login, cwd) : on.providerModels?.(login, cwd, workspace))?.catch(() => null) ?? null;
     if (models && model !== "" && !models.some((m) => m.id === model || m.names?.includes(model))) return no(`${login} does not list the model ${model}`, "model");
     if (!models && proof) return no(`the models of ${login} do not read there`, "model");
   }

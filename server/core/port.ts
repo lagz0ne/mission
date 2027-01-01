@@ -178,7 +178,7 @@ export interface PaseoPort extends MoveRead {
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
   providerModes?(providers: string[]): Promise<Record<string, string[]>>;
   /** the models a provider can start in a folder, or why it cannot say */
-  providerModels?(provider: string, cwd: string): Promise<{ id: string; label: string; names?: string[] }[]>;
+  providerModels?(provider: string, cwd: string, workspace?: string): Promise<{ id: string; label: string; names?: string[] }[]>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account
    *  from them). Only a port of many daemons has it (server/many-port.ts); a host it does not hold fails. */
   localAgent?(id: string): Promise<boolean>;
@@ -244,6 +244,7 @@ export function remember(p: PaseoPort): PaseoPort {
     ...(p.creation ? { creation: change(p.creation.bind(p)) } : {}),
     ...(p.agentProviderBases ? { agentProviderBases: p.agentProviderBases.bind(p) } : {}),
     ...(p.moveModels ? { moveModels: p.moveModels.bind(p) } : {}),
+    ...(p.providerModels ? { providerModels: p.providerModels.bind(p) } : {}),
     ...(p.providerModes ? { providerModes: p.providerModes.bind(p) } : {}),
     ...(p.providers ? { providers: p.providers.bind(p) } : {}),
     ...(p.usage ? { usage: p.usage.bind(p) } : {}),

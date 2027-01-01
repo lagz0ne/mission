@@ -1,5 +1,5 @@
 import { rolePick } from "./role-pick.ts";
-import { startSays as roleSays } from "../../shared/role-starts.ts";
+import { roleStart, startSays as roleSays } from "../../shared/role-starts.ts";
 import { hostChildSession, ownHome, toolSession } from "../../shared/tool-session.ts";
 import { pageText } from "./doer-cap.ts";
 import { ADOPT_USE, asked, bornAs, doerSince, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, reviewerBranch, stopLine, siblingSlot, startRefusal, treeOf } from "../../shared/doer-slots.ts";
@@ -765,12 +765,15 @@ export const doerStart = operation({
         if (!once) throw new Die(`the Paseo of this machine cannot promise to start a ${hand} only once: update it`);
       }
       // what was asked for, before any pick: the flags, else the row of roleStarts, else the config's word
-      const word0 = f.model ?? choice?.row?.model ?? (reads ? word?.model : leadsOwn || (d.cfg.doer ?? d.cfg.lead));
-      const meant: Wanted = open?.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true }
-        : { provider: word0 ?? provider, ...(only ? {} : { mode: f.mode ?? choice?.row?.mode ?? (reads ? word?.mode : d.cfg.doerMode) ?? cap[0] ?? "auto" }),
-          ...(f.model !== undefined || (reads && !choice?.row) ? { named: true } : {}), ...(f.mode !== undefined ? { modeNamed: true } : {}),
+      // a doer on another host runs on its lead's login there: that is a pick too, so the config's word stays what was asked
+      const row = open ? roleStart(d.cfg, key, hand)?.row : choice?.row;
+      const word0 = f.model ?? row?.model ?? (reads ? word?.model : d.cfg.doer ?? d.cfg.lead);
+      // only a start Paseo was already asked for has been judged: one that was cut before is judged as a new one
+      const meant: Wanted = open?.state === "starting" && open.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true }
+        : { provider: word0 ?? provider, ...(only ? {} : { mode: f.mode ?? row?.mode ?? (reads ? word?.mode : d.cfg.doerMode) ?? cap[0] ?? "auto" }),
+          ...(f.model !== undefined || (reads && !row) ? { named: true } : {}), ...(f.mode !== undefined ? { modeNamed: true } : {}),
           // a name of this machine's config or command, for a start on another: the lead's own login is a name there
-          ...(far !== null && (reads || word0 !== leadsOwn || f.model !== undefined) ? { from: await d.paseo.get().open() } : {}) };
+          ...(far !== null && (reads || f.model !== undefined || word0?.split("/")[0] !== leadsOwn.split("/")[0]) ? { from: await d.paseo.get().open() } : {}) };
       const refused = await startGate({ role: hand, wanted: meant, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
       if (refused !== "") throw new Die(refused);
       checkRegistration();

@@ -47,6 +47,8 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
     providers: ["claude", "codex"], full: "", scoped: "", live: null as null | { id: string; usedPct: number; resetsAt: string }[], models: [] as Limit[], kept: [] as Limit[], over: { home: {}, srv: {} } as Record<Place, Partial<PaseoPort>>,
     port: (at: Place): PaseoPort => ({
       ...fakePort(files[at], w.now), serverId: async () => (at === "home" ? "srv-home" : "srv"), providers: async () => w.providers, providerBases: async () => ({}),
+      // each login lists what these cases run: a doer that takes its lead's login is asked (shared/start-gate.ts)
+      moveModels: async () => ["opus", "gpt", "any", "claude-fable-5-2", "claude-opus-5-6"].map((id) => ({ id, names: [], efforts: [] })),
       usage: async () => w.providers.map((id) => ({ id, status: "available", error: "", windows: w.live ?? [{ id: "5h", usedPct: id === w.full ? 100 : 10, resetsAt: "" }, ...(w.scoped ? [{ id: w.scoped, usedPct: 100, resetsAt: "" }] : [])] })),
       creation: async (key) => creations[key] ?? null,
       messageSeen: async (_, id) => seen.has(id),
