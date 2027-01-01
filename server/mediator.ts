@@ -101,7 +101,7 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
 
 /** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
  *  machine; hosts, each host in it by its serverId. */
-export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; tokened: (serverId: string) => boolean; close: () => Promise<void>; hostOf?: (serverId: string) => string | undefined }
+export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; tokened: (serverId: string) => boolean; close: () => Promise<void>; hostOf?: (serverId: string) => string | undefined; isHost?: (name: string) => boolean; leadHosts?: (mission: string) => readonly string[] }
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */

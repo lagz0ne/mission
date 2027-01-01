@@ -216,13 +216,14 @@ export function knownHosts(ledgerDir: string, configFile: string): HostEntry[] {
 }
 
 /** The serverIds of hosts with a lead now (a token), or one a retire could not archive (parked), for the many port: a
- *  command opens a route only to those. */
-export function hostsWithLeads(ledgerDir: string): string[] {
+ *  command opens a route only to those. mission: of that mission alone. */
+export function hostsWithLeads(ledgerDir: string, mission = ""): string[] {
   const ids = new Set<string>(), store = tokenStore(leadTokensFile(ledgerDir));
   // a sender is a plain process there, with no lead to read
-  store.has((l) => { if (l.kind !== "sender") ids.add(l.serverId); return false; });
+  const its = (l: { kind?: string; mission: string }): boolean => l.kind !== "sender" && (!mission || l.mission === mission);
+  store.has((l) => { if (its(l)) ids.add(l.serverId); return false; });
   // held: a migrate stopped in its cutover, whose old lead may still run there
-  for (const l of [...store.parked((x) => x.kind !== "sender"), ...store.held((x) => x.kind !== "sender")]) ids.add(l.serverId);
+  for (const l of [...store.parked(its), ...store.held(its)]) ids.add(l.serverId);
   return [...ids];
 }
 

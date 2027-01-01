@@ -232,6 +232,8 @@ test("missionPort: a host whose link did not open is named by the port, with oth
       expect(await got.port.silent?.("one-1")).toEqual(["the other daemon, asked of one-1", "host c"]);
       // a host by its serverId has the name that silent gives, in the port and left out of it
       expect([...hosts.map((m) => got.hostOf(m.serverId ?? "")), got.hostOf("srv_c"), got.hostOf("srv_none")]).toEqual([...hosts.map((m) => m.name), "host c", undefined]);
+      expect([...hosts.map((m) => m.name), "host c", "the other daemon, asked of one-1"].map(got.isHost)).toEqual([...hosts.map(() => true), true, false]);
+      expect(got.leadHosts("p/s")).toEqual([]);
     }
   } finally { t.done(); }
 });

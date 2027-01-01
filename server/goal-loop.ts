@@ -299,10 +299,10 @@ function kept(raw: unknown): Saved | null {
 const NOWHERE = "-";
 /** Which silent hosts can hide this agent. was: where it was last listed; never listed: it may be on any of them. A host that is
  *  not in the port is not named, so nothing waits for it. */
-export function hides(was: string | undefined, silent: readonly string[], hostOf: (serverId: string) => string | undefined): string[] {
+export function hides(was: string | undefined, silent: readonly string[], hostOf: (serverId: string) => string | undefined, isHost: (name: string) => boolean): string[] {
   if (was === undefined) return [...silent];
   if (was === NOWHERE) return [];
-  if (was === "") return silent.filter((h) => !h.startsWith("host "));
+  if (was === "") return silent.filter((h) => !isHost(h));
   return silent.filter((h) => h === hostOf(was));
 }
 /** Paseo closes the chat of an agent that rests for an hour, and opens it for a message: a closed lead or manager can hear. */
@@ -317,7 +317,7 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
   /** when a manager that is not there is looked for again; the reports that need no send any more; what the log said last of a thing that lasts */
   const later = new Map<string, number>(), over = new Set<string>(), log = new Map<string, string>();
   /** of each mission: when its agents are read next, and how long its ledger was then; since when its lead is not there; its lead as last seen */
-  const plan = new Map<string, { at: number; read: number }>(), gone = new Map<string, number>(), who = new Map<string, string>();
+  const plan = new Map<string, { at: number; read: number }>(), gone = new Map<string, number>();
   const once = (what: string, line: string): void => { if (log.get(what) !== line) o.say?.("goal loop: " + line); log.set(what, line); };
   const save = (s: Saved): void => {
     const text = JSON.stringify(s);
@@ -422,25 +422,31 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
       const doers = rows.filter((a) => a.labels?.role === "doer" && !w.stopped.has(short(a.id))), building = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "");
       // a host that does not answer: nothing is known of its agents, so nothing is told. Only the host where a builder or the
       // lead of this mission was can hide it
-      const silent = new Set<string>(), on: Record<string, string> = {};
-      /** where it is now, kept; else the silent hosts that can hide it */
-      const look1 = async (id: string): Promise<void> => {
-        if (roster.some((a) => a.id === id)) { const at = port.owner(id); if (at !== undefined) on[id] = at === "home" || at === "beside" ? "" : at; return; }
-        const down = await port.port.silent?.(id) ?? [], was = t.on?.[id];
-        if (was !== undefined) on[id] = was;
+      const silent = new Set<string>(), head = lead?.id ?? t.head ?? "";
+      // where each was last listed is kept while a leg or the lead's place names it, also while that leg waits for a check
+      const named = new Set([...[...w.legs.values()].map((l) => l.worker), head]), on = Object.fromEntries(Object.entries(t.on ?? {}).filter(([id]) => named.has(id)));
+      for (const a of roster) if (named.has(a.id)) { const at = port.owner(a.id); if (at !== undefined) on[a.id] = at === "home" || at === "beside" ? "" : at; }
+      const isHost = (h: string): boolean => port.isHost?.(h) ?? false;
+      /** the silent hosts that can hide one that is listed nowhere; also: those that can hide another in its place */
+      const unseen = async (id: string, also?: (h: string) => boolean): Promise<void> => {
+        const listed = roster.some((a) => a.id === id);
+        if (listed && !also) return;
+        const down = await port.port.silent?.(id) ?? [];
         // a mission whose lead was never listed has no id to keep a place for
-        if (!down.length) { if (id) on[id] = NOWHERE; }
-        else for (const h of hides(was, down, (s) => port.hostOf?.(s))) silent.add(h);
+        if (!listed && !down.length && id) on[id] = NOWHERE;
+        const may = listed ? [] : hides(on[id], down, (s) => port.hostOf?.(s), isHost);
+        for (const h of down) if (may.includes(h) || also?.(h)) silent.add(h);
       };
-      const head = lead?.id ?? who.get(key) ?? t.head ?? "";
-      for (const id of new Set(building.map((l) => l.worker))) await look1(id);
-      if (!leads.length) await look1(head);
-      else if (lead && !port.at(port.owner(lead.id) ?? "")) silent.add("the host of its lead");
-      else if (lead) await look1(lead.id);
+      for (const id of new Set(building.map((l) => l.worker))) await unseen(id);
+      if (!leads.length) {
+        // a lead started anew may be where no look has seen it: on this machine, or on a host with a lead's token of this mission
+        const held = new Set((port.leadHosts?.(key) ?? []).map((s) => port.hostOf?.(s)));
+        await unseen(head, (h) => !isHost(h) || held.has(h));
+      } else if (lead && !port.at(port.owner(lead.id) ?? "")) silent.add("the host of its lead");
       Object.assign(t, { on, ...(head ? { head } : {}) });
       if (silent.size) { once("away " + key, `${key} waits: ${[...silent].join(", ")} does not answer`); gone.delete(key); continue; }
       log.delete("away " + key);
-      if (lead) { who.set(key, lead.id); gone.delete(key); } else if (!gone.has(key)) gone.set(key, now);
+      if (lead) gone.delete(key); else if (!gone.has(key)) gone.set(key, now);
       const out = await o.ends(key, lead ? [...doers, lead] : doers), stopped = lead && out.get(lead.id);
       // the review watch says in some minutes when that stop ends
       if (doers.some((a) => out.get(a.id)?.open)) continue;
