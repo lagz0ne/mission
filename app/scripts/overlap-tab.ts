@@ -35,6 +35,7 @@ const say = (line: unknown) => process.stdout.write(JSON.stringify(line) + "\n")
 
 const seen: string[] = [];
 const why = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 const rows = () =>
   [...live.controller(outbox).get()].map(({ id, stand, error, waitingLink }) => ({
     id,
@@ -43,10 +44,10 @@ const rows = () =>
     waitingLink: !!waitingLink,
   }));
 
-type Order = { id: number; cmd: string; agent?: string; text?: string; row?: string };
+type Order = { id: number; cmd: string; agent: string; text: string; row: string };
 
 /** What an order does: a plugin's plain call, a card's reply from an open panel, its Send again, a watch, a look. */
-const act = async ({ cmd, agent = "", text = "", row = "" }: Order): Promise<unknown> => {
+const act = async ({ cmd, agent, text, row }: Order): Promise<unknown> => {
   switch (cmd) {
     case "send":
       return client.sendAgentMessage(agent, text);
@@ -72,14 +73,17 @@ const act = async ({ cmd, agent = "", text = "", row = "" }: Order): Promise<unk
 };
 
 say({ ready: true });
+
 for await (const line of console) {
-  const order: Order = JSON.parse(line);
+  const order: Order = { agent: "", text: "", row: "", ...JSON.parse(line) };
   if (order.cmd === "end") break;
+
   const began = Date.now();
   void act(order).then(
     (value) => say({ id: order.id, ok: true, value: value ?? null, ms: Date.now() - began }),
     (error) => say({ id: order.id, ok: false, error: why(error), ms: Date.now() - began }),
   );
 }
+
 await live.close();
 process.exit(0);
