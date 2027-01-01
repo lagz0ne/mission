@@ -140,7 +140,7 @@ function world(o: { ownTree?: boolean } = {}) {
   const stop = (id = "") => app(["doer", "stop", KEY, "done with it", ...(id ? ["--id", id] : [])]);
   /** the link is back */
   const mend = () => { w.cut = {}; w.termLeft = Infinity; };
-  return Object.assign(w, { app, start, stop, mend, port });
+  return Object.assign(w, { app, start, stop, mend, port, home });
 }
 const well = (r: { code: number; out: string; err: string }) => { expect({ code: r.code, err: r.err }).toEqual({ code: 0, err: "" }); return r; };
 
@@ -603,6 +603,45 @@ test("an agent that the lead there started by itself: adopted it is a doer by it
   expect(w.agents.find((a) => a.id === MATE)).toMatchObject({ status: "archived", labels: { role: "retired" } });
   expect(JSON.parse(readFileSync(strays, "utf8")).strays).toEqual([]);
   expect(w.lines().filter((l) => l.startsWith("decided: agent " + MATE + " close: "))).toHaveLength(1);
+});
+
+// login-model return 3: on another daemon than where the word is meant, both kinds must read and be equal
+test("probe, a reviewer on a name whose kind home does not read starts on no profile of that name there", async () => {
+  const word = { model: "codex-b/fable", effort: "high", mode: "auto" };
+  for (const set of [{ reviewer: word }, { roleStarts: { machine: { reviewer: word } } }]) {
+    const w = world(), file = join(w.dir, "config.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), reviewer: undefined, ...set }));
+    // there the name is a Claude profile; home's config, where it may be a Codex one, does not read
+    for (const at of [w.port, w.home]) Object.assign(at, { providers: async () => ["claude", "codex", "codex-b"], providerModes: async () => ({ "codex-b": ["auto"] }) });
+    w.port.providerBases = async () => ({ "codex-b": "claude" });
+    w.home.providerBases = async () => { throw new Error("the daemon config does not read"); };
+    const r = await w.app(["doer", "start", KEY, "review the work", "--reviewer"]);
+    expect([w.agents.filter((a) => a.labels.role === "reviewer"), r.err.includes("a reviewer does not change kind"), r.err.includes("try again in a minute")]).toEqual([[], true, true]);
+  }
+});
+
+test("probe, a cut start of a linked reviewer is judged again, by both kinds", async () => {
+  const w = world(), file = join(w.dir, "config.json"), start = () => w.app(["doer", "start", KEY, "review the work", "--reviewer"]);
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), roleStarts: { machine: { reviewer: { model: "codex-b/fable", effort: "high", mode: "auto-review" } } } }));
+  for (const at of [w.port, w.home]) Object.assign(at, { providers: async () => ["claude", "codex", "codex-b"], providerModes: async () => ({ "codex-b": ["auto-review"] }), providerBases: async () => ({ "codex-b": "claude" }) });
+  w.cut.run = "never";
+  expect((await start()).err).toContain("its place is kept");
+  w.mend();
+  w.calls.length = 0;
+  // the daemon there now builds that name on Codex; nobody named it on the command
+  w.port.providerBases = async () => ({ "codex-b": "codex" });
+  const r = await start();
+  expect([w.calls.filter((c) => c.startsWith("run")), r.err.includes("a reviewer does not change kind")]).toEqual([[], true]);
+  // nor when the command now names another model: the saved pick is not what it named
+  const named = await w.app(["doer", "start", KEY, "review the work", "--reviewer", "--model", "claude/fable"]);
+  expect([w.calls.filter((c) => c.startsWith("run")), named.err.includes("a reviewer does not change kind")]).toEqual([[], true]);
+  // nor another model of the same login while home does not read: the saved one would run, and nobody named it. The
+  // place keeps that pick, so the next step is to free it
+  w.port.providerBases = async () => ({ "codex-b": "claude" });
+  w.home.providerBases = async () => { throw new Error("the daemon config does not read"); };
+  const other = await w.app(["doer", "start", KEY, "review the work", "--reviewer", "--model", "codex-b/far-review"]);
+  const id = w.reader()[0]!.agentId.slice(0, 7);
+  expect([w.calls.filter((c) => c.startsWith("run")), other.err.includes("a reviewer does not change kind"), other.err.includes("mission doer stop " + KEY + " --id " + id)]).toEqual([[], true, true]);
 });
 
 test("a reviewer on a linked host: its worktree is made there, it writes only its verdict, from that folder, and home tells the lead there", async () => {

@@ -35,6 +35,8 @@ export interface Config extends RoleWords {
   reporterThinking: string;
   /** the environment named the lead (MISSION_LEAD): its model changes to no other kind */
   leadNamed?: true;
+  /** the environment named the mode (MISSION_MODE): it starts also where a login's kind does not read */
+  leadModeNamed?: true;
   /** context window of a lead, in tokens */
   ctxMax: number;
   /** how long a check may run, as "timeout" takes it (30, 90s, 2m); checkTimeoutRun is for a check that runs tests or the app */
@@ -266,6 +268,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     ledgerDir: tilde(env.MISSION_LEDGER_DIR || str("ledgerDir", "~/.local/share/mission"), home),
     lead: env.MISSION_LEAD || str("lead", "claude/claude-opus-5-6"),
     ...(env.MISSION_LEAD ? { leadNamed: true as const } : {}),
+    ...(env.MISSION_MODE ? { leadModeNamed: true as const } : {}),
     ...(typeof raw.doer === "string" && raw.doer !== "" ? { doer: raw.doer } : {}),
     doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
     ...reviewerOf(raw.reviewer),

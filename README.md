@@ -125,9 +125,11 @@ or later and npm.
    asked for (the command, the environment, the config) and what the daemon that runs it says. It is refused when that daemon
    does not list the login or the model; when the login is not the one asked for and what it is built on or its models do not
    read; when its mode gives more rights than the one asked for (Codex with `auto` or no mode runs on its own config's
-   sandbox, so it counts as full access unless `--mode` asked for it); or when a reviewer would change kind. The refusal
-   says what was asked for, what would have run, why, and the next step. A login and model you name yourself start as before
-   when the daemon's lists do not read. A lead that `MISSION_LEAD` names changes to no other kind: it waits.
+   sandbox, so it counts as full access unless `--mode` or `MISSION_MODE` asked for it); or when a reviewer would change kind.
+   What does not read is not proved: a login whose kind does not read may be Codex, and on a linked host a reviewer that the
+   command did not name needs its kind to read on both daemons. The refusal says what was asked for, what would have run,
+   why, and the next step (after a read that failed: try again in a minute). A login and model you name yourself start as
+   before when the daemon's lists do not read. A lead that `MISSION_LEAD` names changes to no other kind: it waits.
 
    What a mission's reviewer runs on (`mission doer start <mission> "<brief>" --reviewer`) is
    `"reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }`. There is no default: without that word the start

@@ -56,8 +56,14 @@ const ROWS: Row[] = [
   { name: "the same name on another daemon, of another kind", wanted: want("codex-b/astra", "auto", { from: daemon({ bases: { "codex-b": "codex" } }) }), run: ["codex-b/astra", "auto-review"], says: "codex-b does not list the model astra" },
   { name: "the same name on another daemon, where nothing reads", wanted: want("codex-b/astra", "auto", { from: blind }), run: ["codex-b/astra", "auto"], on: blind, says: "do not read there" },
   { name: "the lead runs on that name there, of another kind than at home, and its models do not read", wanted: want("claude-b/sonnet", "auto", { from: daemon({ bases: { "claude-b": "codex" } }), leads: "claude-b" }), run: ["claude-b/sonnet", "auto"], on: daemon({ lists: null, logins: ["claude-b"] }), says: "do not read there" },
-  { name: "the lead runs on that name there, and nothing reads", wanted: want("work/opus", "auto", { from: blind, leads: "work" }), run: ["work/opus", "auto"], on: blind, says: "" },
-  { name: "that name, said by the caller", wanted: want("codex-b/astra", "auto", { from: blind, named: true }), run: ["codex-b/astra", "auto"], on: blind, says: "" },
+  { name: "the lead runs on that name there, and nothing reads", wanted: want("work/opus", "auto", { from: blind, leads: "work" }), run: ["work/opus", "auto-review"], on: blind, says: "" },
+  { name: "that name, and the mode, said by the caller", wanted: want("codex-b/astra", "auto", { from: blind, named: true, modeNamed: true }), run: ["codex-b/astra", "auto"], on: blind, says: "" },
+  { name: "that name said by the caller, the mode not", wanted: want("codex-b/astra", "auto", { from: blind, named: true }), run: ["codex-b/astra", "auto"], on: blind, says: "what codex-b is built on does not read there, so it may be Codex" },
+  { name: "a raw auto on a login whose kind does not read", wanted: want("work/opus", "auto"), run: ["work/opus", "auto"], on: blind, says: "Next: try again in a minute; if it still does not read, give the mode with the start (MISSION_MODE=<mode>)" },
+  { name: "no mode on a login whose kind does not read", wanted: want("work/opus", "auto"), run: ["work/opus", ""], on: blind, says: "may be Codex" },
+  { name: "a raw auto on a login that does not read, for the widest mode wanted", wanted: want("work/opus", "full-access"), run: ["work/opus", "auto"], on: blind, says: "" },
+  { name: "a reviewer word on another daemon, the same name, and home's kinds do not read", role: "reviewer", wanted: want("codex-b/opus", "auto", { from: blind }), run: ["codex-b/opus", "auto-review"], says: "a reviewer does not change kind" },
+  { name: "that reviewer, named by the caller", role: "reviewer", wanted: want("codex-b/opus", "auto", { from: blind, named: true }), run: ["codex-b/opus", "auto"], says: "" },
 ];
 
 for (const r of ROWS) test("gate: " + r.name, async () => {

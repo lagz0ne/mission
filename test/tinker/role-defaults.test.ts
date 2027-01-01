@@ -189,9 +189,9 @@ test("with a rotation the chat's words go with it to an account of the same kind
   expect(blind.last()).toEqual(["claude/lead-model", "plan", "medium"]);
 
   // the very account of its words is of their kind without a reading
-  const its = world({ reporter: "claude-b/chat-model", ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)], bases: async () => { throw new Error("offline"); } });
+  const its = world({ reporter: "claude-b/chat-model", reporterMode: "plan", ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)], bases: async () => { throw new Error("offline"); } });
   expect(ok(await its.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
-  expect(its.last()).toEqual(["claude-b/chat-model", "auto", "medium"]);
+  expect(its.last()).toEqual(["claude-b/chat-model", "plan", "medium"]);
 
   // with no word of its own, nothing is said and nothing else is read
   let reads = 0;
@@ -354,7 +354,8 @@ test("a doer on a linked host: its words when its lead's account there is of the
 }, 60_000);
 
 test("at home one account is of its own kind, also when what it is built on does not read", async () => {
-  const r = await doer({ ...WORDS, lead: "claude-b/lead-model" }, [], { bases: async () => { throw new Error("offline"); } });
+  // a lead in mode auto would not start on a login whose kind does not read: this one plans
+  const r = await doer({ ...WORDS, lead: "claude-b/lead-model", mode: "plan" }, [], { bases: async () => { throw new Error("offline"); } });
   expect({ got: r.got, code: r.code }).toEqual({ got: ["claude-b/lead-model", "acceptEdits", "low"], code: 0 });
 });
 
@@ -539,6 +540,27 @@ test("probe, a project chat does not start on a login the daemon does not list; 
   const r = await w.app(["reporter", "gamma"]);
   expect([w.last(), r.err.includes("does not list the login gone")]).toEqual([null, true]);
   expect(readFileSync(join(import.meta.dir, "../../cmds/mission.ts"), "utf8")).toContain("leadNamed: true");
+});
+
+// Login-model return 3: what does not read is not proved.
+for (const at of CORES) test(at + ": probe, a config read that is down starts no raw auto on a login whose kind it does not say", async () => {
+  let reads = 0;
+  // the reads of the start fail; one that came later would say codex
+  const w = world({ lead: "codex-b/model" }, { bases: async () => { if (++reads <= 2) throw new Error("the daemon config does not read"); return BASES; } });
+  const r = await w[at](["new", "gamma/fresh", "a goal"]);
+  expect([w.last(), r.err.includes("what codex-b is built on does not read there"), r.err.includes("try again in a minute")]).toEqual([null, true, true]);
+  // a mode that the caller said starts without that proof
+  const named = world({ lead: "codex-b/model" }, { env: { MISSION_MODE: "auto" }, bases: async () => { throw new Error("down"); } });
+  ok(await named[at](["new", "gamma/fresh", "a goal"]));
+  expect(named.last()).toEqual(["codex-b/model", "auto", "high"]);
+});
+test("probe, a project chat's refusal names the setting that is in effect", async () => {
+  const model = world({ reporter: "claude/no-such-model" });
+  const a = await model.app(["reporter", "gamma"]);
+  expect([model.last(), a.err.includes('the config\'s "reporter" setting'), a.err.includes("MISSION_LEAD")]).toEqual([null, true, false]);
+  const mode = world({ reporter: "codex-b/model", reporterMode: "auto" }, { bases: async () => { throw new Error("down"); } });
+  const b = await mode.app(["reporter", "gamma"]);
+  expect([mode.last(), b.err.includes('try again in a minute'), b.err.includes('the config\'s "reporterMode" setting'), b.err.includes("MISSION_MODE")]).toEqual([null, true, true, false]);
 });
 
 // The mode words of the setup in use (2027-01-01): the gate stops none of the four roles (the lead's condition on "refuse").

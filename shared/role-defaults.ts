@@ -38,9 +38,15 @@ export const leadStart = (c: Roles, slug: string): { provider: string; mode: str
 
 /** What a lead or the project chat was asked for, before any pick: what the environment locks, else its row of roleStarts,
  *  else the config's words (shared/start-gate.ts). */
-export function leadWants(c: Roles & { leadNamed?: true }, slug: string, row?: { model: string; mode?: string }): { provider: string; mode: string; named?: true } {
-  const usual = leadStart(c, slug), locks = slug === "reporter" ? undefined : c.roleLocks;
-  return { provider: locks?.model ? c.lead : row?.model ?? usual.provider, mode: locks?.mode ? c.mode : row?.mode ?? usual.mode, ...(c.leadNamed && usual.provider === c.lead ? { named: true as const } : {}) };
+export function leadWants(c: Roles & { leadNamed?: true; leadModeNamed?: true }, slug: string, row?: { model: string; mode?: string }): { provider: string; mode: string; named?: true; modeNamed?: true; ways?: { model?: string; mode?: string } } {
+  const chat = slug === "reporter", usual = leadStart(c, slug), locks = chat ? undefined : c.roleLocks;
+  // MISSION_MODE said the mode that is asked for: no row and no setting of the chat's own stands before it
+  const modeNamed = c.leadModeNamed && (locks?.mode || (row?.mode === undefined && (!chat || c.reporterMode === undefined)));
+  // where the chat has a setting of its own, MISSION_LEAD and MISSION_MODE change nothing for it
+  const ways = { ...(chat && c.reporter !== undefined ? { model: 'name a login and model that daemon lists in the config\'s "reporter" setting' } : {}),
+    ...(chat && c.reporterMode !== undefined ? { mode: 'give the mode in the config\'s "reporterMode" setting' } : {}) };
+  return { provider: locks?.model ? c.lead : row?.model ?? usual.provider, mode: locks?.mode ? c.mode : row?.mode ?? usual.mode, ...(c.leadNamed && usual.provider === c.lead ? { named: true as const } : {}),
+    ...(modeNamed ? { modeNamed: true as const } : {}), ...(Object.keys(ways).length > 0 ? { ways } : {}) };
 }
 
 /** The chat's words are for its own kind of account: with another one picked for them they are not used. "" when they hold.

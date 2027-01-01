@@ -770,13 +770,19 @@ export const doerStart = operation({
       const read = open && f.model === undefined ? roleStart(d.cfg, key, hand) : undefined;
       const row = !open ? choice?.row : read && !read.problems.length ? read.row : undefined;
       const word0 = f.model ?? row?.model ?? (reads ? word?.model : d.cfg.doer ?? d.cfg.lead);
-      // only a start Paseo was already asked for has been judged: one that was cut before is judged as a new one
-      const meant: Wanted = open?.state === "starting" && open.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true, ...(f.mode === open.selected.mode ? { modeNamed: true } : {}) }
+      // only a start Paseo was already asked for has been judged: one that was cut before is judged as a new one. So is a
+      // linked reviewer each time, by both kinds, and a start whose command now names another model than the saved pick
+      const asked = open?.state === "starting" && !(reads && far !== null) && (f.model === undefined || f.model === open.selected?.provider) ? open.selected : undefined;
+      const meant: Wanted = asked ? { provider: asked.provider, mode: asked.mode, named: true, ...(f.mode === asked.mode ? { modeNamed: true } : {}) }
         : { provider: word0 ?? provider, ...(only ? {} : { mode: f.mode ?? row?.mode ?? (reads ? word?.mode : d.cfg.doerMode) ?? cap[0] ?? "auto" }),
-          ...(f.model !== undefined || (reads && !row) ? { named: true } : {}), ...(f.mode !== undefined ? { modeNamed: true } : {}),
+          // named: what the command named is what runs (a saved pick runs in place of a later word)
+          ...(f.model === provider ? { named: true } : {}), ...(f.mode !== undefined ? { modeNamed: true } : {}),
           // a name of this machine's config or command, for a start on another
           ...(far !== null ? { from: await d.paseo.get().open(), ...(reads ? {} : { leads: leadsOwn.split("/")[0] ?? "" }) } : {}) };
-      const refused = await startGate({ role: hand, wanted: meant, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
+      // a saved pick goes before the command's words, so no word changes it: a place that stays after this refusal (one
+      // that Paseo was asked for) has to be given back
+      const held = open?.state === "starting" && open.selected ? `this unfinished start keeps ${open.selected.provider}: give its place back (mission doer stop ${key} --id ${open.agentId.slice(0, 7)}), then start again` : "";
+      const refused = await startGate({ role: hand, wanted: { ...meant, ...(held ? { ways: { model: held, mode: held } } : {}) }, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
       // a binding that was withdrawn meanwhile says so, before what the gate read through it
       checkRegistration();
       if (refused !== "") throw new Die(refused);

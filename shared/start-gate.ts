@@ -28,6 +28,8 @@ export interface Wanted {
   from?: GatePort;
   /** the login the mission's lead runs on, on the daemon that runs the start: that name works there */
   leads?: string;
+  /** the next step in place of the usual one, where the usual word would change nothing (a project chat's own setting) */
+  ways?: { model?: string; mode?: string };
 }
 
 export interface Start {
@@ -67,10 +69,11 @@ export async function startGate({ role, wanted, run, on, workspace, dir }: Start
   const moved = login !== asked || (!!wanted.from && !wanted.named && (kind === null ? login !== wanted.leads : askedKind !== null && kind !== askedKind));
 
   const lead = role === "lead" || role === "project chat";
-  const no = (why: string, next: "model" | "mode"): string => {
-    const way = next === "mode" ? (lead ? "give the mode with the start (MISSION_MODE=<mode>)" : "give the mode with --mode <mode>")
-      : "name a login and model that daemon lists, " + (lead ? "with MISSION_LEAD=<login>/<model>" : "with --model <login>/<model>");
-    return `not started: the ${role} was asked for on ${wanted.provider}${wanted.mode ? " in mode " + wanted.mode : ""}, and would have run on ${run.provider}${mode ? " in mode " + mode : " in its own mode"}: ${why}. Next: ${way}`;
+  /** unread: the cause is a read that failed, so the same start may go a little later */
+  const no = (why: string, next: "model" | "mode", unread = false): string => {
+    const way = wanted.ways?.[next] ?? (next === "mode" ? (lead ? "give the mode with the start (MISSION_MODE=<mode>)" : "give the mode with --mode <mode>")
+      : "name a login and model that daemon lists, " + (lead ? "with MISSION_LEAD=<login>/<model>" : "with --model <login>/<model>"));
+    return `not started: the ${role} was asked for on ${wanted.provider}${wanted.mode ? " in mode " + wanted.mode : ""}, and would have run on ${run.provider}${mode ? " in mode " + mode : " in its own mode"}: ${why}. Next: ${unread ? "try again in a minute; if it still does not read, " : ""}${way}`;
   };
 
   if (have && !have.includes(login)) return no(`the daemon that runs it does not list the login ${login}`, "model");
@@ -80,16 +83,23 @@ export async function startGate({ role, wanted, run, on, workspace, dir }: Start
     const cwd = (await soon(on.workspaces?.("all")))?.find((w) => w.id === workspace)?.dir ?? dir;
     const models: { id: string; names?: string[] }[] | undefined = await soon<{ id: string; names?: string[] }[]>(on.moveModels ? on.moveModels(login, cwd) : on.providerModels?.(login, cwd, workspace));
     if (models && model !== "" && !models.some((m) => m.id === model || m.names?.includes(model))) return no(`${login} does not list the model ${model}`, "model");
-    if (!models && proof) return no(`the models of ${login} do not read there`, "model");
+    if (!models && proof) return no(`the models of ${login} do not read there`, "model", true);
   }
-  if (moved && kind === null) return no(`what ${login} is built on does not read there`, "model");
-  // judged by both kinds where they read; where one does not, only the word as it is stays
-  if (role === "reviewer" && (kind !== null && askedKind !== null ? kind !== askedKind : moved)) return no(`a reviewer does not change kind, and ${login} is not known to be of the kind of ${asked}`, "model");
+  // What does not read is not proved: only the caller's own word starts without it
+  if (moved && kind === null) return no(`what ${login} is built on does not read there`, "model", true);
+  // A reviewer keeps its kind. Where its word is meant on another daemon and the caller did not name it, both kinds must
+  // read and be one, also for the same name; on one daemon the same name is the same login
+  const elsewhere = !!wanted.from && !wanted.named, unread = kind === null || askedKind === null;
+  if (role === "reviewer" && (unread ? moved || elsewhere : kind !== askedKind)) return no(`a reviewer does not change kind, and ${login} is not known to be of the kind of ${asked}`, "model", unread);
 
   if (wanted.mode === undefined) return "";
-  // Codex with "auto" or no mode runs on the sandbox of its own config, which may be the widest
-  const sandbox = kind === "codex" && (mode === "" || mode === "auto");
+  // Codex with "auto" or no mode runs on the sandbox of its own config, which may be the widest. A login whose kind does
+  // not read may be Codex
+  const sandbox = (kind === "codex" || kind === null) && (mode === "" || mode === "auto");
   if (mode === wanted.mode && !moved && (!sandbox || wanted.modeNamed)) return "";
   const rights = sandbox ? 4 : mode === "" ? 1 : RANK[mode] ?? 4;
-  return rights > (RANK[wanted.mode] ?? 0) ? no(sandbox ? "Codex would run on the sandbox of its own config, which may give more rights" : `that mode gives more rights than ${wanted.mode}`, "mode") : "";
+  if (rights <= (RANK[wanted.mode] ?? 0)) return "";
+  if (!sandbox) return no(`that mode gives more rights than ${wanted.mode}`, "mode");
+  return kind === null ? no(`what ${login} is built on does not read there, so it may be Codex, on the sandbox of its own config`, "mode", true)
+    : no("Codex would run on the sandbox of its own config, which may give more rights", "mode");
 }
