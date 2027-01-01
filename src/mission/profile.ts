@@ -97,7 +97,7 @@ export async function profileGate(x: DoerAsk): Promise<Gate> {
     const entries = await x.on.providerEntries?.().catch(() => null);
     return { entries, entry: entries?.[id] };
   };
-  const print = (now: unknown, entry: unknown): string => sorted([now === null ? null : [assignedTo(now, x.key), roleStart(now, x.key, "doer")?.row ?? null], entry ?? null]);
+  const print = (now: unknown, entry: unknown): string => sorted([now === null ? null : [assignedTo(now, x.key), roleStart(now, x.key, "doer")], entry ?? null]);
   // what is judged is what every later read is held against
   const read = await entryNow(), no = await judged(x, rows, assigned, read.entries);
   if (no) return { no };
