@@ -47,20 +47,26 @@ const start = resource({
         const on = models.find((m) => m.id === model);
         return { value: pinned || patch.effort || row.effort, on, pinned: !!pinned, skip: false };
       };
-      // The project chat: by the rules of its start. A saved pick names the chat's words.
-      const chatStart = (chat: NonNullable<RoleRow["chat"]>, account: Profile) => {
+      // The chat's words, a saved pick before the file's.
+      const chatWords = (chat: NonNullable<RoleRow["chat"]>) => ({
+        provider: row.provider,
+        model: patch.model ?? row.model,
+        effort: patch.effort ?? row.effort,
+        mode: patch.mode ?? row.mode,
+        leadNamed: chat.leadNamed,
+        named: chat.named || !!patch.effort,
+        own: chat.own || !!(patch.model || patch.mode),
+      });
+      const leadWords = () => {
         const lead = book.rows.find((r) => r.role === "lead");
-        const words = {
-          provider: row.provider,
-          model: patch.model ?? row.model,
-          effort: patch.effort ?? row.effort,
-          mode: patch.mode ?? row.mode,
+        return {
           lead: lead ? [lead.provider, lead.model].filter(Boolean).join("/") : row.provider,
           leadMode: lead?.mode ?? row.mode,
-          leadNamed: chat.leadNamed,
-          named: chat.named || !!patch.effort,
-          own: chat.own || !!(patch.model || patch.mode),
         };
+      };
+      // The project chat: by the rules of its start.
+      const chatStart = (chat: NonNullable<RoleRow["chat"]>, account: Profile) => {
+        const words = { ...chatWords(chat), ...leadWords() };
 
         const bases = Object.fromEntries(book.profiles.map((p) => [p.id, p.base]));
         const got = chatEffort(words, account, bases);
