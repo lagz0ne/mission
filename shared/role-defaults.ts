@@ -5,7 +5,7 @@ import { DOER_MODES, narrower, onCodex, providerFamily, rootOf, sameKind } from 
 /** "reporter" and "reporterMode": provider/model and mode of a new project chat (none: the lead's). "doerThinking" and
  *  "doerMode": effort and first mode of a new doer (none: the lead's effort, the first of doerModes). */
 export const ROLE_DEFAULTS = ["reporter", "reporterMode", "doerThinking", "doerMode"] as const;
-export type RoleWords = { roleStarts?: unknown; roleFile?: string; roleLocks?: { model: boolean; effort: boolean; mode: boolean } } & { [K in (typeof ROLE_DEFAULTS)[number]]?: string };
+export type RoleWords = { roleStarts?: unknown; roleFile?: string; /** the config file, always: a profile's gate reads it again (src/mission/profile.ts) */ rowsFile?: string; roleLocks?: { model: boolean; effort: boolean; mode: boolean } } & { [K in (typeof ROLE_DEFAULTS)[number]]?: string };
 
 /** The config's four words; one that is no text, or an empty one, is as if it were not there. */
 export function roleWordsOf(raw: unknown): RoleWords {

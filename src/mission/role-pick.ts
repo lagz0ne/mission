@@ -8,6 +8,7 @@ import { roleStart, rowModel, type StartRole } from "../../shared/role-starts.ts
 import { fullOuts, heartbeatAnswers, heartbeatOuts, modelOuts, refusalOuts, roomsAt, turnLimits, type Limit } from "./accounts.ts";
 import { TAKES_SYSTEM } from "./place.ts";
 import { cfg, host } from "./deps.ts";
+import { assignedTo } from "./profile.ts";
 import type { PaseoPort, PortUsage } from "./types.ts";
 
 export interface RoleRequest {
@@ -30,7 +31,8 @@ export const rolePick = operation({
     let config: unknown = c;
     if (c.roleFile) {
       try { config = JSON.parse(d.host.get().read(c.roleFile, true) ?? "{}"); }
-      catch { return { why: "Cannot read role settings" + fallback }; }
+      // with a profile assigned nothing else starts: the gate's refusal is all that is said (src/mission/profile.ts)
+      catch { return { why: role === "doer" && assignedTo(c, key) !== "" ? "" : "Cannot read role settings" + fallback }; }
     }
     const read = roleStart(config, key, role);
     if (!read) return null;

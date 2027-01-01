@@ -11,6 +11,8 @@ import { cfg, host, paseo } from "./deps.ts";
 import { Die } from "./fail.ts";
 import type { Host, PaseoPort } from "./types.ts";
 
+export type Fresh = () => unknown;
+
 export const PROFILE_USE = "usage: mission profile add <project>/<slug> <profile> <model> --launcher <path> [--effort <effort>] | mission profile remove <profile>";
 
 /** The launcher asks the layer, which has 5 seconds. */
@@ -19,10 +21,14 @@ const NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
 const obj = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const line = (s: string): string => (s.split("\n").find((x) => x.trim() !== "") ?? "").trim().replace(/\.+$/, "").slice(0, 200);
 
-/** The role settings as they stand now (a save may have replaced the file while a command waited); null: they do not read. */
-export function rowsNow(c: { roleFile?: string }, read: (path: string) => string | null): unknown {
-  if (!c.roleFile) return c;
-  try { return JSON.parse(read(c.roleFile) ?? "{}"); } catch { return null; }
+/** The config file as it stands now, whatever it held when the config was loaded: a profile can be assigned, changed or ended
+ *  while a start waits. null: it is gone or does not read. A config with no file is what it was. */
+export function rowsNow(c: { rowsFile?: string }, read: (path: string) => string | null): unknown {
+  if (!c.rowsFile) return c;
+  try {
+    const now: unknown = JSON.parse(read(c.rowsFile) ?? "null");
+    return now !== null && typeof now === "object" && !Array.isArray(now) ? now : null;
+  } catch { return null; }
 }
 /** The profile that the row of this mission's doer names, as "layer-<profile>"; "" for none. */
 export const assignedTo = (rows: unknown, key: string): string => { const m = rowModel(rows, key, "doer"); return isLayer(m) ? providerOf(m) : ""; };
@@ -48,12 +54,12 @@ const STATE: Record<string, (a: Assignment) => string> = {
 
 export interface DoerAsk {
   key: string;
-  /** rowsNow(), and the config as it was loaded */
-  rows: unknown; loaded: unknown;
+  /** rowsNow(), read again at each call; and the config as it was loaded */
+  fresh: Fresh; loaded: unknown;
   /** what would run: "<provider>/<model>" */
-  provider: string; effort?: string; mode?: string;
-  /** the command (or the request of the first doer) named the model */
-  named: boolean;
+  provider: string; effort?: string;
+  /** the model that the command (or the request of the first doer) named */
+  named?: string;
   /** the lead of the mission is on another host */
   far: boolean;
   /** the daemon that holds the workspace: "home", a host's serverId, "" when it does not read */
@@ -63,16 +69,41 @@ export interface DoerAsk {
 }
 export interface Refusal { message: string; code: "account_out" | "permission_refused" }
 
-/** Why this doer does not start; null when it may, also when neither its row nor its provider is a profile. */
-export async function profileRefusal(x: DoerAsk): Promise<Refusal | null> {
-  const assigned = assignedTo(x.rows ?? x.loaded, x.key), runs = providerOf(x.provider);
-  if (assigned === "" && !isLayer(x.provider)) return null;
-  if (assigned !== "" && runs !== assigned && x.named) return { code: "permission_refused", message: `the doer of ${x.key} is assigned to ${assigned}: leave --model out, or change the assignment` };
+const refusal = (id: string, key: string, why: string): Refusal => ({ code: "account_out", message: `${id} takes no doer of ${key} now: ${why}. No doer was started` });
+
+/** no: why this doer does not start. Else it may, as things stand: still() reads the row and the Paseo entry again and says why
+ *  it no longer may. It is asked right before a place is booked and right before the run call. The moment between its last
+ *  read and Paseo's run is not covered. */
+export type Gate = { no: Refusal } | { still(): Promise<Refusal | null> };
+
+export async function profileGate(x: DoerAsk): Promise<Gate> {
+  const rows = x.fresh(), assigned = assignedTo(rows ?? x.loaded, x.key);
+  // neither its row nor its provider is a profile: it starts as before, unless one is assigned while it does
+  if (assigned === "" && !isLayer(x.provider)) return { still: async () => {
+    const now = assignedTo(x.fresh() ?? x.loaded, x.key);
+    return now === "" ? null : refusal(now, x.key, "it was assigned while the start was under way");
+  } };
+  const id = assigned || providerOf(x.provider);
+  const seen = async (): Promise<string> => {
+    const now = x.fresh(), entries = await x.on.providerEntries?.().catch(() => null);
+    return sorted([now === null ? null : [assignedTo(now, x.key), roleStart(now, x.key, "doer")?.row ?? null], entries?.[id] ?? null]);
+  };
+  // read before the checks: a change while they run is a change too
+  const before = await seen(), no = await judged(x, rows, assigned);
+  if (no) return { no };
+  return { still: async () => (await seen() === before ? null : refusal(id, x.key, "its assignment or its Paseo profile changed while the start was under way")) };
+}
+
+async function judged(x: DoerAsk, rows: unknown, assigned: string): Promise<Refusal | null> {
+  const runs = providerOf(x.provider);
+  // a --model that is not what runs: another account, or another model than an unfinished start keeps
+  if (assigned !== "" && x.named !== undefined && (providerOf(x.named) !== assigned || x.named !== x.provider))
+    return { code: "permission_refused", message: `the doer of ${x.key} is assigned to ${assigned}: leave --model out, or change the assignment` };
   const id = assigned || runs, profile = id.slice(LAYER.length), model = x.provider.slice(x.provider.indexOf("/") + 1);
-  const no = (why: string): Refusal => ({ code: "account_out", message: `${id} takes no doer of ${x.key} now: ${why}. No doer was started` });
-  if (x.rows === null) return no("the role settings do not read");
+  const no = (why: string): Refusal => refusal(id, x.key, why);
+  if (rows === null) return no("the role settings do not read");
   if (assigned !== "" && runs !== assigned) return no(`this start would run on ${runs} in place of it`);
-  const read = assigned === "" ? null : roleStart(x.rows, x.key, "doer");
+  const read = assigned === "" ? null : roleStart(rows, x.key, "doer");
   if (read && (!read.row || read.problems.length)) return no("its config row is not valid: " + read.problems.join(", "));
   if (x.far) return no("the lead of the mission runs on another host, and a profile starts only on this machine for now");
   if (x.host !== "home") return no(x.host === "" ? "where its workspace is does not read" : `its workspace is on host ${x.host}`);
@@ -100,11 +131,12 @@ export async function profileRefusal(x: DoerAsk): Promise<Refusal | null> {
   return null;
 }
 
-/** The same words in the same places, whatever the order of the keys. */
-const same = (a: unknown, b: unknown): boolean => {
-  const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v !== null && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v);
-  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+/** As text, with the keys of each object in one order. */
+const sorted = (value: unknown): string => {
+  const order = (v: unknown): unknown => (Array.isArray(v) ? v.map(order) : v !== null && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, order((v as Record<string, unknown>)[k])])) : v);
+  return JSON.stringify(order(value)) ?? "";
 };
+const same = (a: unknown, b: unknown): boolean => sorted(a) === sorted(b);
 
 /** The doer rows that name this profile, by where they stand. */
 function rowsNaming(raw: Record<string, unknown>, id: string): { says: string; at: Record<string, unknown>; name: string; holder: Record<string, unknown> }[] {

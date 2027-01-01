@@ -36,7 +36,7 @@ import { HOST_KEY, lock, meta, ON_HOST, ws } from "./lead-cmds.ts";
 import { legOf, legs, lstate, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { doerReads, first } from "./first-doer.ts";
-import { assignedTo, profileRefusal, rowsNow } from "./profile.ts";
+import { assignedTo, profileGate, rowsNow } from "./profile.ts";
 import { ownCommits, type Site, siteHere, siteOn } from "./site.ts";
 import { text } from "./text.ts";
 import type { Line, PaseoPort, PortAgent } from "./types.ts";
@@ -706,7 +706,6 @@ export const doerStart = operation({
     if (only && far !== null) throw new Die(`${provider.split("/")[0]} starts only on this machine for now: the lead of ${key} runs on host ${far.name}`);
     // the config's own effort and mode of a doer (shared/role-defaults.ts): a reviewer has its word instead
     const own = reads || selected ? undefined : await doerWords(d.cfg, provider, f, P, far === null ? undefined : await d.paseo.get().open());
-    for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
     const thinking = only?.effort ?? selected?.thinking ?? f.effort ?? own?.thinking ?? word?.effort ?? d.cfg.thinking, firstMode = selected?.mode ?? own?.firstMode ?? word?.mode ?? cap[0] ?? "auto";
     // the daemon that holds the mission's workspace, as mission start asks it (src/mission/lead-cmds.ts spawnLead): none yet, it is made at home
     const onDaemon = async (): Promise<string> => {
@@ -718,16 +717,24 @@ export const doerStart = operation({
     if (only && onHost !== "home") throw new Die(`${provider.split("/")[0]} starts only on this machine for now: ${key} ${onHost === "" ? "does not say where its workspace is" : `works on host ${onHost}`}`);
     // a profile of the login layer (shared/profile.ts): the doer its row assigns starts there or not at all, before a place
     // is booked or a worktree made. A reviewer never runs there
-    const rows = rowsNow(d.cfg, (path) => h.read(path, true)), assigned = reads ? "" : assignedTo(rows ?? d.cfg, key), layered = !reads && (assigned !== "" || isLayer(provider));
+    const fresh = (): unknown => rowsNow(d.cfg, (path) => h.read(path, true));
+    const assigned = reads ? "" : assignedTo(fresh() ?? d.cfg, key), layered = !reads && (assigned !== "" || isLayer(provider));
     if (reads && isLayer(provider)) throw new Die(onlyAssigned(provider.split("/")[0] ?? "", "reviewer"));
+    let wsId = "", daemon = P;
     if (layered) {
-      const at = d.wsFind.run({ input: { W: await P.workspaces("all").catch(() => []), m } });
-      const on = at !== "" && P.workspacePort ? await P.workspacePort(at).catch(() => P) : P;
-      const no = await profileRefusal({ key, rows, loaded: d.cfg, provider, effort: thinking, named: f.model !== undefined, far: far !== null, host: onHost, on, workspace: at, dir: there?.dir ?? m.dir, exec: h.exec });
-      // what an unfinished start would make on another account stays its own: the way on is to give its place back
-      const held = open && assigned !== "" && provider.split("/")[0] !== assigned ? `. An earlier start on ${provider.split("/")[0]} is not finished: give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}` : "";
-      if (no) throw new Die(no.message + held);
+      wsId = d.wsFind.run({ input: { W: await P.workspaces("all").catch(() => []), m } });
+      daemon = wsId !== "" && P.workspacePort ? await P.workspacePort(wsId).catch(() => P) : P;
     }
+    const gate = reads ? undefined : await profileGate({ key, fresh, loaded: d.cfg, provider, effort: thinking, named: f.model, far: far !== null, host: onHost, on: daemon, workspace: wsId, dir: there?.dir ?? m.dir, exec: h.exec });
+    if (gate && "no" in gate) throw new Die(gate.no.message);
+    // asked again right before a place is booked, and right before the run call (src/mission/profile.ts)
+    let moved = false;
+    const stillAssigned = async (): Promise<void> => {
+      const now = await gate?.still();
+      if (now) { moved = true; throw new Die(now.message); }
+    };
+    // after the gate: a refusal says its own words only
+    for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
     // a profile's full state is the layer's to say
     const hit = open || layered ? undefined : d.modelOuts.run({ input: { host: onHost, now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
     if (hit) throw new Die(`the account ${hit.id} is at its ${hit.model} limit until ${d.text.iso(hit.until)}: no ${hand} of ${key} starts on that model there. Name another with --model <provider/model>, or start it then`);
@@ -747,13 +754,28 @@ export const doerStart = operation({
     const p: Place = open ?? { request: crypto.randomUUID(), agentId: crypto.randomUUID(), state: "taken", serverId: at, workspaceId: "", dir: "", branch: reads ? reviewerBranch(mm.br ?? "") : slot > 1 ? `${mm.br ?? ""}-d${slot}` : "", reason: extra, how: "start", by: d.caller.agentId, at: d.text.iso(now), ...(selected ? { selected } : {}), ...(runs ? { runs } : {}) };
     let session: ReturnType<typeof toolSession>;
     if (!open) {
+      await stillAssigned();
       const now = base(book.look(), at, theirs()), next = take(now, p, reads ? 1 : MAX_DOERS);
       if (next === now) throw new Die(`${key} has no free place for a ${hand}`);
       book.save(next);
     }
     /** nothing runs for the place: it comes free, and the ledger names the worktree it leaves */
-    const back = (made = false): void => { const x = book.read().find((y) => y.request === p.request); if (x) d.placeBack.run({ input: { m, hand, p: x, made } }); };
+    const back = (made = false): void => {
+      const x = book.read().find((y) => y.request === p.request);
+      if (x) d.placeBack.run({ input: { m, hand, p: x, made } });
+    };
     let tree: Awaited<ReturnType<typeof d.secondTree.run>> | undefined, w = "", mode = "", once = false;
+    /** the worktree that this start made, when its profile changed under it: gone, and its branch too when it adds no commit.
+     *  Never by force: a folder with a change in it stays, and the ledger names it as after any start that did not come */
+    const unmake = async (mm: Mission): Promise<void> => {
+      if (!tree?.how.startsWith("new")) return;
+      if (!await on!.P.archiveWorkspace(tree.id).then(() => true, () => false)) return;
+      if ((await on!.dirs([tree.dir]))[0] != null && await on!.git(mm.dir, ["worktree", "remove", tree.dir]) === null) return;
+      const tip = async (br: string): Promise<string> => ((await on!.git(mm.dir, ["rev-parse", "--verify", `refs/heads/${br}`])) ?? "").trim();
+      const made = await tip(tree.br);
+      if (made !== "" && made === await tip(mm.br ?? "")) await on!.git(mm.dir, ["update-ref", "-d", `refs/heads/${tree.br}`, made]);
+      book.change(p.request, { dir: "", workspaceId: "" });
+    };
     try {
       if (reads || slot > 1) {
         tree = await d.secondTree.run({ input: { on, m: mm, live, request, slot, branch: p.branch, making: open !== undefined && open.state !== "taken", note: () => { book.change(p.request, { state: "making" }); } } });
@@ -802,9 +824,10 @@ export const doerStart = operation({
       // a binding that was withdrawn meanwhile says so, before what the gate read through it
       checkRegistration();
       if (refused !== "") throw new Die(refused);
+      await stillAssigned();
     } catch (e) {
       const s = book.read().find((y) => y.request === p.request)?.state;
-      if (s === "taken" || s === "placed") back();
+      if (s === "taken" || s === "placed") { if (moved) await unmake(mm); back(); }
       throw e;
     }
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };

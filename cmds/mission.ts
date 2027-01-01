@@ -119,7 +119,7 @@ const base: Config = {
   ...reviewerOf(raw.reviewer),
   ...doerOnlyOf(raw.doerOnly),
   // "reporter", "reporterMode", "doerThinking", "doerMode": what a new project chat and a new doer run on
-  ...roleWordsOf(raw), ...(raw.roleStarts ? { roleFile: file, ...roleLocksOf(env) } : {}),
+  ...roleWordsOf(raw), ...(raw.roleStarts ? { roleFile: file, ...roleLocksOf(env) } : {}), rowsFile: file,
   reporterThinking: env.MISSION_REPORTER_THINKING || (words.reporterThinking ?? "high"),
   ctxMax: Number.isFinite(ctxMax) ? ctxMax : 400000,
   checkTimeout: String(env.MISSION_CHECK_TIMEOUT || raw.checkTimeout || 30),

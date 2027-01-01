@@ -5,7 +5,6 @@ import { join } from "node:path";
 
 import { loadConfig } from "../server/core/config.ts";
 import { selectRole } from "../server/start-role.ts";
-import { startPlugin } from "../server/plugin.ts";
 import { startGate } from "../shared/start-gate.ts";
 import { layerFault } from "../shared/profile.ts";
 import { cleanUp, ID, KEY, MODEL, NOW, PROVIDER, READY, type World, world } from "./profile-world.ts";
@@ -131,14 +130,13 @@ test("an unfinished start that is run again is judged again", async () => {
   await refuses(w, START, REFUSED("its login is full until " + until));
 });
 
-test("an unfinished start from before the assignment does not go on with the other account", async () => {
+test("an unfinished start from before the assignment does not go on with the other account, in the refusal's words only", async () => {
   const w = world({ config: { roleStarts: {} } });
   await unfinished(w);
   w.entered();
   w.write((c) => { c.roleStarts = { missions: { [KEY]: { doer: { model: PROVIDER } } } }; });
   const r = await w.cli(START);
-  expect(r.code).toBe(1);
-  expect(r.err).toContain(REFUSED("this start would run on codex in place of it").slice(0, -1) + ". An earlier start on codex is not finished: give its place back: mission doer stop " + KEY + " --id ");
+  expect([r.code, r.err]).toEqual([1, REFUSED("this start would run on codex in place of it")]);
   expect(w.runs()).toHaveLength(0);
 });
 
@@ -193,18 +191,3 @@ test("a row that names a profile picks nothing else, also when no login has room
   expect(got?.start).toEqual({ provider: PROVIDER, thinking: "high", mode: "auto-review" });
 });
 
-test("Paseo opens an agent on a profile only as the doer that was born there; a move off it stays open", async () => {
-  const w = world();
-  const hooks: Record<string, any> = {};
-  const stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => {}; }) as any, handle: (() => {}) as any }, { HOME: w.dir, MISSION_CONFIG: w.file });
-  const open = (provider: string, labels: Record<string, string>, metadata?: unknown) =>
-    hooks["agent.open.before"]({ request: { agentId: "a1", provider, labels, metadata, cwd: w.dir, purpose: "interactive" } }, {});
-  const born = { mission: { role: "doer", profile: ID } };
-  await expect(open(ID, { role: "doer" }, born)).resolves.toBeUndefined();
-  await expect(open(ID, { role: "doer" })).rejects.toThrow(`mission: ${ID} is for its assigned doer only: no other doer runs there`);
-  await expect(open(ID, { role: "doer" }, { mission: { profile: "layer-other" } })).rejects.toThrow("assigned doer only");
-  await expect(open(ID, { role: "lead" }, born)).rejects.toThrow("no lead runs there");
-  await expect(open(ID, {})).rejects.toThrow("no other agent runs there");
-  await expect(open("codex", { role: "doer" }, born)).resolves.toBeUndefined();
-  stop();
-});

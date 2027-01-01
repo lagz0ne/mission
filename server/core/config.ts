@@ -279,7 +279,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     doerModes: Array.isArray(raw.doerModes) && raw.doerModes.length > 0 && raw.doerModes.every((x: unknown) => typeof x === "string" && x !== "") ? raw.doerModes.map(String) : [...DOER_MODES],
     ...reviewerOf(raw.reviewer),
     ...doerOnlyOf(raw.doerOnly),
-    ...roleWordsOf(raw), ...(raw.roleStarts ? { roleFile: file, ...roleLocksOf(env) } : {}),
+    ...roleWordsOf(raw), ...(raw.roleStarts ? { roleFile: file, ...roleLocksOf(env) } : {}), rowsFile: file,
     mode: env.MISSION_MODE || str("mode", "auto"),
     thinking: env.MISSION_THINKING || str("thinking", "high"),
     reporterThinking: env.MISSION_REPORTER_THINKING || str("reporterThinking", "high"),
