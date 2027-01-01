@@ -53,6 +53,7 @@ export async function commandPick({ home, config, state, call }) {
     "fetchAgent",
     "listAgentQueue",
     "listUsageReports",
+    "listProviderModels",
   ];
   const client = Object.fromEntries(asks.map((name) => [name, (...args) => call(name, args)]));
   const read = portOn(client, true);
@@ -63,6 +64,7 @@ export async function commandPick({ home, config, state, call }) {
     providers: read.providers,
     providerBases: read.providerBases,
     rotationProfiles: read.rotationProfiles,
+    providerModels: read.providerModels,
     agents: async (view) => [...(await made.agents(view)), ...(await read.agents(view))],
   };
   const paseo = resource({

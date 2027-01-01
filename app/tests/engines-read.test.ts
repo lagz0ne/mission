@@ -42,7 +42,11 @@ const usage = {
 
 const answers: Record<string, unknown> = {
   listProviderUsage: usage,
-  getDaemonConfig: { config: {} },
+  // a pick of an account is proved by what the daemon lists for it (shared/start-gate.ts)
+  listProviderModels: { models: [{ id: "opus" }] },
+  getDaemonConfig: {
+    config: { providers: { work: { extends: "claude" }, home: { extends: "claude" } } },
+  },
   // one page of agents: a turn on codex stopped on a usage limit (codex is not in any rolling here), and one archived
   fetchAgents: {
     entries: [

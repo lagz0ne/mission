@@ -79,7 +79,13 @@ const change: EnginesChange = {
 
 const levels = [{ id: "opus", thinkingOptions: [{ id: "high" }, { id: "max" }] }];
 
+/** What a daemon lists for a login: a start is proved by this list (shared/start-gate.ts). */
+const models = (login: unknown) => ({
+  models: String(login).startsWith("codex") ? [{ id: "gpt" }] : levels,
+});
+
 const answers: Record<string, unknown> = {
+  listProviderModels: models("claude"),
   listProviderUsage: { providers: [] },
   fetchAgents: { entries: [], pageInfo: { nextCursor: null } },
   getProvidersSnapshot: {
@@ -204,6 +210,8 @@ type Facts = {
   token?: string;
   /** the daemon's agents */
   agents?: object[];
+  /** the config's mode, when not the shape's: plan has no equal on Codex, so no lead in it falls back there */
+  mode?: string;
   account: string;
   /** the rolling accounts it passes by */
   out: string[];
@@ -252,7 +260,13 @@ const facts: Record<string, () => Facts> = {
     account: "work",
     out: ["work", "home", "elsewhere"],
   }),
+  "a lead in plan mode does not fall back to Codex, which has no equal mode": () => ({
+    used: { work: 95, home: 96, codex: 0 },
+    account: "work",
+    out: ["work", "home", "elsewhere"],
+  }),
   "a live percentage proves a fallback of another kind, even at zero": () => ({
+    mode: "auto",
     used: { work: 95, home: 96, codex: 0 },
     account: "codex",
     out: ["work", "home", "elsewhere"],
@@ -263,6 +277,7 @@ const facts: Record<string, () => Facts> = {
     out: ["work", "home", "elsewhere"],
   }),
   "a recent heartbeat proves a fallback with no usage reading": () => ({
+    mode: "auto",
     used: { work: 95, home: 96 },
     files: {
       ".account-probes.json": {
@@ -387,9 +402,9 @@ function daemonOf({ used, fails, token, agents = [] }: Facts) {
     },
   };
   const off = new Set([fails, used === "off" ? "listProviderUsage" : ""]);
-  return async (method: string) => {
+  return async (method: string, args: readonly unknown[] = []) => {
     if (off.has(method)) throw new Error("no answer");
-    return said[method] ?? null;
+    return method === "listProviderModels" ? models(args[0]) : (said[method] ?? null);
   };
 }
 
@@ -399,8 +414,10 @@ test.each(Object.entries(facts))(
     const one = made();
     const call = daemonOf(one);
 
+    const cfg = { ...shape, mode: one.mode ?? shape.mode };
+
     // with the live strategy, and as a config with none
-    for (const config of [shape, { ...shape, rotationStrategy: undefined }]) {
+    for (const config of [cfg, { ...cfg, rotationStrategy: undefined }]) {
       const { scope, root, file, close } = await server(config, call);
       const kept = `${root}/.local/share/mission`;
       mkdirSync(kept, { recursive: true });
@@ -726,6 +743,7 @@ function mixedUsage(reverse: boolean, switching = false) {
   const calls: string[] = [];
 
   const answers: Record<string, (args: readonly unknown[], server?: string) => unknown> = {
+    listProviderModels: ([login]) => models(login),
     listProviderUsage: () => ({
       providers: (reverse ? [10, 97] : [97, 10]).map((n) => ({
         providerId: "claude",
