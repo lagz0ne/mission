@@ -406,7 +406,8 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
     for (const [key, m] of want) try {
       const w = m.work, t = toldOf(key), rows = roster.filter((a) => a.status !== "archived" && `${a.labels?.project}/${a.labels?.mission}` === key), leads = rows.filter((a) => a.labels?.role === "lead"), lead = verified(rows, key, "lead", "", THERE);
       const wait = (at: number): void => { plan.set(key, { at, read: w.read }); };
-      wait(now + EACH_MS); t.list = now + JOB_MS;
+      // kept as the retry of a minute until the agents of this mission were seen: a restart must not wait two hours for a host that was silent
+      wait(now + EACH_MS); t.list = now + EACH_MS;
       const doers = rows.filter((a) => a.labels?.role === "doer" && !w.stopped.has(short(a.id))), building = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "");
       // a host that does not answer: nothing is known of its agents, so nothing is told
       const silent = new Set<string>();
@@ -467,7 +468,7 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
       }
       if (wake?.to === "manager" && !(facts.deaf && !lead && now - gone.get(key)! < GONE_MS)) { const p = key.split("/")[0]!; still.set(p, [...(still.get(p) ?? []), { key, wake }]); }
       wait(nextLook(w, t, now, state.start, facts));
-      t.list = Math.max(now + EACH_MS, Math.min(t.list, facts.soon ?? Infinity));
+      t.list = Math.max(now + EACH_MS, Math.min(now + JOB_MS, facts.soon ?? Infinity));
       log.delete("look " + key);
     } catch (e) { once("look " + key, `${key}: ${why(e)}; the other missions go on`); }
     for (const [p, rows] of still) {

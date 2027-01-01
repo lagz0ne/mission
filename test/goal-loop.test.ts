@@ -775,6 +775,30 @@ test("a restart does not read the agents again, and still finds a turn that does
   expect(w.f.lists - before).toBeLessThan(12);
 });
 
+test("a host that is silent at the two hours of a turn, and a restart then: the word comes with the host, and a long silence costs one read a minute", async () => {
+  for (const again of [0, 1, 7]) for (const back of [152, 290]) {
+    const w = world(); await w.run(-10, -9);
+    w.box.now = T0; w.lead(leg("a", "next"));
+    await w.run(0, 30);
+    let from = 0;
+    await w.run(31, 320, (m) => {
+      if (m === 31) w.works(w.agents.lead);
+      if (m === 151) { from = w.f.lists; w.f.rows = w.f.rows.filter((a) => a !== w.agents.lead); w.f.silent = ["far"]; }
+      if (m === back) { expect(w.f.lists - from).toBeLessThanOrEqual(back - 151); w.f.rows = [...w.f.rows, w.agents.lead]; w.f.silent = []; }
+      if (again && m >= 151 && m % again === 0) w.restart();
+    });
+    expect([again, back, w.heard()]).toEqual([again, back, ["10:15 lead", "10:30 manager", at(back) + " manager"]]);
+  }
+  // a restart each 20 seconds
+  const w = world(); await w.run(-10, -9);
+  w.box.now = T0; w.lead(leg("a", "next"));
+  await w.run(0, 150, (m) => { if (m === 31) w.works(w.agents.lead); });
+  w.f.rows = w.f.rows.filter((a) => a !== w.agents.lead); w.f.silent = ["far"];
+  const from = w.f.lists;
+  for (let s = 151 * 60; s < 181 * 60; s += 10) { if (s % 20 === 0) w.restart(); await w.look(s); }
+  expect(w.f.lists - from).toBe(30);
+}, 30_000);
+
 test("a word of the review watch on one leg counts for that leg alone: the others keep their 15 and 30 minutes, and the manager reads when the lead heard of the leg that it names", async () => {
   // b stops at 10:12 and the review watch says so; a came back at 10:00 while its doer goes on with a turn of its own
   const run = async (ready: boolean, then: (w: World, m: number) => void = () => {}): Promise<World> => {
