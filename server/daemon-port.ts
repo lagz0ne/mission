@@ -1,6 +1,7 @@
 import { LIMIT, MODEL_LIMIT, REFUSED } from "mission-core/accounts.ts";
 import { RecoveryRefused } from "./recovery-receipt.ts";
 import { providerFamily } from "../shared/provider-mode.ts";
+import { modelOffers, profileThinking, selectable } from "../shared/role-defaults.ts";
 import { loginReading, profileUsage, windowsOf } from "./profile-usage.ts";
 import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
@@ -162,11 +163,11 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     const bases = Object.fromEntries(Object.entries(providers).flatMap(([id, p]: [string, any]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
     return { bases, keys: await tokenKeys(providers, ids, localProfiles) };
   };
-  /** The models of a login that may be picked: one the daemon marks as not selectable is none, by its id or another name. */
+  /** The models of a login that may be picked (shared/role-defaults.ts selectable). */
   const pickable = async (provider: string, cwd: string): Promise<any[]> => {
     const r: any = await c.listProviderModels(provider, { cwd });
     if (r?.error || !Array.isArray(r?.models)) throw new Error(String(r?.error ?? "no list"));
-    return r.models.filter((m: any) => m?.isSelectable !== false);
+    return r.models.filter(selectable);
   };
   const visible = terminalVisibility((id) => c.fetchWorkspace(id, { timeout: 3000 }), Date.now);
   /** every page of a list */
@@ -264,13 +265,9 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
         const config = r.labels.role === "lead" && c.getDaemonConfig ? (await c.getDaemonConfig()).config : undefined;
         if (config?.providers?.[provider]?.enabled === false) throw new Error("Lead profile disabled. Choose an enabled account.");
         const defaults = config?.agentProfiles?.find((one: { provider: string; id: string }) => one.provider === provider && one.id === "mission-" + provider);
-        let profiled = !r.selectedRole && (!model || model === defaults?.model) ? defaults?.thinkingOptionId : undefined;
+        let profiled = profileThinking(defaults, model, r.selectedRole);
         // an effort that the config names goes before the profile's, if the model offers it; no list, no change
-        if (profiled && r.namedEffort && r.thinking !== profiled) {
-          const want = model ?? defaults?.model;
-          const listed = (await soon(pickable(provider, w.workspaceDirectory)))?.find((m: any) => m?.id === want || m?.aliases?.includes(want));
-          if (listed?.thinkingOptions?.some((o: any) => o?.id === r.thinking)) profiled = undefined;
-        }
+        if (profiled && r.namedEffort && r.thinking !== profiled && modelOffers(await soon(pickable(provider, w.workspaceDirectory)), model ?? defaults?.model, r.thinking)) profiled = undefined;
         const request = { provider, cwd: w.workspaceDirectory, workspaceId: w.id, title: r.title, modeId: r.mode || undefined, model: model ?? defaults?.model, thinkingOptionId: profiled ?? r.thinking, initialPrompt: s?.mcpServers.mission
             ? r.prompt + "\nIf the mission MCP server is missing or fails to start, report the missing tools and any error before continuing." : r.prompt,
           // The open hook sees no saved servers. Give it a durable marker in the same creation.

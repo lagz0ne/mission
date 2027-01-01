@@ -10,8 +10,8 @@
 import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
 import { accountWindow, AHEAD_MS, halfRead, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { afterLook, fullLimits, keptRead } from "../../shared/full-window.ts";
-import { knownHarness, narrower, onClaude, onCodex, providerFamily, rootOf, unproven, unprovenSays } from "../../shared/provider-mode.ts";
-import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
+import { knownHarness, narrower, onClaude, onCodex, providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
+import { accountFit, chatElsewhere, leadStart, pickedEffort } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { cfg, host } from "./deps.ts";
@@ -388,14 +388,10 @@ export const pickAccount = operation({
       if (strategy === "same-family-only") return { provider: input.lead, why: kind ? `no ${kind === "claude" ? "Claude" : "Codex"} account has room, and the config allows no other kind: the lead waits` : `the kind of account ${input.lead.split("/")[0] ?? ""} is not known, and the config allows no other kind: the lead waits` };
     }
 
-    const own = input.lead.split("/")[0] ?? "", slash = input.lead.indexOf("/");
-    // what each account does with the lead word: a model is its own kind's. other: it takes the lead on its own model.
-    // "": not taken, for a kind that does not read takes no model of another account. keep: this start changes to no other kind
-    const fit = (id: string): "same" | "other" | "" => {
-      if (id === own || rootOf(input.lead, input.bases) === rootOf(id, input.bases)) return "same";
-      if (providerFamily(input.lead, input.bases) !== null && providerFamily(id, input.bases) !== null) return input.keep ? "" : "other";
-      return slash === -1 ? "same" : "";
-    };
+    const slash = input.lead.indexOf("/");
+    // what each account does with the lead word: a model is its own kind's. "": not taken, for a kind that does not read
+    // takes no model of another account
+    const fit = (id: string): "same" | "other" | "" => accountFit(input.lead, id, input.bases, input.keep);
     const all = d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
     const rooms = all.filter((r) => fit(r.id) !== ""), skipped = all.filter((r) => fit(r.id) === "").map((r) => r.id);
     // the first fallback that is not out (the lead's model is another account's: it runs on its own defaults)
@@ -470,12 +466,12 @@ export const startAccount = operation({
     };
     const first = pick(own.provider, own.mode), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead, narrow);
     // on another account's words, or a fallback, the chat gets no more rights than its own mode
-    const mode = not !== "" || got.fallback ? narrow : own.mode, defaults = got.fallback || got.other;
+    const mode = not !== "" || got.fallback ? narrow : own.mode;
     const said = not && not + (got.provider.split("/")[0] ?? "");
     // the chat's effort does not go with it to another kind, unless every kind knows it
-    const effort = not !== "" && !["low", "medium", "high"].includes(own.thinking) ? undefined : own.thinking;
+    const effort = pickedEffort(own.thinking, got, not !== "");
     // a chat's mode word can go with it to Claude: there it is said in Claude's words
-    return { ...got, said, mode: not !== "" && providerFamily(got.provider, look.bases) === "claude" ? onClaude(mode) : mode, ...(defaults || effort === undefined ? {} : { thinking: effort }) };
+    return { ...got, said, mode: not !== "" && providerFamily(got.provider, look.bases) === "claude" ? onClaude(mode) : mode, ...(effort === undefined ? {} : { thinking: effort }) };
   },
 });
 

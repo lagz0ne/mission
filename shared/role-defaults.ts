@@ -1,6 +1,6 @@
 // What a new project chat and a new doer run on where the config says so: four words beside the lead's. The app shows and
 // edits the same ones (app/src/paseo/roles.server.ts), each only when the running controller names it in its state file.
-import { DOER_MODES, sameKind } from "./provider-mode.ts";
+import { DOER_MODES, providerFamily, rootOf, sameKind } from "./provider-mode.ts";
 
 /** "reporter" and "reporterMode": provider/model and mode of a new project chat (none: the lead's). "doerThinking" and
  *  "doerMode": effort and first mode of a new doer (none: the lead's effort, the first of doerModes). */
@@ -62,6 +62,34 @@ export function leadWants(c: Roles & { leadNamed?: true; leadModeNamed?: true },
  *  Where it starts instead, a second pick says. */
 export const chatElsewhere = (start: ReturnType<typeof leadStart>, got: string, bases: Bases): string =>
   (start.own.length === 0 || id(start.provider) === id(got) || sameKind(start.provider, bases, got, bases) ? "" : notFor(start.own, start.provider, got, "picked for this chat") + "it starts by the lead's words, on ");
+
+/** What an account does with a start's model word. "same": it takes it as it is. "other": it is of the other kind, and takes
+ *  the start on its own model. "": the start does not go there. keep: this start changes to no other kind. */
+export function accountFit(lead: string, account: string, bases: Bases, keep?: boolean): "same" | "other" | "" {
+  if (account === id(lead) || rootOf(lead, bases) === rootOf(account, bases)) return "same";
+  if (providerFamily(lead, bases) !== null && providerFamily(account, bases) !== null) return keep ? "" : "other";
+  return lead.includes("/") ? "" : "same";
+}
+
+/** The effort that goes to the account picked for a start: a fallback or an account of the other kind starts on its own, and
+ *  the chat's words picked elsewhere (chatElsewhere) take only an effort that every kind knows. undefined: none is asked. */
+export const pickedEffort = (thinking: string, picked: { fallback?: true; other?: true }, elsewhere: boolean): string | undefined =>
+  (picked.fallback || picked.other || (elsewhere && !["low", "medium", "high"].includes(thinking)) ? undefined : thinking);
+
+/** A model as a login lists it, as far as the effort of a start goes by it. */
+export interface ListedModel { id?: string; aliases?: readonly string[]; isSelectable?: boolean; thinkingOptions?: readonly { id?: string }[] }
+/** One the daemon marks as not selectable is none, by its id or another name. */
+export const selectable = (m: { isSelectable?: boolean } | null | undefined): boolean => m?.isSelectable !== false;
+export const listedModel = <M extends ListedModel>(models: readonly M[] | undefined, want: string | undefined): M | undefined =>
+  models?.find((m) => selectable(m) && (m?.id === want || (want !== undefined && m?.aliases?.includes(want) === true)));
+
+/** The account profile's effort that a start on model takes in place of the asked one: none where a checked role choice
+ *  holds, or where the start names another model than the profile's. */
+export const profileThinking = (profile: { model?: string; thinkingOptionId?: string } | undefined, model: string | undefined, selectedRole?: true): string | undefined =>
+  (!selectedRole && (!model || model === profile?.model) ? profile?.thinkingOptionId : undefined);
+/** Whether the model a start asks for offers the effort: a named one then goes before the profile's. */
+export const modelOffers = (models: readonly ListedModel[] | undefined, want: string | undefined, effort: string | undefined): boolean =>
+  listedModel(models, want)?.thinkingOptions?.some((o) => o?.id === effort) === true;
 
 /** Effort and first mode of a new doer on got; a value given with the command goes before both. port: the daemon it
  *  starts on; home: Mission's own, when that is another one. Each is asked what its account is built on, only when a word is
