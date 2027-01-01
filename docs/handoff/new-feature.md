@@ -44,16 +44,22 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Kit-fixes on main at `24d9bd57`. Fable passed `e34d2c99`. 238 login tests and 16 real-proxy tests pass on main.
 
 ## In flight
-Leg profiles: the Sonnet doer makes the profile check simpler since 2027-01-01 14:52 UTC, after the human's answer A to Q4. Round 3.
+Leg profiles: Q5 is answered. The doer rebases `a86055cf` on main, Astra reviews only what the rebase changed, then one whole test run and the ship.
 
 ## Next steps
 1. After each review pass the lead sets the leg back to next first, else the ship gate refuses the push.
 2. profiles: strict starts in Mission. Q3 is answered: A.
-   Build Q4 A, then Astra's review, then one whole test run on the sha that ships.
+   Rebase, a short review of the rebase, then one whole test run on the sha that ships.
 3. ship: check all of "Done when" end to end.
 
 ## Waiting on the human
 Nothing.
+
+## Q5 answered: judge by risk
+Said in the lead's chat, 2027-01-01 22:25 UTC: "Don't be pedantic, focus on what's the risk. If the risk is low and having a fallback and recoverable, jtrade off can be made"
+- The lead applied this as C: ship the work of `a86055cf` and leave the three rare refusal messages as they are. In those tests the files survived, the place was freed and a retry worked.
+- The older fault on main (a lost run reply and a failed retry free the starting place) goes to the project manager. This work does not make it worse.
+- For later reviews: return a leg for lost work, a wrong account, a fallback, a second doer caused by this work, or a break for starts without a profile. Write down rare faults that a retry repairs and go on.
 
 ## Q4 answered: the simpler profile check
 Brought by mission/reporter, 2027-01-01 14:52 UTC: "mission/new-feature.profiles-plan Q4: Go with A — Simplify. My weights: Simplicity 6, Account restrictions 1, Speed to ship 3."
