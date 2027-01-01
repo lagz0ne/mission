@@ -1,0 +1,80 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`lead, reviewer, Claude doer and config doer starts give the run calls they gave before 1`] = `
+[
+  {
+    "labels": {
+      "gen": "1",
+      "launch": "$ID",
+      "mission": "one",
+      "project": "proj",
+      "role": "lead",
+    },
+    "mission": undefined,
+    "mode": "auto-review",
+    "provider": "codex/lead-model",
+    "thinking": "high",
+    "title": "m: proj/one",
+  },
+  {
+    "labels": {
+      "mission": "one",
+      "project": "proj",
+      "role": "reviewer",
+    },
+    "mission": {
+      "by": "",
+      "key": "proj/one",
+      "place": true,
+      "project": "proj",
+      "role": "reviewer",
+      "slug": "one",
+      "workspace": "wks_w000000000000003",
+    },
+    "mode": "auto-review",
+    "provider": "codex/rev",
+    "thinking": "high",
+    "title": "r: proj/one",
+  },
+  {
+    "labels": {
+      "mission": "two",
+      "project": "proj",
+      "role": "doer",
+    },
+    "mission": {
+      "by": "",
+      "key": "proj/two",
+      "place": true,
+      "project": "proj",
+      "role": "doer",
+      "slug": "two",
+      "workspace": "wks_a000000000000005",
+    },
+    "mode": "auto",
+    "provider": "claude/claude-opus-5-6",
+    "thinking": "high",
+    "title": "d: proj/two",
+  },
+  {
+    "labels": {
+      "mission": "one",
+      "project": "proj",
+      "role": "doer",
+    },
+    "mission": {
+      "by": "",
+      "key": "proj/one",
+      "place": true,
+      "project": "proj",
+      "role": "doer",
+      "slug": "one",
+      "workspace": "wks_w000000000000001",
+    },
+    "mode": "auto-review",
+    "provider": "codex/doer-model",
+    "thinking": "high",
+    "title": "d: proj/one",
+  },
+]
+`;
