@@ -87,7 +87,7 @@ const agentOf = (a: any): PortAgent => ({
   ...(typeof a.lastError === "string" ? { lastError: a.lastError } : {}), ...(typeof a.updatedAt === "string" ? { updatedAt: a.updatedAt } : {}),
   ...(typeof a.lastUsage?.contextWindowUsedTokens === "number" ? { contextTokens: a.lastUsage.contextWindowUsedTokens } : {}),
   ...(typeof a.lastUsage?.inputTokens === "number" ? { inputTokens: a.lastUsage.inputTokens } : {}),
-  ...(typeof a.activeTurn?.turnId === "string" ? { activeTurnId: a.activeTurn.turnId } : {}),
+  ...(typeof a.activeTurn?.turnId === "string" ? { activeTurnId: a.activeTurn.turnId } : {}), ...(typeof a.activeTurn?.startedAt === "string" ? { activeTurnAt: a.activeTurn.startedAt } : {}),
   ...(typeof a.lastUserMessageAt === "string" ? { lastUserMessageAt: a.lastUserMessageAt } : {}),
   // its open permission prompts, for mission doer answer
   ...(Array.isArray(a.pendingPermissions) && a.pendingPermissions.length > 0

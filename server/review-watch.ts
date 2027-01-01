@@ -20,7 +20,7 @@ export type WatchRoad = Map<string, WatchRow>;
 /** The lines this reads beside those of a leg: a correction of the human, a blocker of the doer, an answer of the lead. */
 export const NOTE = /"kind"\s*:\s*"note"/;
 /** How a doer begins a note that its lead must act on. */
-const LEFT = /^(found:\s*)?(blocked|blocker|question|missing|needs?)\b/i;
+export const LEFT = /^(found:\s*)?(blocked|blocker|question|missing|needs?)\b/i;
 export function track(road: WatchRoad, line: Line) {
   const text = String(line.text ?? ""), by = String(line.by ?? ""), t = String(line.t ?? "");
   const stop = line.kind === "step" && /^decided: doer (\S+) (start|adopt|stop):/.exec(text);
@@ -214,6 +214,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         if (!same || same.id !== target.id) continue;
         // one that stopped on a usage limit does not work, also when a background job of it runs on
         const active = (a: PortAgent) => a.status === "running" || (a.busy === true && !jobAtLimit(a)) || !!a.asks?.length;
+        // a lead that only waits for its doer to end is busy for Paseo as long as that doer works: it can hear what came back before that (01-01, 00:47 to 01:34)
+        const waits = same.status !== "running" && active(same) && !same.asks?.length;
         const before = JSON.stringify([state.legs, state.stops]), mine = (by?: string) => by !== undefined && writer(by) === short(same.id);
         const at = (id: string) => rows.find(a => a.id === id && a.status !== "archived");
         /** Whether a leg has something new for the lead. */
@@ -222,7 +224,11 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           // what another one wrote on a leg that it waits on, after its own line: from before it the lead knew
           const freed = row.waits.flatMap(w => road.get(w) ?? []).some(x => x.n > row.n && !mine(x.by) && !had.includes(x.id));
           if (!old && (freed || (!own && !mine(row.by)))) {
-            if (row.review === "ready") return true;
+            if (row.review === "ready") {
+              // while the doer's turn runs the goal loop brings it, as a report
+              if (!freed && row.ready && state.legs[slot]?.ready === row.ready.id) { known(slot).told = line; return false; }
+              return doer?.status !== "running";
+            }
             if (works) return false;
             if (freed || !mine(row.stopped)) return true;
             known(slot).told = line;
@@ -281,7 +287,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
             ...(r.far && !r.told && !state.out.some(o => o.key === key && o.legs.some(([, x]) => x === far)) && !Object.entries(state.legs).some(([s, k]) => s.startsWith(key + "/") && "far " + k.far === far) ? [far] : [])].filter(x => !sending(slot, x));
         };
         const says: [slot: string, line: string][] = cut ? group.map(g => [g.slot, g.line]) : [];
-        if (!cut && !active(same)) {
+        if (!cut && waits) { for (const g of group) if (g.row.review === "ready" && news(g)) says.push([g.slot, g.line]); }
+        else if (!cut && !active(same)) {
           for (const g of group) if (!rest(g) && news(g)) says.push([g.slot, g.line]);
           for (const g of new Map([...group, ...held].map(g => [g.slot, g])).values()) {
             const r = rest(g);
@@ -326,5 +333,12 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
     }
     return count;
   };
-  return { look, ends };
+  /** The goal loop told the lead what a doer brought while its turn ran: the lead needs no second word on it. */
+  const brought = (key: string, leg: string, row: WatchRow | undefined, at: number): void => {
+    const s = load(), k = s.legs[key + "/" + leg] ??= {};
+    if (row?.ready?.at === at) k.ready = row.ready.id;
+    if (row?.left?.at === at) k.left = row.left.id;
+    save(s);
+  };
+  return { look, ends, brought };
 }

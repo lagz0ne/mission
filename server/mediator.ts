@@ -122,7 +122,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
   const woken = new Map<string, number>();
   let listed: PortAgent[] | undefined;
   const watch = reviewWatch(o.ledgerDir, now, o.say, (key, at) => { woken.set(key, at); }, (rows) => { listed = rows; });
-  const silences = goalLoop({ dir: o.ledgerDir, now, say: o.say, ends: watch.ends, moving: (key) => persons.lead(key) });
+  const silences = goalLoop({ dir: o.ledgerDir, now, say: o.say, ends: watch.ends, brought: (key, leg, at, file) => { watch.brought(key, leg, read.get(file)?.road.get(leg), at); }, moving: (key) => persons.lead(key) });
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines
   const read = new Map<string, { off: number; rest: string; lines: Line[]; changes: Changes; road: WatchRoad; work: Work; ino: number }>();

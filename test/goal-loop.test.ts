@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { legs, type Line } from "../server/core/ledger.ts";
 import { tryFlock } from "../server/core/lock.ts";
+import { portOn } from "../server/daemon-port.ts";
 import { keepMail } from "../server/mediator.ts";
 import { requestFile, requestIdOf, requestText } from "../shared/move-request.ts";
 import { transition } from "../shared/review.ts";
@@ -50,11 +51,13 @@ function world(before: (w: { lead: Put; doer: Put; two: Put }) => void = () => {
   const w = { dir, file, box, sent, said, f, agents: { lead, doer, two, boss }, ...edits, restart: () => { k?.close(); k = undefined; },
     /** looks each 10 s from one minute to another; each: what happens at a minute, before its look */
     run: async (from: number, to: number, each: (m: number) => void = () => {}) => { for (let x = from * 6; x <= to * 6; x++) { box.now = T0 + x * 10 * S; if (x % 6 === 0) each(x / 6); await start().look(); } },
+    /** one look at a second after 10:00 */
+    look: async (s: number) => { box.now = T0 + s * S; await start().look(); },
     /** who heard what; the manager's update on ordinary changes (manager-updates.test.ts) is left out */
     words: () => sent.filter((x) => /^Mission goal check|Work stands still/.test(x.text)).map((x) => x.text),
     heard: () => sent.filter((x) => !x.text.includes("Lead activity changed")).map((x) => `${x.at} ${x.to}${/^Mission goal check|Work stands still/.test(x.text) ? "" : x.text.startsWith("Mission report") ? " report" : " recovery"}`),
     /** an agent works: its turn runs and it changes; rests: its turn ended now */
-    works: (a: PortAgent) => { a.status = "running"; a.updatedAt = new Date(box.now).toISOString(); }, rests: (a: PortAgent) => { a.status = "idle"; a.updatedAt = new Date(box.now).toISOString(); } };
+    works: (a: PortAgent) => { a.updatedAt = new Date(box.now).toISOString(); if (a.status !== "running") a.activeTurnAt = a.updatedAt; a.status = "running"; }, rests: (a: PortAgent) => { a.status = "idle"; delete a.activeTurnAt; a.updatedAt = new Date(box.now).toISOString(); } };
   return w;
 }
 type Put = (change: Line, by?: string) => void;
@@ -310,7 +313,7 @@ test("a damaged state file is a first start: nothing old is told, no old report 
   const w = await taken();
   await w.run(0, 40);
   const n = w.heard().length;
-  for (const bad of ["{", "[]", JSON.stringify({ version: 1, start: 1, missions: { "p/s": { since: T0, lead: T0, manager: null, began: {}, mute: {}, rest: {}, asked: {}, given: 0 } }, out: [] })]) { writeFileSync(join(w.dir, ".goal-loop.json"), bad); w.restart(); await w.run(41, 80); }
+  for (const bad of ["{", "[]", JSON.stringify({ version: 1, start: 1, missions: { "p/s": { since: T0, lead: T0, manager: null, began: {}, mute: {}, rest: {}, asked: {}, work: {}, did: {}, ready: {}, readyUp: {}, given: 0 } }, out: [] })]) { writeFileSync(join(w.dir, ".goal-loop.json"), bad); w.restart(); await w.run(41, 80); }
   expect(w.heard().length).toBe(n);
 });
 
@@ -365,7 +368,7 @@ test("a lead that can not hear: nothing counts as told, the manager hears the tr
     // no flood in the log
     expect([what, w.said.filter((x) => x.startsWith("goal loop")).length <= (again ? 12 : 1)]).toEqual([what, true]);
   }
-});
+}, 30_000);
 
 test("the stop of 12-30 with a lead on the same account: lead and both doers stand on a weekly limit, and the manager hears it at 30 minutes", async () => {
   const w = await taken();
@@ -485,7 +488,8 @@ test("only a background job, no turn and no report for 2 hours: it is no work an
 test("a first look that comes late: a doer that worked before the first start is silent from that start on", async () => {
   const w = world((e) => { e.lead(leg("a", "next")); e.doer(leg("a", "now")); e.doer(note("a", "report: old")); });
   w.f.up = false;
-  await w.run(0, 2, () => { w.works(w.agents.doer); });
+  // its turn began an hour before the start
+  await w.run(0, 2, () => { w.works(w.agents.doer); w.agents.doer.activeTurnAt = new Date(T0 - 60 * MIN).toISOString(); });
   w.f.up = true;
   await w.run(2, 60, () => { w.works(w.agents.doer); });
   expect(w.heard()).toEqual([at(15) + " lead"]);
@@ -545,4 +549,181 @@ test("a mission at rest costs no read of Paseo", async () => {
   await w.run(80, 200);
   expect(w.f.opens).toBe(n);
   expect(readFileSync(join(w.dir, ".goal-loop.json"), "utf8")).not.toContain("go on");
+});
+
+/** The night of 01-01, by its real times after 00:00: the doer sets legs ready at 00:47:43, 00:48:05 and 01:20:29 and its turn never ends. The lead rests and waits for it, which Paseo counts as busy. */
+async function night(each: (s: number, w: World) => void = () => {}, to = 120 * 60): Promise<World> {
+  const w = world((e) => { for (const x of ["build", "noon", "stall", "missed"]) e.lead(leg(x, "next")); e.doer(leg("build", "now")); });
+  const sec = (x: string): number => { const [h, m, s] = x.split(":").map(Number); return h! * 3600 + m! * 60 + s!; };
+  const lines: Record<string, () => void> = {
+    "00:33:03": () => { w.doer(note("build", "looked at the restarts")); },
+    "00:47:43": () => { w.doer(leg("build", "now", "ready for check 72149f3b")); w.doer(leg("noon", "now")); },
+    "00:48:05": () => { w.doer(leg("noon", "now", "ready for check d8a4281e")); },
+    "00:48:12": () => { w.doer(leg("stall", "now")); },
+    "00:52:23": () => { w.doer(leg("missed", "now")); },
+    "01:05:45": () => { w.doer(note("stall", "found: cause proven")); },
+    "01:20:29": () => { w.doer(leg("missed", "now", "ready for check b1331a70")); },
+    "01:34:00": () => { w.doer(note("stall", "found: more")); }, "01:48:00": () => { w.doer(note("stall", "found: the rest")); },
+  };
+  const due = Object.entries(lines).map(([x, go]) => ({ at: sec(x), go }));
+  w.agents.lead.busy = true;
+  w.box.now = T0 + 1980 * S;
+  for (let s = 32 * 60; s <= to; s += 10) {
+    w.works(w.agents.doer);
+    while (due[0] && due[0].at <= s) { w.box.now = T0 + due[0].at * S; due.shift()!.go(); }
+    w.box.now = T0 + s * S; each(s, w);
+    await w.look(s);
+  }
+  return w;
+}
+
+test("the night of 01-01: legs that are set ready while the doer's turn runs reach the lead after 30 seconds, and stand still for it at 15 minutes and for the manager at 30", async () => {
+  for (const again of [false, true]) {
+    const w = await night((_, x) => { if (again) x.restart(); });
+    expect(w.heard()).toEqual(["10:48 lead report", "11:02 lead", "11:17 manager", "11:21 lead report", "11:35 lead", "11:50 manager"]);
+    const text = w.sent.filter((x) => !x.text.includes("Lead activity changed")).map((x) => x.text);
+    expect(text[0]).toStartWith('Mission report for p/s. 10:47 UTC, doer bbbbbbb on "build", no goal line named: "ready for check 72149f3b". 10:48 UTC, doer bbbbbbb on "noon", no goal line named: "ready for check d8a4281e". ');
+    expect(text[1]).toStartWith("Mission goal check for p/s. Ready work waits for a check since 10:47 UTC (15 minutes). Ready or taken: noon, build, missed and 1 more. noon: it waits for the lead's check. ");
+    expect(text[2]).toStartWith("Project coordination only. Work stands still. p/s: ready work waits for a check since 10:47 UTC (30 minutes). ");
+    expect(text[2]).toContain("Its lead was told at 11:02 UTC and nothing moved");
+    expect(text[3]).toStartWith('Mission report for p/s. 11:20 UTC, doer bbbbbbb on "missed", no goal line named: "ready for check b1331a70". ');
+    expect(text[4]).toContain("Ready or taken: missed, ");
+  }
+});
+
+test("a turn that ends within 30 seconds after the ready mark, or later: Paseo tells the lead of it, and nobody hears twice", async () => {
+  const one = async (ends: number): Promise<string[]> => {
+    const w = await taken(); w.agents.lead.busy = true;
+    for (let s = 0; s <= 300; s += 10) { if (s < 60 + ends) w.works(w.agents.doer); else if (s === 60 + ends) { w.rests(w.agents.doer); w.agents.lead.busy = false; } if (s === 60) w.doer(leg("a", "now", "ready for check deadbeef")); await w.look(s); }
+    return w.heard();
+  };
+  // as before: the review watch says it when the lead rests and did nothing with it
+  expect(await one(10)).toEqual(["10:02 lead recovery"]);
+  expect(await one(120)).toEqual(["10:01 lead report"]);
+});
+
+test("a doer that ended its turn and has a job runs on for Paseo: the lead that waits for it hears of its ready mark from the review watch", async () => {
+  const w = await taken(); Object.assign(w.agents.lead, { busy: true }); Object.assign(w.agents.doer, { busy: true });
+  w.doer(leg("a", "now", "ready for check deadbeef"));
+  for (let s = 0; s <= 300; s += 10) await w.look(s);
+  expect(w.heard()).toEqual(["10:00 lead recovery"]);
+  // work that is not ready is no news while the lead waits
+  const x = await taken(); x.lead(leg("b", "next")); x.agents.lead.busy = true; x.works(x.agents.doer); x.doer(leg("b", "now")); x.rests(x.agents.doer); x.agents.doer.busy = true;
+  for (let s = 0; s <= 300; s += 10) await x.look(s);
+  expect(x.heard()).toEqual([]);
+  // nor when that doer stopped and the lead waits for another one: the goal loop says it at 15 minutes
+  x.agents.doer.busy = false;
+  for (let s = 310; s <= 840; s += 10) await x.look(s);
+  expect(x.heard()).toEqual([]);
+});
+
+test("a blocker and a question of a doer that works on reach the lead after 30 seconds, in one message; an answer before that keeps it silent", async () => {
+  for (const answer of [false, true]) {
+    const w = await taken();
+    for (let s = 0; s <= 400; s += 10) {
+      w.works(w.agents.doer);
+      if (s === 60) w.doer(note("a", "blocked: no key for the host"));
+      if (s === 70) w.doer(note("a", "question: A or B?"));
+      if (s === 80 && answer) w.lead(note("a", "take B, the key comes"));
+      await w.look(s);
+    }
+    expect(w.heard()).toEqual(answer ? [] : ["10:01 lead report"]);
+    if (!answer) expect(w.sent[0]!.text).toContain('on "a", goal line 2: "blocked: no key for the host". 10:01 UTC, doer bbbbbbb on "a", goal line 2: "question: A or B?". ');
+  }
+});
+
+test("a ready leg that somebody has in hand is silent: a note or a leg line of the lead, an ask, a reviewer at work", async () => {
+  const reviewer = (w: World): PortAgent => { const a = { ...structuredClone(w.agents.two), id: id("e") }; a.labels!.role = "reviewer"; w.f.rows.push(a); return a; };
+  const checks = (w: World): string[] => w.heard().filter((x) => !x.endsWith("report"));
+  const cases: Record<string, (w: World, s: number) => void> = {
+    "a note of the lead": (w, s) => { if (s === 52 * 60) for (const x of ["build", "noon"]) w.lead(note(x, "the reviewer has it")); },
+    "a leg line of the lead": (w, s) => { if (s === 52 * 60) for (const x of ["build", "noon"]) w.lead(leg(x, "now", "the reviewer has it")); },
+    "an ask on the leg": (w, s) => { if (s === 52 * 60) for (const x of ["build", "noon"]) w.lead(leg(x, "ask", "Ship it?")); },
+    "it waits on an ask": (w, s) => { if (s === 52 * 60) { w.lead(leg("q", "ask", "Ship it?")); for (const x of ["build", "noon"]) w.lead(leg(x, "now", "it waits", { waits: "q" })); } },
+  };
+  for (const [what, then] of Object.entries(cases)) expect([what, checks(await night((s, w) => then(w, s), 79 * 60))]).toEqual([what, []]);
+  // a reviewer reads from 00:55 to 01:10 and nobody writes its verdict down: the 15 minutes start at its end
+  let who: PortAgent | undefined;
+  const w = await night((s, x) => { who ??= reviewer(x); if (s >= 55 * 60 && s < 70 * 60) x.works(who); else if (s === 70 * 60) x.rests(who); }, 79 * 60);
+  expect(checks(w)).toEqual([]);
+  let two: PortAgent | undefined;
+  expect(checks(await night((s, x) => { two ??= reviewer(x); if (s >= 55 * 60 && s < 70 * 60) x.works(two); else if (s === 70 * 60) x.rests(two); }, 101 * 60))).toEqual(["11:25 lead", "11:35 lead", "11:40 manager"]);
+});
+
+test("once for each ready mark: a new return is another one, also of the same commit", async () => {
+  const w = await taken(); let n = 0;
+  await w.run(0, 200, (m) => {
+    w.works(w.agents.doer); if (m % 10 === 5) w.doer(note("a", "fact " + n++));
+    if (m === 2) w.doer(leg("a", "now", "ready for check deadbeef"));
+    if (m === 100) { w.lead(leg("a", "next", "not yet")); w.doer(leg("a", "now")); w.doer(leg("a", "now", "ready for check deadbeef")); }
+  });
+  expect(w.heard()).toEqual(["10:02 lead report", "10:17 lead", "10:32 manager", "11:40 lead report", "11:55 lead", "12:10 manager"]);
+});
+
+test("a lead that can not hear: the manager hears at 30 minutes that ready work waits, also while the doer works on", async () => {
+  const w = await night((_, x) => { Object.assign(x.agents.lead, { status: "error", busy: false, lastError: "broken" }); }, 79 * 60);
+  expect(w.heard()).toEqual(["11:17 manager"]);
+  expect(w.words()[0]).toContain("ready work waits for a check since 10:47 UTC (30 minutes). ");
+  expect(w.words()[0]).toContain("Its lead could not be told: it stopped on an error");
+});
+
+test("after an install each agent answers one role text in a turn of a minute: nobody hears of the old silences", async () => {
+  const w = world((e) => { e.lead(leg("a", "next")); e.doer(leg("a", "now")); e.lead(leg("b", "next")); e.two(leg("b", "now")); e.doer(leg("a", "now", "ready for check deadbeef")); e.two(note("b", "report: old")); });
+  const { lead, doer, two, boss } = w.agents, all = [lead, doer, two, boss], reader = { ...structuredClone(two), id: id("e") }; reader.labels!.role = "reviewer"; w.f.rows.push(reader); all.push(reader);
+  await w.run(0, 240, (m) => { all.forEach((a, i) => { if (m === 20 + 7 * i) { w.works(a); a.lastUserMessageAt = a.updatedAt; } else if (m === 21 + 7 * i) w.rests(a); }); });
+  expect(w.words()).toEqual([]);
+  // real work with no line in the ledger is no such turn: its end is new
+  const x = world((e) => { e.lead(leg("a", "next")); e.doer(leg("a", "now")); });
+  await x.run(0, 120, (m) => { if (m >= 20 && m < 50) x.works(x.agents.doer); else if (m === 50) x.rests(x.agents.doer); });
+  expect(x.heard()).toEqual(["10:35 lead", "10:50 lead recovery", "11:05 manager"]);
+  // one word of the review watch, as before this rule: a leg whose doer worked after its last line and rests
+  expect(w.heard()).toEqual(["10:41 lead recovery"]);
+});
+
+test("a turn that never ends, with no change and no line for 2 hours, is no work any more: the lead hears which, then the manager; of the lead's own turn the manager hears", async () => {
+  const run = async (who: "doer" | "reviewer" | "lead", then: (w: World, a: PortAgent, m: number) => void = () => {}): Promise<World> => {
+    const w = await taken(), a = who === "reviewer" ? { ...structuredClone(w.agents.two), id: id("e") } : w.agents[who];
+    if (who === "reviewer") { a.labels!.role = who; w.f.rows.push(a); }
+    // the lead waits for that agent, which Paseo counts as busy
+    if (who !== "lead") w.agents.lead.busy = true;
+    await w.run(0, 600, (m) => { if (m === 1) w.works(a); then(w, a, m); });
+    return w;
+  };
+  // a short turn of the lead an hour later changes nothing: it waits for that agent again
+  expect((await run("doer", (w, _, m) => { if (m === 60) { w.works(w.agents.lead); w.agents.lead.lastUserMessageAt = w.agents.lead.updatedAt; } else if (m === 61) w.rests(w.agents.lead); })).heard()).toEqual(["12:01 lead", "12:16 manager"]);
+  for (const who of ["doer", "reviewer", "lead"] as const) {
+    const w = await run(who), name = { doer: "bbbbbbb", reviewer: "eeeeeee", lead: "aaaaaaa" }[who];
+    expect([who, w.heard()]).toEqual([who, who === "lead" ? ["12:01 manager"] : ["12:01 lead", "12:16 manager"]]);
+    for (const x of w.words()) expect(x).toContain(`agent ${name} has a turn that does not end, and wrote nothing since 10:01 UTC`);
+    if (who === "lead") expect(w.words()[0]).toContain("Its lead could not be told: its turn does not end, and it wrote nothing since 10:01 UTC");
+  }
+  // a change, or a line of it, says that it lives
+  expect((await run("reviewer", (w, a, m) => { if (m % 60 === 0) w.works(a); })).heard()).toEqual([]);
+  expect((await run("reviewer", (w, a, m) => { if (m % 90 === 0) w.lead(note("a", "I read"), "paseo-" + a.id.slice(0, 7)); })).heard()).toEqual([]);
+}, 30_000);
+
+test("the daemon's row says when the turn that runs began", async () => {
+  const row = async (activeTurn: object | null) => (await portOn({ fetchAgents: async () => ({ entries: [{ agent: { id: DOER, status: "running", labels: {}, cwd: "/", createdAt: "", activeTurn } }], pageInfo: {} }) }).agents("all"))[0]!.activeTurnAt;
+  expect([await row({ turnId: "t", startedAt: "2026-12-31T10:01:00.000Z" }), await row({ turnId: "t", startedAt: null }), await row(null)]).toEqual(["2026-12-31T10:01:00.000Z", undefined, undefined]);
+});
+
+test("a lead that works for half an hour: the ready mark reaches it when it rests, and the manager comes 15 minutes after its check, not before", async () => {
+  const w = await night((s, x) => { if (s < 80 * 60) x.works(x.agents.lead); else if (s === 80 * 60) x.rests(x.agents.lead); }, 105 * 60);
+  expect(w.heard().filter((x) => x < "11:21" || !x.endsWith("report"))).toEqual(["11:20 lead report", "11:25 lead", "11:35 lead", "11:40 manager"]);
+});
+
+test("reports that never stop coming: the first one waits 2 minutes at most", async () => {
+  const w = await taken();
+  for (let s = 0; s <= 300; s += 10) { w.works(w.agents.doer); if (s >= 60 && s % 20 === 0) w.doer(note("a", "report: step " + s)); await w.look(s); }
+  expect(w.heard()[0]).toBe("10:02 lead report");
+});
+
+test("a word on ready work says nothing of work that stands still: when the doer stops on its other leg, the manager hears that too", async () => {
+  const w = await taken(); w.lead(leg("b", "next"));
+  await w.run(1, 90, (m) => {
+    if (m < 40) w.works(w.agents.doer); else if (m === 40) w.rests(w.agents.doer);
+    if (m === 1) { w.doer(leg("a", "now", "ready for check deadbeef")); w.doer(leg("b", "now")); w.lead(leg("b", "now", "go on")); }
+    if (m === 10 || m === 20 || m === 30) w.doer(note("b", "a fact"));
+  });
+  expect(w.heard()).toEqual(["10:02 lead report", "10:16 lead", "10:31 manager", "10:40 lead recovery", "11:10 manager"]);
 });

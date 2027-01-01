@@ -265,6 +265,8 @@ export interface PortAgent {
   /** when the last user message came (Paseo's lastUserMessageAt) */
   lastUserMessageAt?: string;
   activeTurnId?: string;
+  /** when the turn that runs began; a message of another agent starts one and does not change lastUserMessageAt */
+  activeTurnAt?: string;
   /** the input tokens of its last turn (Paseo's lastUsage.inputTokens): Codex's context size when it gives no other; for
    *  Claude a sum over the turn without cache reads, never a context size */
   inputTokens?: number;
