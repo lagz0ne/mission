@@ -179,6 +179,25 @@ test("owner: where the last read of agents listed an id; a host that did not ans
   expect(many.owner("a-home")).toBeUndefined();
   await many.port.agents("ls");
   expect(["a-home", "a-b", "a-c", "x"].map((id) => many.owner(id))).toEqual(["home", "srv-b", undefined, undefined]);
+  // a host's agent that the home shows too: the home's copy is the one shown and written to, and the host is still known
+  const both = manyPort(one(["a-b"]), [{ name: "host b", port: one(["a-b"]), strict: false, serverId: "srv-b" }]);
+  await both.port.agents("all");
+  expect([both.owner("a-b"), both.linked("a-b"), many.linked("a-b"), many.linked("a-home")]).toEqual(["home", "srv-b", "srv-b", undefined]);
+});
+
+test("missionPort: a remembered host is asked when the config still knows it, and only then", async () => {
+  const t = three();
+  try {
+    const configFile = join(t.dir, "config.json"), asked: string[][] = [];
+    writeFileSync(configFile, JSON.stringify({ hosts: { b: { serverId: "srv_b" } } }));
+    const open = {
+      daemons: async () => ({ port: t.H, close: async () => {}, alive: () => true, double: false, daemons: { home: t.H, owner: () => "home" as const } }),
+      hosts: async (_cfg: unknown, _env: unknown, o: { also?: string[] }) => { asked.push(o.also ?? []); return { active: (p: PaseoPort) => p, members: [], offline: [], missed: [], close: async () => {} }; },
+    };
+    const got = await missionPort({} as never, "", {}, { ledgerDir: t.dir, configFile, argv: [], also: ["srv_owed"], remembered: ["srv_b", "srv_forgot"], open: open as never });
+    if ("refused" in got) throw new Error(got.refused);
+    expect([asked, got.knows("srv_b"), got.knows("srv_forgot")]).toEqual([[["srv_owed", "srv_b"]], true, false]);
+  } finally { t.done(); }
 });
 
 test("workspacePort: the daemon that holds a workspace, also through a member that is several daemons", async () => {

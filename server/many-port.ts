@@ -17,7 +17,7 @@ export type HostWorktree = WorktreeRequest & { host?: string };
 
 /** owner: the daemon the last read of agents listed an id on: "home", or a member's serverId (else its name); undefined
  *  when no read listed it (a member that did not answer lists none). */
-export interface Many { port: PaseoPort; offline: () => string[]; owner: (id: string) => string | undefined }
+export interface Many { port: PaseoPort; offline: () => string[]; owner: (id: string) => string | undefined; linked: (id: string) => string | undefined }
 
 /** The port with the hosts whose link did not open (by name): they are in no list of it, so silent names them too. */
 export const withUnopened = (p: PaseoPort, names: readonly string[]): PaseoPort =>
@@ -28,6 +28,8 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
   const members = [...given], all: PaseoPort[] = [home, ...members.map((m) => m.port)];
   const memberOf = new Map<PaseoPort, Member>(members.map((m) => [m.port, m]));
   const down = new Set<string>();
+  // each agent a host listed, also one that the home shows too: an id is one host's for good
+  const linkedAt = new Map<string, string>();
   const agentsAt = new Map<string, PaseoPort>(), spacesAt = new Map<string, PaseoPort>(), plansAt = new Map<string, PaseoPort>(), termsAt = new Map<string, PaseoPort>();
   const named = (m: Member, err: unknown): Error => new Error(`${m.name}: ${err instanceof Error ? err.message : String(err)}`);
   /** one list of each daemon: a strict member's failure fails the read, a host's gives none and marks it offline */
@@ -82,6 +84,7 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
       // one agent can come from two members: the home lists it through its link to a host, and another member is that
       // host's own daemon (--host smith from smith's home). Keep it once, as the first member gives it (the home first).
       const groups = await read(agentsAt, (p) => p.agents(view));
+      members.forEach((m, i) => { if (m.serverId) for (const { id } of groups[i + 1] ?? []) linkedAt.set(id, m.serverId); });
       // A merged display can prefer home. Management needs a single source in a complete roster.
       if (view === "all") {
         uniquelyLocal.clear();
@@ -179,10 +182,12 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     const m = memberOf.get(p);
     return m ? (m.serverId ?? m.name) : undefined;
   };
-  if (!all.some((p) => p.openTerminal)) return { port, offline, owner };
+  const linked = (id: string): string | undefined => linkedAt.get(id);
+  if (!all.some((p) => p.openTerminal)) return { port, offline, owner, linked };
   return {
     offline,
     owner,
+    linked,
     port: {
       ...port,
       // a terminal opens on the daemon of its workspace; following and killing it go to the daemon that opened it

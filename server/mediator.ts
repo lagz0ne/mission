@@ -101,14 +101,15 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
 
 /** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
  *  machine; hosts, each host in it by its serverId. */
-export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; tokened: (serverId: string) => boolean; close: () => Promise<void>; hostOf?: (serverId: string) => string | undefined; isHost?: (name: string) => boolean; leadHosts?: (mission: string) => readonly string[] }
+export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; tokened: (serverId: string) => boolean; close: () => Promise<void>; hostOf?: (serverId: string) => string | undefined; isHost?: (name: string) => boolean; leadHosts?: (mission: string) => readonly string[]; linked?: (id: string) => string | undefined; knows?: (serverId: string) => boolean }
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */
   cfg: () => { mediator?: string };
   /** the daemons to find a lead on, opened at each look: the home's, the other of this machine and each host with a lead,
-   *  as mission send reads them (cmds/mission.ts gives server/mission-port.ts); also: the hosts unfinished deliveries name */
-  port: (also: string[]) => Promise<MailPort>;
+   *  as mission send reads them (cmds/mission.ts gives server/mission-port.ts); also: the hosts unfinished deliveries name;
+   *  remembered: those where the goal loop last saw a builder or a lead, asked when the config still knows them */
+  port: (also: string[], remembered: string[]) => Promise<MailPort>;
   say?: (line: string) => void;
   now?: () => number;
   everyMs?: number;
@@ -188,7 +189,8 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     // the port and the list of agents, once a look: a failure of either is said for each receiver it holds, not tried again
     let opening: Promise<MailPort> | null = null, all: Promise<PortAgent[]> | null = null, sent = 0;
     let also: string[] = [];
-    const open = (): Promise<MailPort> => (opening ??= o.port(also));
+    const remembered = new Set<string>();
+    const open = (): Promise<MailPort> => (opening ??= o.port(also, [...remembered]));
     // the one lead of a mission over all the daemons, as mission send finds it (src/mission/lead-cmds.ts lead.one): none, or
     // more than one, is no lead; why, when there is none. daemon: where the read of all listed it (its host's serverId, or
     // "local"); not known is no lead either: a guess would send its retries to the wrong daemon
@@ -292,6 +294,9 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
     for (const { file } of files) {
       try { for (const b of (await live.run(mediator.state, { input: grow(file) })).open) if (b.daemon && b.daemon !== "home" && b.daemon !== "beside" && !also.includes(b.daemon)) also = [...also, b.daemon]; }
       catch { /* the look of that receiver says it */ }
+    }
+    if (mode === "on") for (const { key, file } of files) {
+      try { grow(file); for (const h of silences.hosts(key, read.get(file)!.work)) remembered.add(h); } catch { /* the goal loop says it */ }
     }
     // a receiver whose ledger is gone: its failure is forgotten, so it is said again if the ledger comes back
     for (const k of told.keys()) if (!files.some((f) => f.key === k)) told.delete(k);

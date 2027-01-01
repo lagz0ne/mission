@@ -10,6 +10,7 @@ import { keepMail } from "../server/mediator.ts";
 import { markId } from "../server/review-watch.ts";
 import { requestFile, requestIdOf, requestText } from "../shared/move-request.ts";
 import { transition } from "../shared/review.ts";
+import { type Many, manyPort } from "../server/many-port.ts";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
 
 const roots: string[] = [];
@@ -27,7 +28,7 @@ function world(before: (w: { lead: Put; doer: Put; two: Put }) => void = () => {
     labels: { role, project: "p", mission }, metadata: { mission: { role, key: "p/" + mission } } });
   const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), two = agent(TWO, "doer"), boss = agent(BOSS, "lead", "reporter");
   const names: Record<string, string> = { [LEAD]: "lead", [DOER]: "doer", [BOSS]: "manager" };
-  const f = { rows: [lead, doer, two, boss], lost: false, chat: new Set<string>(), silent: [] as string[], at: {} as Record<string, string>, tokens: [] as string[], opens: 0, lists: 0, mode: "on", listed: () => {}, refuse: (_: string): boolean => false, up: true }, sent: { to: string; at: string; text: string; id: string }[] = [], said: string[] = [];
+  const f = { rows: [lead, doer, two, boss], lost: false, chat: new Set<string>(), silent: [] as string[], at: {} as Record<string, string>, tokens: [] as string[], only: null as string[] | null, unknown: [] as string[], through: null as ((home: PaseoPort) => Many) | null, opens: 0, lists: 0, mode: "on", listed: () => {}, refuse: (_: string): boolean => false, up: true }, sent: { to: string; at: string; text: string; id: string }[] = [], said: string[] = [];
   const port = { agents: async () => { f.lists++; f.listed(); return structuredClone(f.rows); }, silent: async () => f.silent, messageSeen: async (_: string, one: string) => f.chat.has(one),
     send: async (to: string, text: string, how: { messageId: string; from: string; steer: boolean }) => {
       // no word of the loop breaks into a turn; the word to stop work on a cut leg does (review-watch.test.ts)
@@ -41,7 +42,14 @@ function world(before: (w: { lead: Put; doer: Put; two: Put }) => void = () => {
     } } as unknown as PaseoPort;
   let k: ReturnType<typeof keepMail> | undefined;
   const start = () => (k ??= keepMail({ cfg: () => ({ mediator: f.mode }), ledgerDir: dir, everyMs: 0, now: () => box.now, say: (l) => { said.push(l); },
-    port: async () => { f.opens++; if (!f.up) throw new Error("not ready"); return { port, owner: (id: string) => f.at[id] ?? "home", hostOf: (s: string) => s, isHost: (h: string) => !h.startsWith("the "), leadHosts: () => f.tokens, at: () => port, tokened: () => false, close: async () => {} }; } }));
+    port: async (_also: string[], remembered: string[] = []) => {
+      f.opens++; if (!f.up) throw new Error("not ready");
+      // the hosts that this look's port asks, by their serverIds: all, or those with a lead's token and those remembered
+      const knows = (s: string) => !f.unknown.includes(s), asked = f.only && new Set([...f.only, ...remembered.filter(knows)]), isHost = (h: string) => !h.startsWith("the ");
+      const many = f.through?.(port), seen = many?.port ?? (!asked ? port : { ...port, silent: async () => f.silent.filter((h) => !isHost(h) || asked.has(h)) });
+      return { port: seen, owner: (id: string) => many ? many.owner(id) : f.at[id] ?? "home", linked: many?.linked, knows, isHost: many ? (h: string) => h === "host x" : isHost,
+        hostOf: (s: string) => many ? (s === "x" ? "host x" : undefined) : !asked || asked.has(s) ? s : undefined, leadHosts: () => f.tokens, at: () => seen, tokened: () => false, close: async () => {} };
+    } }));
   const put = (who: string, role: "lead" | "doer"): Put => (change, by = "paseo-" + who.slice(0, 7)) => {
     const batch = change.kind === "leg" || change.kind === "note" ? transition(lines, legs(lines), { ...change, by, t: iso() }, role, who, () => true, (why) => { throw new Error(why); }, true) : [{ ...change, t: iso(), by }];
     lines.push(...batch);
@@ -384,13 +392,49 @@ test("a builder that no host had when all answered counts as gone, also after a 
   expect(w.heard()).toEqual([at(13) + " lead recovery", at(30) + " manager"]);
 });
 
-test("a mission whose lead no look has seen keeps waiting for a silent host", async () => {
+test("a mission whose lead no look has seen waits for a silent host until every host answered, then only for one with its lead's token", async () => {
+  for (const [answered, tokens, waiting] of [[false, [], true], [true, [], false], [true, ["y"], true]] as const) {
+    const w = await taken();
+    w.f.rows = w.f.rows.filter((a) => a.id !== LEAD); w.f.tokens = [...tokens];
+    if (answered) await w.run(0, 1);
+    w.f.silent = ["y"];
+    await w.run(2, 40);
+    expect([answered, tokens, waits(w)]).toEqual([answered, tokens, waiting ? ["goal loop: p/s waits: y does not answer"] : []]);
+  }
+});
+
+test("a builder that this machine shows a copy of is its host's: when the link is lost, nobody is told", async () => {
   const w = await taken();
-  w.f.rows = w.f.rows.filter((a) => a.id !== LEAD);
+  let lost = false;
+  const host = { agents: async () => { if (lost) throw new Error("the link is lost"); return [structuredClone(w.agents.doer)]; } } as unknown as PaseoPort;
+  w.f.through = (home) => manyPort(home, [{ name: "host x", port: host, strict: false, serverId: "x" }]);
   await w.run(0, 1);
-  w.f.silent = ["y"];
-  await w.run(2, 40);
-  expect([waits(w), w.heard().filter((x) => !x.endsWith("recovery"))]).toEqual([["goal loop: p/s waits: y does not answer"], []]);
+  // the copy goes with the link
+  lost = true; w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
+  await w.run(2, 60);
+  expect([waits(w), w.heard().filter((x) => !x.endsWith("recovery"))]).toEqual([["goal loop: p/s waits: host x does not answer"], []]);
+});
+
+test("a host where a builder was last seen is asked though no lead there has a token now; one the config forgot hides nothing", async () => {
+  for (const forgot of [false, true]) {
+    const w = await taken();
+    w.f.at = { [DOER]: "x" }; w.f.only = ["x"];
+    await w.run(0, 1);
+    w.f.only = []; w.f.unknown = forgot ? ["x"] : []; w.f.rows = w.f.rows.filter((a) => a.id !== DOER); w.f.silent = ["x"];
+    await w.run(2, 60);
+    expect([forgot, waits(w), w.heard().some((x) => x.endsWith("manager"))]).toEqual([forgot, forgot ? [] : ["goal loop: p/s waits: x does not answer"], forgot]);
+  }
+});
+
+test("a builder that its own host answered without is gone, though another host was silent then and its own is later", async () => {
+  const w = await taken();
+  w.f.at = { [DOER]: "x" };
+  await w.run(0, 1);
+  w.f.rows = w.f.rows.filter((a) => a.id !== DOER); w.f.silent = ["y"];
+  await w.run(2, 20);
+  w.f.silent = ["x"];
+  await w.run(21, 60);
+  expect([waits(w), w.heard().some((x) => x.endsWith("manager"))]).toEqual([[], true]);
 });
 
 test("a builder of this machine waits for no host, and for the other daemon here", async () => {
@@ -442,7 +486,8 @@ test("a builder that goes while its leg waits for a check is gone, though its ho
 
 test("a lead first seen while its mission waits is the one that is looked for later", async () => {
   const w = await taken(), next = { ...structuredClone(w.agents.lead), id: id("e") };
-  w.f.at = { [DOER]: "x", [next.id]: "y" };
+  // the old lead was on z, which is the silent one at the end
+  w.f.at = { [DOER]: "x", [LEAD]: "z", [next.id]: "y" };
   await w.run(0, 1);
   w.f.rows = [next, ...w.f.rows.filter((a) => a.id !== LEAD && a.id !== DOER)]; w.f.silent = ["x"];
   await w.run(2, 20);

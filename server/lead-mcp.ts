@@ -501,7 +501,7 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
     },
     say: (l) => say("lead-mcp: " + l + "\n"),
   });
-  const mailer = mail ? keepMail({ ledgerDir, cfg: () => loadConfig(process.env, configFile), port: (also) => mailPort(mail, ledgerDir, configFile, also), say: (l) => say("lead-mcp: " + l + "\n") }) : null;
+  const mailer = mail ? keepMail({ ledgerDir, cfg: () => loadConfig(process.env, configFile), port: (also, remembered) => mailPort(mail, ledgerDir, configFile, also, remembered), say: (l) => say("lead-mcp: " + l + "\n") }) : null;
   // the moves that a person asked for (server/move-keeper.ts); with no such request it only looks for files. It needs no word in the config
   const moveCfg = () => { const c = loadConfig(process.env, configFile), home = paseoHome ?? c.paseoHome; return { ...c, configFile, ledgerDir, cacheDir: "", paseoHome: home, ...besideHomes(process.env, home) }; };
   const people = keepMoves({
@@ -542,10 +542,10 @@ export async function runLeadMcp(ledgerDir: string, configFile: string, port: nu
 export interface MailWhere { cfg: Parameters<typeof missionPort>[0]; besideHome: string; env: Record<string, string | undefined> }
 /** The mediator's port (server/mission-port.ts), opened at each look: a daemon beside the home that started since is in;
  *  one that runs but does not answer stops the look, as a lead there would not be seen. */
-async function mailPort(w: MailWhere, ledgerDir: string, configFile: string, also: string[]): Promise<import("./mission-port.ts").MissionPort> {
+async function mailPort(w: MailWhere, ledgerDir: string, configFile: string, also: string[], remembered: string[] = []): Promise<import("./mission-port.ts").MissionPort> {
   const [{ missionPort: open }, { running }] = await Promise.all([import("./mission-port.ts"), import("./daemon-port.ts")]);
   const other = w.env.PASEO_HOST || !running(w.besideHome) ? "" : w.besideHome;
-  const l = await open(w.cfg, other, w.env, { ledgerDir, configFile, argv: [], strict: true, also });
+  const l = await open(w.cfg, other, w.env, { ledgerDir, configFile, argv: [], strict: true, also, remembered });
   if ("refused" in l) throw new Error(l.refused);
   return l;
 }

@@ -144,7 +144,7 @@ export type Deaf = { why: string; until?: number };
  *  ready, readyUp: of each ready mark ("<leg> <time>") when the lead and when the manager heard of it.
  *  began: when each doer began to work; mute: of each doer the start of the silence that the lead heard of; rest, asked: when each agent at rest stopped, and the last message to it then; given: how many reports are dealt with.
  *  list: when its agents are read again at the latest, to find a turn that does not end.
- *  on: where each builder and lead of it was last listed: "" this machine, a host's serverId, NOWHERE: on no host when all answered. head: its lead as last seen. */
+ *  on: where each builder and lead of it was last listed: "" this machine, a host's serverId, NOWHERE: the host where it was answered without it. head: its lead as last seen. */
 export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number; hung?: number; list?: number; on?: Record<string, string>; head?: string }
 export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, legs: {}, began: {}, mute: {}, rest: {}, asked: {}, work: {}, did: {}, ready: {}, readyUp: {}, given });
 /** each: of every leg its last note or change, and when the lead was told of it, 0 for no receipt in this silence; deaf: why the lead can not be reached now. mute: the doers that work and write nothing, each with the start of its silence. ready: the ready marks it tells of.
@@ -295,15 +295,32 @@ function kept(raw: unknown): Saved | null {
       && x.marks.every((m) => typeof m?.key === "string" && num(m.since) && (m.mute === undefined || all(m.mute)) && (m.given === undefined || (Array.isArray(m.given) && num(...m.given))) && (m.words === undefined || (Array.isArray(m.words) && m.words.every((v) => typeof v?.leg === "string" && typeof v.what === "string" && num(v.at)))) && (m.ready === undefined || (Array.isArray(m.ready) && m.ready.every((v) => typeof v === "string")))));
   return ok ? s : null;
 }
-/** An agent that no host had at a look when every host answered. */
+/** An agent that is gone: every host that could hide it answered without it. */
 const NOWHERE = "-";
-/** Which silent hosts can hide this agent. was: where it was last listed; never listed: it may be on any of them. A host that is
- *  not in the port is not named, so nothing waits for it. */
-export function hides(was: string | undefined, silent: readonly string[], hostOf: (serverId: string) => string | undefined, isHost: (name: string) => boolean): string[] {
+/** Which silent hosts can hide this agent. was: where it was last listed; never listed: it may be on any of them. A host that was
+ *  not asked has not answered; one that the config does not know any more hides nothing. */
+export function hides(was: string | undefined, silent: readonly string[], port: MailPort): string[] {
   if (was === undefined) return [...silent];
   if (was === NOWHERE) return [];
-  if (was === "") return silent.filter((h) => !isHost(h));
-  return silent.filter((h) => h === hostOf(was));
+  if (was === "") return silent.filter((h) => !port.isHost?.(h));
+  const name = port.hostOf?.(was);
+  if (name) return silent.filter((h) => h === name);
+  return port.knows?.(was) ? [`host ${was.slice(0, 12)}`] : [];
+}
+/** Keeps where a listed agent is: the linked host that lists it, also when this machine shows a copy. It is this machine's only
+ *  when no host that could have it is silent. */
+async function keepPlace(on: Record<string, string>, id: string, port: MailPort): Promise<void> {
+  const at = port.owner(id), host = port.linked?.(id) ?? (at === "home" || at === "beside" ? undefined : at);
+  if (host !== undefined) on[id] = host;
+  else if (at !== undefined && !hides(on[id], await port.port.silent?.(id) ?? [], port).length) on[id] = "";
+}
+/** The silent hosts that can hide this agent: none when it is listed. on keeps where it was listed, or that it is nowhere when
+ *  the host where it was answered without it, whatever else is silent. */
+async function seek(on: Record<string, string>, id: string, rows: readonly PortAgent[], port: MailPort): Promise<string[]> {
+  if (rows.some((a) => a.id === id)) { await keepPlace(on, id, port); return []; }
+  const may = hides(on[id], await port.port.silent?.(id) ?? [], port);
+  if (!may.length) on[id] = NOWHERE;
+  return may;
 }
 /** Paseo closes the chat of an agent that rests for an hour, and opens it for a message: a closed lead or manager can hear. */
 const HEARS = ["idle", "running", "closed"], THERE = [...HEARS, "error", "initializing"];
@@ -425,26 +442,18 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
       const silent = new Set<string>(), head = lead?.id ?? t.head ?? "";
       // where each was last listed is kept while a leg or the lead's place names it, also while that leg waits for a check
       const named = new Set([...[...w.legs.values()].map((l) => l.worker), head]), on = Object.fromEntries(Object.entries(t.on ?? {}).filter(([id]) => named.has(id)));
-      for (const a of roster) if (named.has(a.id)) { const at = port.owner(a.id); if (at !== undefined) on[a.id] = at === "home" || at === "beside" ? "" : at; }
-      const isHost = (h: string): boolean => port.isHost?.(h) ?? false;
-      /** the silent hosts, and of them those that can hide this one; that it is nowhere when every host answers is kept */
-      const seek = async (id: string): Promise<{ down: string[]; may: string[] }> => {
-        const listed = roster.some((a) => a.id === id), down = await port.port.silent?.(id) ?? [];
-        // a mission whose lead was never listed has no id to keep a place for
-        if (!listed && !down.length && id) on[id] = NOWHERE;
-        return { down, may: listed ? [] : hides(on[id], down, (s) => port.hostOf?.(s), isHost) };
-      };
+      for (const a of roster) if (named.has(a.id)) await keepPlace(on, a.id, port);
       // one that goes while its leg waits for a check is gone too, but only the builder of a leg that is built can hold the mission
       const builds = new Set(building.map((l) => l.worker));
       for (const id of new Set([...w.legs.values()].filter((l) => OPEN.has(l.state) && l.worker !== "").map((l) => l.worker))) {
-        if (roster.some((a) => a.id === id)) continue;
-        const { may } = await seek(id);
+        const may = await seek(on, id, roster, port);
         if (builds.has(id)) for (const h of may) silent.add(h);
       }
       if (!leads.length) {
         // a lead started anew may be where no look has seen it: on this machine, or on a host with a lead's token of this mission
-        const held = new Set((port.leadHosts?.(key) ?? []).map((s) => port.hostOf?.(s))), { down, may } = await seek(head);
-        for (const h of down) if (may.includes(h) || !isHost(h) || held.has(h)) silent.add(h);
+        const held = new Set((port.leadHosts?.(key) ?? []).map((s) => port.hostOf?.(s)));
+        for (const h of await seek(on, head, roster, port)) silent.add(h);
+        for (const h of await port.port.silent?.(head) ?? []) if (!port.isHost?.(h) || held.has(h)) silent.add(h);
       } else if (lead && !port.at(port.owner(lead.id) ?? "")) silent.add("the host of its lead");
       Object.assign(t, { on, ...(head ? { head } : {}) });
       if (silent.size) { once("away " + key, `${key} waits: ${[...silent].join(", ")} does not answer`); gone.delete(key); continue; }
@@ -526,5 +535,12 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
   };
   /** A report with this mark is on its way: it has no answer yet. */
   const going = (key: string, mark: Brought): boolean => load().out.some((x) => x.key === key && x.marks.some((m) => m.words?.some((v) => v.leg === mark.leg && v.what === mark.what && v.at === mark.at)));
-  return Object.assign(look, { going });
+  /** The hosts where a builder or the lead of an open leg was listed: the port asks them, also with no lead's token there. */
+  const hosts = (key: string, w: Work): string[] => {
+    const t = load().missions[key], ids = new Set([...w.legs.values()].filter((l) => OPEN.has(l.state)).map((l) => l.worker));
+    if (w.retired || !ids.size) return [];
+    ids.add(t?.head ?? "");
+    return Object.entries(t?.on ?? {}).flatMap(([id, at]) => (ids.has(id) && at !== "" && at !== NOWHERE ? [at] : []));
+  };
+  return Object.assign(look, { going, hosts });
 }
