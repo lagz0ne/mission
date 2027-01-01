@@ -16,11 +16,12 @@ import type { PaseoPort } from "./core/port.ts";
 import { STAMP } from "./stamp.ts";
 
 /** Both ends say this first. Ends that differ do not talk: the bin then works alone. A new method is a new version: a
- *  plugin from before it answers "no such call". 7: creation. 8: silent. 9: startsOnce. */
-export const VERSION = 9;
+ *  plugin from before it answers "no such call". 7: creation. 8: silent. 9: startsOnce.
+ *  10: providers, and providers and providerModels by the workspace that is said. */
+export const VERSION = 10;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
-const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "providerModels", "run", "startsOnce", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
+const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "providers", "providerModels", "run", "startsOnce", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
   "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent", "silent"];
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */

@@ -170,7 +170,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     // on a host the doer runs on its lead's login: that is a pick too, so the config's word stays what was asked
     const word = r.model ?? choice?.row?.model ?? c.doer ?? c.lead, home0 = at.far ? at.open.find((x) => x.id === "home")?.port : undefined;
     const wants: Wanted = { provider: word, ...(c.doerOnly?.[word.split("/")[0] ?? ""] ? {} : { mode: r.mode ?? choice?.row?.mode ?? c.doerMode ?? (c.doerModes ?? DOER_MODES)[0] ?? "auto" }),
-      ...(r.model !== null ? { named: true } : {}), ...(r.mode !== null ? { modeNamed: true } : {}), ...(home0 && word.split("/")[0] !== own.split("/")[0] ? { from: home0 } : {}) };
+      ...(r.model !== null ? { named: true } : {}), ...(r.mode !== null ? { modeNamed: true } : {}), ...(home0 ? { from: home0, leads: own.split("/")[0] ?? "" } : {}) };
     if (choice?.start) return { ...choice.start, said: [roleSays("doer", choice.why, choice.start.provider)], asked: wants };
     if (choice?.why) say(w.key + ": " + roleSays("doer", choice.why));
     const provider = r.model ?? (own || (c.doer ?? c.lead)), account = provider.split("/")[0]!, cap = c.doerModes ?? DOER_MODES;

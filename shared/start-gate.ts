@@ -5,7 +5,7 @@ import { knownHarness, rootOf } from "./provider-mode.ts";
 type Bases = Record<string, string> | undefined;
 
 export interface GatePort {
-  providers?(): Promise<string[]>;
+  providers?(workspace?: string): Promise<string[]>;
   /** workspace: a port that holds several daemons (the plugin's socket) reads the one that has it */
   providerBases?(workspace?: string): Promise<Record<string, string>>;
   moveModels?(provider: string, cwd: string): Promise<{ id: string; names: string[] }[]>;
@@ -26,6 +26,8 @@ export interface Wanted {
   modeNamed?: boolean;
   /** set when the login is a name of another daemon than the one that runs the start: that daemon */
   from?: GatePort;
+  /** the login the mission's lead runs on, on the daemon that runs the start: that name works there */
+  leads?: string;
 }
 
 export interface Start {
@@ -50,11 +52,11 @@ const basesOf = async (port: GatePort, workspace?: string): Promise<Bases> => po
 /** "" when the start may go; else what was wanted, what would have run, why not, and the one next step. */
 export async function startGate({ role, wanted, run, on, workspace, dir }: Start): Promise<string> {
   const [login, model] = split(run.provider), [asked, askedModel] = split(wanted.provider), mode = run.mode ?? "";
-  const [have, bases, there] = await Promise.all([on.providers?.().catch(() => null), basesOf(on, workspace), wanted.from ? basesOf(wanted.from) : undefined]);
+  const [have, bases, there] = await Promise.all([on.providers?.(workspace).catch(() => null), basesOf(on, workspace), wanted.from ? basesOf(wanted.from) : undefined]);
   const kind = kindOf(login, bases), askedKind = kindOf(asked, wanted.from ? there : bases);
-  // a name alone does not make a login of another daemon the wanted one: not one whose kind does not read there, or reads
-  // as another than where the name is meant. The caller's own word does
-  const moved = login !== asked || (!!wanted.from && !wanted.named && (kind === null || (askedKind !== null && kind !== askedKind)));
+  // a name alone does not make a login of another daemon the wanted one: not one whose kind reads as another there than
+  // where the name is meant, nor one whose kind does not read there unless the lead runs on it. The caller's own word does
+  const moved = login !== asked || (!!wanted.from && !wanted.named && (kind === null ? login !== wanted.leads : askedKind !== null && kind !== askedKind));
 
   const lead = role === "lead" || role === "project chat";
   const no = (why: string, next: "model" | "mode"): string => {

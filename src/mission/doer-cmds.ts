@@ -766,14 +766,15 @@ export const doerStart = operation({
       }
       // what was asked for, before any pick: the flags, else the row of roleStarts, else the config's word
       // a doer on another host runs on its lead's login there: that is a pick too, so the config's word stays what was asked
-      const row = open ? roleStart(d.cfg, key, hand)?.row : choice?.row;
+      // a model given with the command takes no row of roleStarts (role-pick.ts), at a retry as at the first try
+      const row = !open ? choice?.row : f.model === undefined ? roleStart(d.cfg, key, hand)?.row : undefined;
       const word0 = f.model ?? row?.model ?? (reads ? word?.model : d.cfg.doer ?? d.cfg.lead);
       // only a start Paseo was already asked for has been judged: one that was cut before is judged as a new one
-      const meant: Wanted = open?.state === "starting" && open.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true }
+      const meant: Wanted = open?.state === "starting" && open.selected ? { provider: open.selected.provider, mode: open.selected.mode, named: true, ...(f.mode !== undefined ? { modeNamed: true } : {}) }
         : { provider: word0 ?? provider, ...(only ? {} : { mode: f.mode ?? row?.mode ?? (reads ? word?.mode : d.cfg.doerMode) ?? cap[0] ?? "auto" }),
           ...(f.model !== undefined || (reads && !row) ? { named: true } : {}), ...(f.mode !== undefined ? { modeNamed: true } : {}),
-          // a name of this machine's config or command, for a start on another: the lead's own login is a name there
-          ...(far !== null && (reads || f.model !== undefined || word0?.split("/")[0] !== leadsOwn.split("/")[0]) ? { from: await d.paseo.get().open() } : {}) };
+          // a name of this machine's config or command, for a start on another
+          ...(far !== null ? { from: await d.paseo.get().open(), ...(reads ? {} : { leads: leadsOwn.split("/")[0] ?? "" }) } : {}) };
       const refused = await startGate({ role: hand, wanted: meant, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
       if (refused !== "") throw new Die(refused);
       checkRegistration();

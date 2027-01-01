@@ -384,7 +384,7 @@ export interface PaseoPort {
    *  on the account's cheapest model and lowest thinking, labelled role=heartbeat, account and owner (the controller that keeps it); gives its id */
   heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string; owner: string }): Promise<string>;
   /** the providers the daemon has turned on (Paseo's providers snapshot): the accounts a lead there can move to */
-  providers?(): Promise<string[]>;
+  providers?(workspace?: string): Promise<string[]>;
   /** Profile bases on the daemon that owns this exact agent. */
   agentProviderBases?(id: string): Promise<Record<string, string>>;
   /** the base each provider of the daemon's config builds on (its "extends": a profile like claude-longterm is "claude") */

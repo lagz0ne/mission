@@ -55,6 +55,8 @@ const ROWS: Row[] = [
   { name: "a reviewer word whose name is another kind there", role: "reviewer", wanted: want("codex-b/opus", "auto", { named: true, from: daemon({ bases: { "codex-b": "codex" } }) }), run: ["codex-b/opus", "auto"], says: "a reviewer does not change kind" },
   { name: "the same name on another daemon, of another kind", wanted: want("codex-b/astra", "auto", { from: daemon({ bases: { "codex-b": "codex" } }) }), run: ["codex-b/astra", "auto-review"], says: "codex-b does not list the model astra" },
   { name: "the same name on another daemon, where nothing reads", wanted: want("codex-b/astra", "auto", { from: blind }), run: ["codex-b/astra", "auto"], on: blind, says: "do not read there" },
+  { name: "the lead runs on that name there, of another kind than at home, and its models do not read", wanted: want("claude-b/sonnet", "auto", { from: daemon({ bases: { "claude-b": "codex" } }), leads: "claude-b" }), run: ["claude-b/sonnet", "auto"], on: daemon({ lists: null, logins: ["claude-b"] }), says: "do not read there" },
+  { name: "the lead runs on that name there, and nothing reads", wanted: want("work/opus", "auto", { from: blind, leads: "work" }), run: ["work/opus", "auto"], on: blind, says: "" },
   { name: "that name, said by the caller", wanted: want("codex-b/astra", "auto", { from: blind, named: true }), run: ["codex-b/astra", "auto"], on: blind, says: "" },
 ];
 
