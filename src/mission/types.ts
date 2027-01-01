@@ -387,7 +387,7 @@ export interface PaseoPort {
   /** keys to a terminal, as text */
   typeTerminal?(id: string, data: string): Promise<void>;
   /** each account's usage, as the daemon reports it (Paseo's listProviderUsage); only a port on a daemon has it */
-  usage?(): Promise<PortUsage[]>;
+  usage?(pick?: boolean): Promise<PortUsage[]>;
   /** starts the heartbeat chat of an account (server/heartbeat.ts): a background agent in a background workspace on dir,
    *  on the account's cheapest model and lowest thinking, labelled role=heartbeat, account and owner (the controller that keeps it); gives its id */
   heartbeat?(h: { account: string; model: string; thinking: string; dir: string; prompt: string; owner: string }): Promise<string>;
@@ -428,7 +428,7 @@ export interface PaseoPort {
   /** The visible tail, oldest first. Only a whole page can prove the last switch. */
   timeline?(agentId: string, limit: number): Promise<{ entries: PortTimelineItem[]; whole: boolean }>;
   /** the mode ids of each of these providers, as the daemon lists them (empty: none known) */
-  providerModes?(providers: string[]): Promise<Record<string, string[]>>;
+  providerModes?(providers: string[], pick?: boolean): Promise<Record<string, string[]>>;
   /** the models a provider can start in a folder, or why it cannot say */
   providerModels?(provider: string, cwd: string, workspace?: string): Promise<{ id: string; label: string; names?: string[] }[]>;
   /** the daemon of a host (its serverId), as one port: its accounts, usage and agents (a start there picks the account

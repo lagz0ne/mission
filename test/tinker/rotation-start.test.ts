@@ -239,7 +239,8 @@ test("a daemon whose config never answers: no lead after 15 s, and nothing is ma
 
 test("a read of a rotation start with no answer stops it: no lead goes to the account that is at 99 %", async () => {
   const lose: Record<string, (port: PaseoPort) => void> = {
-    usage: (port) => { port.usage = noAnswer; },
+    // only a pick's read of the usage says that it had no answer (server/profile-usage.ts)
+    usage: (port) => { port.usage = async (pick) => (pick ? noAnswer() : []); },
     // only the pick's read: the command reads the agents before it too
     agents: (port) => { const agents = port.agents, bases = port.providerBases; let picking = false; port.providerBases = async () => { picking = true; return (await bases?.()) ?? {}; }; port.agents = async (mode) => (picking ? noAnswer() : agents(mode)); },
     logins: (port) => { port.providers = noAnswer; },

@@ -5,6 +5,7 @@ import { modelOffers, profileThinking, selectable } from "../shared/role-default
 import { loginReading, profileUsage, windowsOf } from "./profile-usage.ts";
 import { tokenKeys } from "./token-room.ts";
 import { BeforeCreate, OldHost } from "../shared/home-launch.ts";
+import { noAnswer } from "../shared/no-answer.ts";
 import { soon } from "../shared/start-gate.ts";
 // The port to Paseo over a connection to the daemon, the way the paseo CLI makes one. The bin opens it only for a
 // command that needs Paseo, and only once for a call. The plugin keeps one open: the API a plugin gets from Paseo has
@@ -417,9 +418,9 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       });
     }),
     // the list names a harness, not a profile: with two of one harness each has the reading of an agent of its own (server/profile-usage.ts)
-    usage: () => as("Failed to list provider usage", async () =>
+    usage: (pick) => as("Failed to list provider usage", async () =>
       profileUsage(c, ((await c.listProviderUsage()).providers ?? []).map((p: any) => ({ id: p.providerId, status: p.status, error: p.error ?? "", windows: windowsOf(p.windows) })), {
-        agents: async () => (await pages((page) => c.fetchAgents({ filter: { includeBackground: true }, page }))).map((e) => e.agent), ...(unread ? { unread } : {}) })),
+        agents: async () => (await pages((page) => c.fetchAgents({ filter: { includeBackground: true }, page }))).map((e) => e.agent), ...(unread ? { unread } : {}), ...(pick ? { pick } : {}) })),
     providers: () => as("Failed to list providers", async () =>
       ((await c.getProvidersSnapshot({})).entries ?? []).filter((e: any) => e.enabled !== false).map((e: any) => String(e.provider))),
     // each provider's base in the daemon's config ("extends"): a profile account of claude is claude (idle compaction)
@@ -533,8 +534,9 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
       return (await pickable(provider, cwd)).map((m: any) => ({ id: String(m?.id ?? ""), names: (m?.aliases ?? []).map(String), efforts: (m?.thinkingOptions ?? []).map((o: any) => String(o?.id ?? "")) }));
     }),
     // a move to another harness keeps the lead's mode only where the target has it (src/mission/accounts.ts planMoves)
-    providerModes: (providers) => as("Failed to list provider modes", async () => Object.fromEntries(await Promise.all(providers.map(async (p) => {
-      const r: any = await c.listProviderModes(p).catch(() => null);
+    providerModes: (providers, pick) => as("Failed to list provider modes", async () => Object.fromEntries(await Promise.all(providers.map(async (p) => {
+      // for a pick of an account no answer stays one; else the login has no modes
+      const r: any = await c.listProviderModes(p).catch((e: unknown) => { if (pick && noAnswer(e)) throw e; return null; });
       return [p, !r || r.error || !Array.isArray(r.modes) ? [] : r.modes.map((m: any) => String(m?.id ?? ""))];
     })))),
     providerModels: (provider, cwd) => as("Failed to list provider models", async () => { return (await pickable(provider, cwd)).map((m: any) => ({ id: String(m?.id ?? ""), label: String(m?.label ?? ""), ...(m?.aliases?.length ? { names: m.aliases.map(String) } : {}) })); }),

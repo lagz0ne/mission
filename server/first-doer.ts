@@ -20,6 +20,7 @@ import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
 import { limitCounts, sameModel, windowCounts } from "../shared/model-window.ts";
 import { NO_MODE } from "../shared/boxed-check.ts";
 import { isLayer } from "../shared/profile.ts";
+import { noAnswer, SILENT } from "../shared/no-answer.ts";
 import { doerMode, doerOnlyRefusal, guardSays } from "../shared/provider-mode.ts";
 import { doerWords } from "../shared/role-defaults.ts";
 import { startGate, type Wanted } from "../shared/start-gate.ts";
@@ -208,7 +209,9 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (have && !have.includes(account)) return no("account_out", `the account ${account} is not on this host, or is turned off there`);
     const model = provider.split("/").slice(1).join("/"), hit = layered ? undefined : o.models?.(lead.host).find((l) => l.id === account && sameModel(l.model ?? "", model));
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
-    const asked = now(), usage = layered ? [] : await port.usage?.().catch(() => []) ?? [];
+    // with rotation a usage read with no answer is not "room": the request waits (shared/no-answer.ts)
+    const asked = now(), usage = !layered && port.usage ? await port.usage(!!c.rotation).catch((e: unknown) => (c.rotation && noAnswer(e) ? null : [])) : [];
+    if (!usage) return { wait: { code: "lead_unconfirmed", message: SILENT } };
     // full now, or kept as full: the last that ends says until when. One with no reset time runs, one whose reset has passed is over
     const full = [...(usage.find((u) => u.id === account)?.windows ?? []).filter((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model) && !(Date.parse(x.resetsAt) <= now()))
       .map((x) => ({ until: Date.parse(x.resetsAt) || 0, says: x.id + (x.resetsAt ? ", back at " + x.resetsAt : "") })),
@@ -297,7 +300,11 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         if (!got.clear) return F.wait({ code: "launch_unknown", message: "a launch that was released may still run: no other is sent beside it" }, iso());
         const go = await plan(c, w, r, at).catch((e) => ({ wait: { code: "lead_unconfirmed", message: `the lead's daemon did not say what it can start: ${words(e)}` } }));
         if ("no" in go) { say(`${w.key} is blocked: ${go.no.message}`); return F.block(go.no, iso()); }
-        if ("wait" in go) return F.wait(go.wait, iso());
+        if ("wait" in go) {
+          // a silent daemon is said when it begins, not at each look
+          if (go.wait.message.endsWith(SILENT) && !r.reason?.message.endsWith(SILENT)) say(`${w.key}: ${SILENT}`);
+          return F.wait(go.wait, iso());
+        }
         for (const x of go.said) say(`${w.key}: ${x}`);
         // a profile takes no other model: none is named as the way on
         const refused = await startGate({ role: "doer", wanted: isLayer(go.provider) ? { ...go.asked, ways: { model: "change the assignment, or start it again" } } : go.asked, run: go, on: at.port, workspace: at.lead.workspaceId ?? "", dir: at.lead.cwd ?? c.projects[w.p] ?? "" });

@@ -6,7 +6,7 @@ import { doerWords } from "../../shared/role-defaults.ts";
 import { isLayer } from "../../shared/profile.ts";
 import { roleStart, rowModel, type StartRole } from "../../shared/role-starts.ts";
 import { fullOuts, heartbeatAnswers, heartbeatOuts, modelOuts, refusalOuts, roomsAt, turnLimits, type Limit } from "./accounts.ts";
-import { orElse, unlessSilent } from "./answer.ts";
+import { configAnswer, orElse, unlessSilent } from "./answer.ts";
 import { TAKES_SYSTEM } from "./place.ts";
 import { cfg, host } from "./deps.ts";
 import { assignedTo } from "./profile.ts";
@@ -60,9 +60,12 @@ export const rolePick = operation({
     // with rotation a read with no answer stops the start, as this pick changes account (src/mission/answer.ts)
     const or = c.rotation ? unlessSilent : orElse;
     const [have, reported, agents, bases] = await Promise.all([
-      target.providers?.().catch(or(null)), target.usage?.().catch(or(null)),
-      target.agents("all").catch(or([])), target.providerBases?.().catch(or(undefined)),
+      target.providers?.().catch(or(null)), target.usage?.(!!c.rotation).catch(or(null)),
+      // the config within the time a start gives it, with rotation or not
+      target.agents("all").catch(or([])), configAnswer(target),
     ]);
+    // that one answer serves the reads below: a later silence there would pass the row's login over for the usual one
+    const known = bases ? { providerBases: async () => bases } : target;
     if (!have) return { why: "Cannot read the login list" + fallback, row: asked };
     // The login kit names its assigned builders layer-<agent>. Discovery alone cannot select one.
     const accounts = c.rotation?.accounts ?? have.filter(id => !id.startsWith("layer-"));
@@ -86,20 +89,20 @@ export const rolePick = operation({
       if (id !== login && c.rotationStrategy?.fallback === "same-family-only" && (!family || providerFamily(id, bases) !== family)) continue;
       if (id !== login && unproven(login, id, { usage, now, bases, answered })) continue;
       if (role === "lead" && on !== "home" && on !== "" && !TAKES_SYSTEM.includes(rootOf(id, bases))) continue;
-      const models = await target.moveModels?.(id, cwd).catch(() => null);
+      const models = await target.moveModels?.(id, cwd).catch(or(null));
       const m = models?.find((x) => x.id === model) ?? models?.find((x) => x.names.includes(model));
       if (!m) { if (id === login) why = models ? id + " does not offer " + model : "Cannot read models for " + id; continue; }
       const room = d.roomsAt.run({ input: { usage, now, ids: [id], switchAt: rotation.switchAt, model: m.id, limits } })[0];
       if (room?.out) { if (id === login) why = id + " has no room"; continue; }
       const provider = id + "/" + m.id;
       const locks = role === "lead" ? c.roleLocks : undefined;
-      const own = role === "doer" ? await doerWords(c, provider, { effort: given?.effort ?? row.effort, mode: given?.mode ?? row.mode }, target, input.home) : undefined;
+      const own = role === "doer" ? await doerWords(c, provider, { effort: given?.effort ?? row.effort, mode: given?.mode ?? row.mode }, known, input.home) : undefined;
       const thinking = given?.effort ?? (locks?.effort ? c.thinking : row.effort) ?? own?.thinking ?? (role === "reviewer" ? c.reviewer?.effort : undefined) ?? c.thinking;
       const defaultMode = role === "lead" ? c.mode : role === "reviewer" ? c.reviewer?.mode : own?.firstMode;
       const firstMode = (locks?.mode ? c.mode : row.mode) ?? defaultMode ?? cap[0] ?? "auto";
-      const mode = role === "lead" ? await startMode(target, "", provider, firstMode)
-        : await doerMode(target, "", { provider, firstMode, explicit: given?.mode ?? undefined, cap, key }, (line) => { throw new Error(line); }).catch(() => undefined);
-      const modes = await target.providerModes?.([id]).catch(() => null);
+      const mode = role === "lead" ? await startMode(known, "", provider, firstMode)
+        : await doerMode(known, "", { provider, firstMode, explicit: given?.mode ?? undefined, cap, key }, (line) => { throw new Error(line); }).catch(() => undefined);
+      const modes = await target.providerModes?.([id], !!c.rotation).catch(or(null));
       if (!mode || !modes?.[id]?.includes(mode) || (m.efforts.length > 0 && !m.efforts.includes(thinking))) {
         if (id === login) why = id + " cannot use this effort or mode";
         continue;

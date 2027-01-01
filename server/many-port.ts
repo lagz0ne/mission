@@ -146,7 +146,7 @@ export function manyPort(home: PaseoPort, given: Member[]): Many {
     ...(home.providerEntries ? { providerEntries: () => home.providerEntries!() } : {}),
     ...(home.patchProviders ? { patchProviders: (x: { providers?: Record<string, unknown>; removeProviders?: string[] }) => home.patchProviders!(x) } : {}),
     ...(home.providerModels ? { providerModels: (p: string, cwd: string) => home.providerModels!(p, cwd) } : {}),
-    ...(home.usage ? { usage: () => home.usage?.() ?? Promise.resolve([]) } : {}),
+    ...(home.usage ? { usage: (pick?: boolean) => home.usage?.(pick) ?? Promise.resolve([]) } : {}),
     // Workspace IDs may overlap. Resolve permission profiles by the exact agent from the complete roster.
     agentProviderBases: async (id) => {
       const p = agentsAt.get(id);

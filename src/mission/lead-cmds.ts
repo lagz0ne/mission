@@ -316,7 +316,7 @@ export const spawnLead = operation({
     const T = rotate && P.workspacePort ? await P.workspacePort(w).catch(() => P) : P;
     // a read that gets no answer stops the start: the account it would pick may be the full one (src/mission/answer.ts)
     const [reported, agents, have] = rotate ? await Promise.all([
-      T.usage ? T.usage().catch(unlessSilent(null)) : null,
+      T.usage ? T.usage(true).catch(unlessSilent(null)) : null,
       T.agents("all").catch(unlessSilent<PortAgent[]>([])),
       // an empty list is a daemon with no account on: none is picked; a read that fails or none to read: not known
       T.providers ? T.providers().catch(unlessSilent(null)) : null,
@@ -763,7 +763,7 @@ export const hostStart = operation({
         const miss: string[] = [], now = clock.currentTimeMillis();
         if (!T) miss.push("its daemon");
         const [reported, agents, have] = T ? await Promise.all([
-          T.usage ? T.usage().catch((e: unknown) => { miss.push("its usage"); return unlessSilent(null)(e); }) : null,
+          T.usage ? T.usage(true).catch((e: unknown) => { miss.push("its usage"); return unlessSilent(null)(e); }) : null,
           T.agents("all").catch((e: unknown): PortAgent[] => { miss.push("its agents (the usage limits they stopped on)"); return unlessSilent<PortAgent[]>([])(e); }),
           T.providers?.().catch(unlessSilent(null)) ?? null,
         ]) : [null, [], null];

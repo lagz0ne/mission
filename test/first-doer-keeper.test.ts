@@ -984,15 +984,28 @@ test("the controller gives its first doer one agent-bound server without a lead 
   }
 });
 
-for (const place of BOTH) test(place + ": a scoped first doer whose usage read gets no answer waits, says nothing each look, and starts once the daemon answers", async () => {
+for (const place of BOTH) test(place + ": a scoped first doer whose usage read gets no answer waits, says it once, and starts once the daemon answers", async () => {
   const w = await world(place), usage = w.port(place).usage;
   w.cfg.rotation = { accounts: ["claude", "codex"], switchAt: 95 };
   w.cfg.roleStarts = { missions: { [KEY]: { doer: { model: "claude/opus" } } } };
   w.over[place] = { providerModes: async () => ({ claude: ["auto"] }), usage: () => Promise.reject(Object.assign(new Error("No response to provider.usage.list.request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" })) };
   for (let i = 0; i < 3; i++) { await w.look(); w.now += 60_000; }
   const s = await w.status();
-  expect([w.runs().length, s.state, s.reason.code, s.reason.message.includes("not started: the daemon's config does not read: try again in a minute"), w.said]).toEqual([0, "pending", "lead_unconfirmed", true, []]);
+  const silence = "not started: the daemon's config does not read: try again in a minute";
+  expect([w.runs().length, s.state, s.reason.code, s.reason.message.includes(silence), w.said]).toEqual([0, "pending", "lead_unconfirmed", true, ["first doer: " + KEY + ": " + silence]]);
   w.over[place] = { providerModes: async () => ({ claude: ["auto"] }), usage };
+  await w.look();
+  expect([w.runs().length, (await w.status()).state]).toEqual([1, "confirmed"]);
+});
+
+for (const place of BOTH) test(place + ": with rotation a first doer with no roleStarts waits on a usage read with no answer, says it once, and starts later", async () => {
+  const w = await world(place), usage = w.port(place).usage, silence = "not started: the daemon's config does not read: try again in a minute";
+  w.cfg.rotation = { accounts: ["claude", "codex"], switchAt: 95 };
+  w.over[place] = { usage: (pick) => (pick ? Promise.reject(Object.assign(new Error("No response to provider.usage.list.request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" })) : usage!()) };
+  for (let i = 0; i < 3; i++) { await w.look(); w.now += 60_000; }
+  const s = await w.status();
+  expect([w.runs().length, s.state, s.reason?.message, w.said]).toEqual([0, "pending", silence, ["first doer: " + KEY + ": " + silence]]);
+  w.over[place] = { usage };
   await w.look();
   expect([w.runs().length, (await w.status()).state]).toEqual([1, "confirmed"]);
 });

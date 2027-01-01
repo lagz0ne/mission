@@ -19,7 +19,8 @@ function daemon(o: { providers?: object; list?: object[]; agents?: Agent[]; queu
     listUsageReports: async (q: { agentId?: string }) => { asked.push(q.agentId ?? "all"); return { reports: await (o.says?.[q.agentId ?? ""]?.() ?? []) }; },
     ...o.more,
   }, false, (l) => lines.push(l));
-  return { asked, lines, read: async () => Object.fromEntries((await port.usage!()).map((u) => [u.id, u.status === "available" ? u.windows[0]?.usedPct : u.status + ": " + u.error])), list: () => port.usage!() };
+  const read = async (pick?: boolean) => Object.fromEntries((await port.usage!(pick)).map((u) => [u.id, u.status === "available" ? u.windows[0]?.usedPct : u.status + ": " + u.error]));
+  return { asked, lines, read, list: () => port.usage!(), port };
 }
 const A: Agent = { id: "a", provider: "claude" }, B: Agent = { id: "b", provider: "claude-b" }, both = { a: () => [full("claude", 4)], b: () => [full("claude", 97), full("codex", 50)] };
 
@@ -88,4 +89,25 @@ test("all are asked at once, and one that does not answer takes away its own rea
 test("the line in the log: once for a place, again when it changes or after an hour", () => {
   let at = 0; const said: string[] = [], say = sayChanged((l) => said.push(l), () => at);
   say("home", "x"); say("home", "x"); say("far", "x"); say("home", "y"); at = 3_599_999; say("home", "y"); expect(said).toEqual(["x", "x", "y"]); at = 3_600_000; say("home", "y"); expect(said.length).toBe(4);
+});
+
+// the client's words and code for a request with no answer
+const silent = async () => { throw Object.assign(new Error("No response to a_request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" }); };
+
+test("for a pick of an account, agents that give no answer are no answer, and one profile that gives none stays unknown", async () => {
+  for (const fetchAgents of [silent, () => new Promise(() => {})]) {
+    const d = daemon({ agents: [A, B], says: both, more: { fetchAgents } });
+    await expect(d.read(true)).rejects.toThrow("the daemon's config does not read");
+    // the app's page and the keepers ask with no such word: as before
+    expect(await d.read()).toEqual({});
+  }
+  expect(await daemon({ agents: [A, B], says: { ...both, b: silent } }).read(true)).toEqual({ claude: 4 });
+  expect(await daemon({ agents: [A, B], more: { fetchAgents: async () => { throw new Error("Unknown request"); } } }).read(true)).toEqual({});
+}, 30_000);
+
+test("for a pick, a mode list with no answer is no answer; else that login has no modes, as before", async () => {
+  const d = daemon({ more: { listProviderModes: silent } });
+  await expect(d.port.providerModes!(["claude"], true)).rejects.toThrow("No response");
+  expect(await d.port.providerModes!(["claude"])).toEqual({ claude: [] });
+  expect(await daemon({ more: { listProviderModes: async () => { throw new Error("Unknown request"); } } }).port.providerModes!(["claude"], true)).toEqual({ claude: [] });
 });

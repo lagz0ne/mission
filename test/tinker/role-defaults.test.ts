@@ -418,12 +418,45 @@ test("a doer start whose usage read gets no answer is refused with the start's s
   const w = world({ ...scoped, ...accounts("claude-b", "claude") });
   ok(await w.app(["start", "gamma/one"]));
   const usage = w.home.usage;
-  w.home.usage = () => Promise.reject(Object.assign(new Error("No response to provider.usage.list.request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" }));
+  w.home.usage = (pick) => (pick ? silent() : usage!());
   const ledger = () => { try { return readFileSync(join(w.led, "gamma", "one.jsonl"), "utf8"); } catch { return ""; } }, before = ledger();
   const r = await w.app(["doer", "start", "gamma/one", "build"]);
   expect([r.code, r.err.endsWith("mission: not started: the daemon's config does not read: try again in a minute\n")]).toEqual([1, true]);
   expect([w.runs().length, ledger()]).toEqual([1, before]);
   w.home.usage = usage;
+  ok(await w.app(["doer", "start", "gamma/one", "build"]));
+  expect(w.last()?.[0]).toBe("codex-b/model");
+});
+
+const SILENCE = "not started: the daemon's config does not read: try again in a minute";
+const silent = () => Promise.reject(Object.assign(new Error("No response to a_request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" }));
+/** gamma/one with a lead, then a daemon that changes: what a doer or a reviewer start says and runs */
+const later = async (twist: (home: PaseoPort) => void, hand: string[] = []) => {
+  const w = world({ ...scoped, ...accounts("claude-b", "claude") });
+  ok(await w.app(["start", "gamma/one"]));
+  twist(w.home);
+  const r = await w.app(["doer", "start", "gamma/one", "build", ...hand]);
+  return [r.code, r.err.endsWith("mission: " + SILENCE + "\n"), w.runs().length];
+};
+
+test("a doer or reviewer start whose model or mode list gets no answer does not go on to the default login", async () => {
+  for (const hand of [[], ["--reviewer"]]) {
+    expect(await later((home) => { home.moveModels = silent; }, hand)).toEqual([1, true, 1]);
+    expect(await later((home) => { const modes = home.providerModes!; home.providerModes = (ids, pick) => (pick ? silent() : modes(ids)); }, hand)).toEqual([1, true, 1]);
+  }
+}, 30_000);
+
+test("a reviewer start whose config never answers is refused after 15 s", async () => {
+  const from = Date.now();
+  expect(await later((home) => { home.providerBases = () => new Promise(() => {}); }, ["--reviewer"])).toEqual([1, true, 1]);
+  expect(Date.now() - from).toBeLessThan(25_000);
+}, 30_000);
+
+test("the role pick of a doer asks the config once: a later silence cannot pass the row's login over for the usual one", async () => {
+  const w = world({ ...scoped, ...accounts("claude-b", "claude") });
+  ok(await w.app(["start", "gamma/one"]));
+  let asked = 0;
+  w.home.providerBases = () => (asked++ === 0 ? Promise.resolve(BASES) : silent());
   ok(await w.app(["doer", "start", "gamma/one", "build"]));
   expect(w.last()?.[0]).toBe("codex-b/model");
 });

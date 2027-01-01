@@ -4,6 +4,7 @@
 // agent's own environment: its answer is the reading of the profile that the agent runs on. The account's name in it is not looked at.
 import { createHash } from "node:crypto";
 import type { PortUsage } from "mission-core/types.ts";
+import { noAnswer, silence } from "../shared/no-answer.ts";
 import { rootOf } from "../shared/provider-mode.ts";
 
 /** how long the reading of one profile may take, all of its steps */
@@ -65,7 +66,7 @@ export async function loginReading(c: any, id: string, harness: string, agents: 
 /** The usage list, each reading under the name of its profile. As Paseo gives it for a harness that has the one profile of its own name and
  *  one report. Else each profile, that one too, has the reading of an agent of its own, or none: a wrong one would be worse. unread: one line on those
  *  with none, by their names only. */
-export async function profileUsage(c: any, list: PortUsage[], o: { agents: () => Promise<Row[]>; ms?: number; unread?: (line: string) => void }): Promise<PortUsage[]> {
+export async function profileUsage(c: any, list: PortUsage[], o: { agents: () => Promise<Row[]>; ms?: number; unread?: (line: string) => void; pick?: boolean }): Promise<PortUsage[]> {
   if (list.length === 0 || !c.getDaemonConfig) return list;
   const providers: Record<string, any> = (await c.getDaemonConfig()).config?.providers ?? {};
   const bases = Object.fromEntries(Object.entries(providers).flatMap(([id, p]) => (typeof p?.extends === "string" ? [[id, p.extends]] : [])));
@@ -73,11 +74,14 @@ export async function profileUsage(c: any, list: PortUsage[], o: { agents: () =>
   const mixed = [...new Set(list.map((u) => u.id))].filter((h) => list.filter((u) => u.id === h).length > 1 || profiles(h).some((id) => id !== h));
   if (mixed.length === 0) return list;
 
-  const agents = o.agents().catch(() => null);
+  let heard = false;
+  const agents = o.agents().then((rows) => { heard = true; return rows; }, (e: unknown) => { heard = !noAnswer(e); return null; });
   const asked = await Promise.all(mixed.flatMap((h) => profiles(h).map(async (id): Promise<{ id: string; said: Answer }> => {
     const said = await timed(o.ms ?? QUESTION_MS, async (over) => { const all = await agents; return all ? ask(c, id, h, all, over) : "its agents do not read"; });
     return { id, said: typeof said === "string" ? said : usageOf(id, said) };
   })));
+  // for a pick of an account: no answer to the lookup they all share is no answer, not "no profile has a reading"
+  if (o.pick && !heard) throw silence();
   const none = asked.flatMap(({ id, said }) => (typeof said === "string" ? [id + " (" + said + ")"] : []));
   if (none.length > 0) o.unread?.("no usage reading for " + none.join(", "));
   return [...list.filter((u) => !mixed.includes(u.id)), ...asked.flatMap(({ said }) => (typeof said === "string" ? [] : [said]))];
