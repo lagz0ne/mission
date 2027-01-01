@@ -1,4 +1,4 @@
-import { checkedRun, missionChanged, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, keptText, missionChanged, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { posix } from "node:path";
 import { type Operation, operation } from "@tinkered/core";
@@ -344,7 +344,7 @@ export const cmdLeg = operation({
       after = v;
     }
     const f = d.lfile.run({ input: m }), lines = d.readLedger.run({ input: f }), all = d.legs.run({ input: lines });
-    if (txt === "") txt = all.filter((l) => l.leg === id).map((l) => t.S(l.text)).join("\n").replace(/\n+$/, "");
+    if (txt === "") txt = keptText(lines, id, state, all.filter((l) => l.leg === id).map((l) => t.S(l.text)).join("\n").replace(/\n+$/, ""));
     if (txt === "") throw new Die("give the text: what this leg is, short");
     if (after !== "" && !all.some((l) => l.leg === after)) throw new Die(`no leg ${after} on the road`);
     // waits (depth, 12-14, as beads' blocks): any legs on the road, never the leg itself, and no cycle

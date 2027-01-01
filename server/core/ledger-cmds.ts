@@ -1,4 +1,4 @@
-import { checkedRun, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
+import { checkedRun, keptText, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync } from "node:fs";
@@ -219,7 +219,7 @@ export async function cmdLeg(c: Ctx, a: string[]): Promise<void> {
     else die(`unknown: ${rest[i]}`);
   }
   const f = lfile(c, m), lines = readLedger(f), all = legs(lines);
-  if (text === "") text = all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n").replace(/\n+$/, "");
+  if (text === "") text = keptText(lines, id, state, all.filter((l) => l.leg === id).map((l) => S(l.text)).join("\n").replace(/\n+$/, ""));
   if (text === "") die("give the text: what this leg is, short");
   if (after !== "" && !all.some((l) => l.leg === after)) die(`no leg ${after} on the road`);
   if (waits !== undefined && waits !== "") { if (waits === id) die("a leg cannot wait on itself"); if (!all.some((l) => l.leg === waits)) die(`no leg ${waits} on the road`); }

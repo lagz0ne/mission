@@ -55,6 +55,13 @@ export function needsWatch(state: string, busy: boolean, blocked: boolean) {
 export const latest = (lines: readonly Line[], id: string) =>
   lines.findLast(x => x.kind === "leg" && x.leg === id);
 
+/** The text a leg keeps when none is given. A mark is a doer's report, not what the leg is: kept on a returned
+ *  leg it is read as the next report, and the doer can not take the leg. Its last own words go back on it.
+ *  A done line keeps the mark: it must name the ready SHA. */
+export const keptText = (lines: readonly Line[], id: string, state: string, text: string): string =>
+  state === "done" || !mark(text) ? text
+    : String(lines.findLast(l => l.kind === "leg" && l.leg === id && !mark(l.text))?.text ?? text);
+
 // Count only shipping marks. The cores can omit different unrelated ledger rows.
 export const shippingCount = (lines: readonly Line[]) =>
   lines.reduce((n, l) => n + Number(l.kind === "leg" && l.review === "shipping"), 0);

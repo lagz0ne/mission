@@ -141,6 +141,38 @@ test("an agent of the mission that is no doer (a helper) logs only; the lead and
   await ok("one-lead", ["leg", "proj/one", "e", "cut"]);
 });
 
+test("a returned leg: its doer takes it again, without a new text from the lead", async () => {
+  const last = () => lines("one").findLast((l) => l.kind === "leg" && l.leg === "r")!;
+  const seen = () => [last().state, last().review, last().text];
+  const prove = async (stream: string): Promise<void> => {
+    const proof = join(dir, stream);
+    await ok("one-doer", ["open", "proj/one", stream, "build it", "--leg", "r", "--check", `curl -sf file://${proof} >/dev/null`]);
+    writeFileSync(proof, "built");
+    await ok("one-doer", ["close", "proj/one", stream, "built"]);
+    await ok("one-doer", ["leg", "proj/one", "r", "now", "ready for check " + landed]);
+  };
+  await ok("one-lead", ["leg", "proj/one", "r", "next", "leg r"]);
+  await ok("one-doer", ["leg", "proj/one", "r", "now"]);
+  await prove("r.1");
+  await ok("one-lead", ["leg", "proj/one", "r", "next"]);
+  expect(seen()).toEqual(["next", "back", "leg r"]);
+  await ok("one-doer", ["leg", "proj/one", "r", "now"]);
+  expect(seen()).toEqual(["now", "building", "leg r"]);
+  await prove("r.2");
+  await ok("one-lead", ["leg", "proj/one", "r", "now"]);
+  expect(seen()).toEqual(["now", "building", "leg r"]);
+  // the last own words come back, not the first ones
+  await ok("one-lead", ["leg", "proj/one", "r", "next", "mend r"]);
+  await ok("one-doer", ["leg", "proj/one", "r", "now"]);
+  await prove("r.3");
+  await ok("one-lead", ["leg", "proj/one", "r", "next"]);
+  expect(seen()).toEqual(["next", "back", "mend r"]);
+  // a ledger that already holds the mark on a returned leg
+  await ok("one-lead", ["leg", "proj/one", "r", "next", "ready for check " + landed]);
+  await ok("one-doer", ["leg", "proj/one", "r", "now"]);
+  expect(seen()).toEqual(["now", "building", "mend r"]);
+});
+
 test("a solo lead (no doer, no Doer: line) keeps every work write, from its own shell: open, log, close, claim and free on a leg, note, now and done", async () => {
   // create/gym runs solo with build legs, by the human's word: its lead builds itself (the lead, 12-22 06:2x)
   for (const s of ["one-solo", "two-solo"]) {
