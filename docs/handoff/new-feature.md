@@ -28,12 +28,12 @@ After both reviews the human approved Q2 A on `mission/new-feature.build` at 202
 Written 2026-12-30 by d3919e12-e786-4ed8-908d-e845f65e29ea. Repo: `.` on `m-new-feature`.
 Mission page: `docs/handoff/new-feature.md` above. Leads so far: none before this lead. Do not resume prior leads.
 Doer: 97b956cf-87c4-45a4-b906-258f5bc319a5 (2027-01-01).
-Reviewer: e79b73bc-9755-444f-adda-fd1263c4c56a (2026-12-31).
+Reviewer: 19dcf41a-65ee-4f7f-9336-1c1f1d0cccef (2027-01-01).
 The human chose Opus high as doer. The human then said "Switch astra to fable": Fable high replaced Astra as reviewer.
 The first doer, 6c4a2cb1, was stopped on 2026-12-31 when its account was full. The new one is also Opus high.
 The Fable reviewer 52fbf4e2 was replaced for the same reason on 2026-12-31, by Fable high on another account.
 The human changed the setup on 2027-01-01 about 02:23 UTC, in the mission Project chat: "Use this setup for now - lead opus - pm astra - doers sonnet - reviewer astra".
-So the Opus doer d79efd0f was stopped on 2027-01-01 and a Sonnet doer, high, builds leg profiles. An Astra reviewer replaces the Fable one when the leg is ready.
+So the Opus doer d79efd0f was stopped on 2027-01-01 and a Sonnet doer, high, builds leg profiles. An Astra reviewer, high, replaced the Fable one the same day.
 Astra's review files are in the evidence folder named on leg block-state.
 
 ## Done
