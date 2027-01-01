@@ -177,7 +177,7 @@ export function portOn(c: any, localProfiles = false, unread?: (line: string) =>
     return all;
   };
   /** the words the paseo CLI puts before the reason of a failure */
-  const as = async <T>(what: string, call: () => Promise<T>): Promise<T> => { try { return await call(); } catch (err) { throw new Error(`${what}: ${(err as Error).message}`); } };
+  const as = async <T>(what: string, call: () => Promise<T>): Promise<T> => { try { return await call(); } catch (err) { throw new Error(`${what}: ${(err as Error).message}`, { cause: err }); } };
   const sender = ({ from, fromHost }: { from: string; fromHost?: string }) => {
     const f = c.getLastServerInfoMessage?.()?.features;
     if (from === "" || (f && (f.agentMessageProvenance !== true || (fromHost && f.agentMessageBatching !== true)))) return {};

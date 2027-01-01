@@ -66,7 +66,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   writeFileSync(join(stub, "logins"), "octo-user tok-octo\nghost\n");
   const env = { ...GIT_ENV, PATH: `${stub}:${process.env.PATH ?? ""}`, GH_STUB: join(stub, "logins") };
   const sh = (script: string, cwd: string, args: string[]) => { const r = spawnSync("sh", ["-c", script, "sh", ...args], { cwd, encoding: "utf8", env }); return { code: r.status, out: r.stdout + r.stderr }; };
-  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), ready: undefined as Host["ready"], bSpaces: () => {} };
+  const hooks = { afterPush: () => {}, beforePark: () => {}, release: null as null | (() => number), ready: undefined as Host["ready"], bSpaces: () => {}, cSilent: false };
   const open = async (_serverId: string, cwd: string, _workspaceId: string) => ({
     run: async (script: string, args: string[]) => (MIGRATE_SCRIPT.test(script) || script === ONLY_THERE ? sh(script, cwd, args) : { code: 0, out: "mission-shim-ok" }),
     close: async () => {},
@@ -85,7 +85,7 @@ async function world(dir: string, extra: Record<string, unknown> = {}) {
   } });
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port: manyPort(fakePort(homeState, NOW), [
     { name: "host hostb", port: { ...fakePort(bState, NOW), workspaces: async (v) => { hooks.bSpaces(); return fakePort(bState, NOW).workspaces(v); }, providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-b" },
-    { name: "host hostc", port: { ...fakePort(cState, NOW), providerBases: async () => ({ review: "codex" }) }, strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
+    { name: "host hostc", port: { ...fakePort(cState, NOW), providerBases: async () => (hooks.cSilent ? Promise.reject(Object.assign(new Error("No response to get_daemon_config_request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" })) : { review: "codex" }) }, strict: false, serverId: "srv-c" }]).port, close: async () => {} }) }) });
   const cfg = loadConfig({ HOME: join(dir, "home"), MISSION_CONFIG: cfgFile });
   const app = mission({ cfg: { ...cfg, cacheDir: join(dir, "cache"), configFile: cfgFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const scopeOf = () => createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
@@ -281,6 +281,27 @@ test("migrate: no handoff at the sha stops it before the cutover; a start on C t
   expect(ok.code).toBe(0);
   expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
   expect(W.held()).toBeDefined();
+}));
+
+test("migrate: a host whose daemon config does not answer gives B its lead back, says why once and says to migrate again", () => withWait0(async (dir) => {
+  const W = await world(dir);
+  expect((await W.run("start", "gamma/far", "--host", "hostb")).code).toBe(0);
+  const bLead = W.tokens()[0]?.agentId ?? "";
+  W.setAgents(W.bState, { status: "idle" });
+  W.hooks.cSilent = true;
+  const fail = await W.run("migrate", "gamma/far", "--host", "hostc");
+  const why = "not started: the daemon's config does not read: try again in a minute";
+  expect(fail.code).toBe(1);
+  expect(fail.out.split(why).length, fail.out).toBe(2);
+  expect(fail.out).toContain(`mission: the start on host hostc failed (${why}). The lead on host hostb goes on as before: its token works again, and its schedules run again. Migrate again when host hostc is fixed\n`);
+  expect(W.ledger()).toContain(`"text":"migrate failed; lead on host hostb resumed (the start on host hostc failed: ${why});`);
+  expect(W.tokens()).toEqual([expect.objectContaining({ agentId: bLead, serverId: "srv-b" })]);
+  expect(W.parked()).toEqual([]);
+  expect(loadState(W.cState).calls.filter((c) => c.op === "run")).toEqual([]);
+  // nothing comes again by itself: the same command, once the daemon answers
+  W.hooks.cSilent = false;
+  expect((await W.run("migrate", "gamma/far", "--host", "hostc")).code).toBe(0);
+  expect(W.tokens()).toEqual([expect.objectContaining({ serverId: "srv-c" })]);
 }));
 
 for (const action of ["migrate", "retire"]) test(`${action}: the same slug in another project keeps its lead, workspace, claims and schedules`, () => withWait0(async (dir) => {

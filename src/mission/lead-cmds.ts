@@ -41,6 +41,7 @@ import { holds } from "../../shared/move-request.ts";
 import { notReady, readyLine } from "../../shared/ready.ts";
 import { doersToRetire } from "./pair.ts";
 import { gate, whoCalls } from "./who.ts";
+import { configAnswer, unlessSilent } from "./answer.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent, PortPlan, PortWorkspace } from "./types.ts";
 
 /** A start that has no mode to go with says why and stops. */
@@ -271,16 +272,30 @@ export const leadSession = operation({
   },
 });
 
+/** A start's first word with the daemon that is to run it: its config, asked once and with a limit, before anything is made.
+ *  at: the mission's workspace there, "" when it has none yet (it is made at home). */
+export const firstAsk = operation({
+  label: "lead.firstAsk",
+  depends: { paseo: paseo.required, spacesHere, wsFind },
+  run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<{ at: string; bases: Record<string, string> | undefined }> => {
+    const P = await d.paseo.get().open();
+    const at = d.wsFind.run({ input: { W: await d.spacesHere.run({ input: { P, W: await P.workspaces("all").catch(() => []) } }), m } });
+    const D = at !== "" && P.workspacePort ? await P.workspacePort(at).catch(() => P) : P;
+    return { at, bases: await configAnswer(D) };
+  },
+});
+
 /** Starts a lead as the human and prints its id. */
 export const spawnLead = operation({
   label: "lead.spawn",
-  depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, rolePick, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts, first, noteHome },
-  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
+  depends: { cfg, host: host.required, paseo: paseo.required, ws, firstAsk, mtag, leadSession, rules, rolePick, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts, first, noteHome },
+  run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; asked?: { at: string; bases: Record<string, string> | undefined }; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
     // a row that puts the lead on a profile is refused before a workspace is made, with that line only (shared/start-gate.ts
     // refuses whatever else would put one there)
     const named = m.s === "reporter" || c.roleLocks?.model ? "" : rowModel(rowsNow(c, (path) => h.read(path, true)) ?? c, `${m.p}/${m.s}`, "lead");
     if (isLayer(named)) throw new Die(onlyAssigned(providerOf(named), "lead"));
+    const asked = input.asked ?? await d.firstAsk.run({ input: m });
     const w = await d.ws.run({ input: m });
     const P = await d.paseo.get().open();
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
@@ -296,22 +311,24 @@ export const spawnLead = operation({
     // with the daemon's accounts and the usage limits its agents' turns stopped on, as the keeper and Engines judge them
     const now = clock.currentTimeMillis();
     // of the daemon that runs the lead: the one that holds its workspace (a port of several daemons holds them all)
-    const choice = c.roleStarts ? await d.rolePick.run({ input: { role: "lead", key: m.p + "/" + m.s, port: P, workspace: w, dir: m.dir, now } }) : null;
+    const choice = c.roleStarts ? await d.rolePick.run({ input: { role: "lead", key: m.p + "/" + m.s, port: P, workspace: w, dir: m.dir, now } }).catch(noStart) : null;
     const rotate = !choice?.start && c.rotation;
     const T = rotate && P.workspacePort ? await P.workspacePort(w).catch(() => P) : P;
+    // a read that gets no answer stops the start: the account it would pick may be the full one (src/mission/answer.ts)
     const [reported, agents, have] = rotate ? await Promise.all([
-      T.usage ? T.usage().catch(() => null) : null,
-      T.agents("all").catch((): PortAgent[] => []),
+      T.usage ? T.usage().catch(unlessSilent(null)) : null,
+      T.agents("all").catch(unlessSilent<PortAgent[]>([])),
       // an empty list is a daemon with no account on: none is picked; a read that fails or none to read: not known
-      T.providers ? T.providers().catch(() => null) : null,
+      T.providers ? T.providers().catch(unlessSilent(null)) : null,
     ]) : [null, [], null];
     // and the accounts the controller's heartbeats found out on that daemon: "home", a host by its serverId; another
     // daemon of this machine is not checked ("" gives none), nor one whose owner cannot be read
     const probed = rotate && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
-    const usage = rotate && h.tokenRoom ? await h.tokenRoom(T, rotate, reported, now) : reported;
+    const usage = rotate && h.tokenRoom ? await h.tokenRoom(T, rotate, reported, now).catch(noStart) : reported;
     const limits = rotate ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } }), ...d.fullOuts.run({ input: { host: probed, now, usage } })] : [];
     // what each profile is built on: a model goes only to an account of its own kind
-    const bases = rotate ? await T.providerBases?.().catch(() => undefined) : undefined;
+    // the first answer serves when it was this workspace's daemon that gave it
+    const bases = rotate ? (asked.at === w ? asked.bases : undefined) ?? await T.providerBases?.().catch(unlessSilent(undefined)) : undefined;
     const account = choice?.start ? { ...choice.start, lead: choice.start.provider, said: "", why: "", fallback: undefined, other: undefined } : d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback || account.other ? account.provider : account.lead).split("/")[0] ?? "");
@@ -662,11 +679,14 @@ export const hostStart = operation({
     let made = "", workspace = "";
     const P = await d.paseo.get().open().catch(async (err: unknown) => { await plan.revoke(); throw err; });
     try {
+      // its daemon's config first: no answer, and no worktree is made there
+      const D = await P.host?.(plan.serverId).catch(() => null);
+      const asked = D ? await configAnswer(D) : undefined;
       const branch = `m-${m.s}`;
       const had = (await P.workspaces("all")).find((w) => w.metadata[ON_HOST] === key && w.metadata[HOST_KEY] === plan.serverId);
       let w = had?.id ?? "", dir = had?.dir ?? "", inMain = had !== undefined && had.dir === plan.repo;
       // Without a usable default, decide on the host's existing checkout before creating anything there.
-      const pick = () => c.roleStarts ? d.rolePick.run({ input: { role: "lead", key, port: P, workspace: w, dir: dir || plan.repo, server: plan.serverId, now: clock.currentTimeMillis() } }) : null;
+      const pick = () => c.roleStarts ? d.rolePick.run({ input: { role: "lead", key, port: P, workspace: w, dir: dir || plan.repo, server: plan.serverId, now: clock.currentTimeMillis() } }).catch(noStart) : null;
       const required = legacy ? null : await pick();
       if (!legacy && !required?.start) throw new Die(unsupported);
       const look = async (): Promise<Awaited<ReturnType<NonNullable<HostLeadPlan["handoff"]>>>> => {
@@ -743,17 +763,17 @@ export const hostStart = operation({
         const miss: string[] = [], now = clock.currentTimeMillis();
         if (!T) miss.push("its daemon");
         const [reported, agents, have] = T ? await Promise.all([
-          T.usage ? T.usage().catch(() => { miss.push("its usage"); return null; }) : null,
-          T.agents("all").catch((): PortAgent[] => { miss.push("its agents (the usage limits they stopped on)"); return []; }),
-          T.providers?.().catch(() => null) ?? null,
+          T.usage ? T.usage().catch((e: unknown) => { miss.push("its usage"); return unlessSilent(null)(e); }) : null,
+          T.agents("all").catch((e: unknown): PortAgent[] => { miss.push("its agents (the usage limits they stopped on)"); return unlessSilent<PortAgent[]>([])(e); }),
+          T.providers?.().catch(unlessSilent(null)) ?? null,
         ]) : [null, [], null];
         if (T && !have?.length) miss.push("its accounts");
         if (miss.length > 0) h.err(`mission: could not read ${miss.join(", ")} on host ${name}${!T || miss.includes("its accounts") ? `: the lead starts on ${own.provider}` : ": the account is picked without it"}\n`);
         if (T && have?.length) {
           // and the accounts the controller's heartbeats found out there (by its serverId)
-          const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
+          const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now).catch(noStart) : reported;
           const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } }), ...d.modelOuts.run({ input: { host: plan.serverId, now } }), ...d.refusalOuts.run({ input: { host: plan.serverId, now } }), ...d.fullOuts.run({ input: { host: plan.serverId, now, usage } })];
-          const bases = await T.providerBases?.().catch(() => undefined);
+          const bases = asked ?? await T.providerBases?.().catch(unlessSilent(undefined));
           const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: plan.serverId, now } }) } });
           for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
           if (account.fallback) h.err(`mission: ${account.why === "" ? `every account is out on host ${name}; ` : ""}the lead starts on the fallback ${account.provider}\n`);
@@ -869,7 +889,7 @@ export const startFresh = operation({
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
   label: "cmd.start",
-  depends: { host: host.required, text, split, lock, taken, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, readLedger, append, actor, placeHost, readyGate, startFresh, first, gate, endOpenMoves },
+  depends: { host: host.required, text, split, lock, taken, firstAsk, spawnLead, takeover, nextGen, worktree, noHandoff, hostNote, placedLaunch, lfile, readLedger, append, actor, placeHost, readyGate, startFresh, first, gate, endOpenMoves },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const anyway = a.includes("--anyway"), rest = a.slice(1).filter((x) => x !== "--anyway"), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
@@ -898,11 +918,12 @@ export const cmdStart = operation({
       const no = await d.noHandoff.run({ input: m });
       if (no !== "") throw new Die(no);
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
+      const asked = await d.firstAsk.run({ input: m });
       d.endOpenMoves.run({ input: { m, word: "start" } });
       const file = d.lfile.run({ input: m }), restarting = isParked(d.readLedger.run({ input: file }));
       m = await d.worktree.run({ input: { ...m, restarting } });
       const { gen, prev } = await d.nextGen.run({ input: m });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt: d.takeover.run({ input: m }), placed: (x) => {
+      await d.spawnLead.run({ input: { m, gen, prev, asked, prompt: d.takeover.run({ input: m }), placed: (x) => {
         // A host choice already records the start. Otherwise a parked mission needs its own restart step.
         const step = given === "here" || place.picked ? HERE : restarting ? RESTARTED : "";
         if (step) d.append.run({ input: { file: d.lfile.run({ input: m }), line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: step } } });
@@ -1338,7 +1359,7 @@ const LONG_WORDS = "Long run. Repeat until stopped.\n";
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, readyGate, startFresh, first, gate },
+  depends: { cfg, host: host.required, text, split, lock, taken, firstAsk, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, readyGate, startFresh, first, gate },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const { rest: args, ask, no } = firstDoerAsk(a.slice(1), m.s, d.cfg.doerModes ?? DOER_MODES);
@@ -1365,6 +1386,8 @@ export const cmdNew = operation({
       const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
       const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
       if (place?.picked && place.name !== "") target = place.name;
+      // the daemon's first word, before a thing is written
+      const asked = target === "here" ? await d.firstAsk.run({ input: m }) : undefined;
       // one owner of the first doer's launch, on disk before the lead: the controller when the human asked for it here,
       // else whoever starts one by hand, so an older request whose lead is gone is taken back
       const doer = d.first.run({ input: m }), at0 = d.text.iso(clock.currentTimeMillis());
@@ -1396,7 +1419,7 @@ export const cmdNew = operation({
       if (long && !(h.read(file) ?? "").includes('"text":"run: long"')) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "run: long" } } });
       const { gen, prev } = await d.nextGen.run({ input: m });
       const prompt = d.newPrompt.run({ input: { m, goal: rest[0], long } });
-      await d.spawnLead.run({ input: { m, gen, prev, prompt, placed } });
+      await d.spawnLead.run({ input: { m, gen, prev, prompt, placed, asked } });
       // home as the least loaded, once its lead is there: the note keeps the next start here too
       if (place?.picked) d.append.run({ input: { file, line: { t: d.text.iso(clock.currentTimeMillis()), by: d.actor.run(), stream: "-", kind: "step", text: "host: here" } } });
       return 0;

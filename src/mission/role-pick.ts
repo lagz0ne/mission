@@ -6,6 +6,7 @@ import { doerWords } from "../../shared/role-defaults.ts";
 import { isLayer } from "../../shared/profile.ts";
 import { roleStart, rowModel, type StartRole } from "../../shared/role-starts.ts";
 import { fullOuts, heartbeatAnswers, heartbeatOuts, modelOuts, refusalOuts, roomsAt, turnLimits, type Limit } from "./accounts.ts";
+import { orElse, unlessSilent } from "./answer.ts";
 import { TAKES_SYSTEM } from "./place.ts";
 import { cfg, host } from "./deps.ts";
 import { assignedTo } from "./profile.ts";
@@ -56,9 +57,11 @@ export const rolePick = operation({
       : workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => null) : port;
     if (!target) return { why: "Cannot read the workspace's logins" + fallback, row: asked };
     const on = input.server ?? (workspace && port.workspaceHost ? await port.workspaceHost(workspace).catch(() => "") : "home");
+    // with rotation a read with no answer stops the start, as this pick changes account (src/mission/answer.ts)
+    const or = c.rotation ? unlessSilent : orElse;
     const [have, reported, agents, bases] = await Promise.all([
-      target.providers?.().catch(() => null), target.usage?.().catch(() => null),
-      target.agents("all").catch(() => []), target.providerBases?.().catch(() => undefined),
+      target.providers?.().catch(or(null)), target.usage?.().catch(or(null)),
+      target.agents("all").catch(or([])), target.providerBases?.().catch(or(undefined)),
     ]);
     if (!have) return { why: "Cannot read the login list" + fallback, row: asked };
     // The login kit names its assigned builders layer-<agent>. Discovery alone cannot select one.
@@ -70,7 +73,7 @@ export const rolePick = operation({
     const ids = [login, ...others];
     // Only rotation and fallback logins may substitute when a rotation is configured.
     const rotation = { accounts: ids, switchAt: c.rotation?.switchAt ?? 95 };
-    const usage = await d.host.get().tokenRoom?.(target, rotation, reported ?? null, now).catch(() => null) ?? reported ?? null;
+    const usage = await d.host.get().tokenRoom?.(target, rotation, reported ?? null, now).catch(or(null)) ?? reported ?? null;
     const at = { host: on, now }, answered = d.heartbeatAnswers.run({ input: at });
     const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: at }), ...d.modelOuts.run({ input: at }),
       ...d.refusalOuts.run({ input: at }), ...d.fullOuts.run({ input: { ...at, usage } }), ...(input.extra?.(usage ?? []) ?? [])];

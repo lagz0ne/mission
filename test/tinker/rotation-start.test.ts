@@ -11,6 +11,7 @@ import { makeTestClock } from "@tinkered/core/testing";
 import { daemonPort } from "../../server/daemon-port.ts";
 import { probeBook, probesOf } from "../../server/probe.ts";
 import { tokenKeys } from "../../server/token-room.ts";
+import { SILENT } from "../../shared/no-answer.ts";
 import { disk } from "../../server/disk.ts";
 import { type Opener, paseoLink } from "../../cmds/link.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -25,7 +26,7 @@ beforeAll(() => { buildWorld(); }, 600_000);
 const at = (h: number): string => new Date(NOW + h * 3_600_000).toISOString();
 const used = (id: string, usedPct: number, resetsAt: string): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct, resetsAt }] });
 
-async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object, lead = "claude/claude-opus-5-5", memory?: object, named = false) {
+async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object, lead = "claude/claude-opus-5-5", memory?: object, named = false, twist?: (port: PaseoPort) => void) {
   buildWorld();
   const probeFile = join(worldConfig({}).ledgerDir, ".account-probes.json");
   if (probes) writeFileSync(probeFile, JSON.stringify(probes));
@@ -66,13 +67,16 @@ async function start(rotation: object | null, usage: PortUsage[], slug: string, 
       expect((await far.port.rotationProfiles!(["claude"])).keys.size).toBe(0);
     }
   }
+  twist?.(port);
   const fake = resource({ label: "test.paseo", factory: (): Opener => ({ open: async () => ({ port, close: async () => {} }) }) });
   const app = mission({ cfg: { ...worldConfig(env), cacheDir: `${ROOT}/cache` }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ clock: makeTestClock({ now: NOW }), capsules: [exits({ file: process.env.TINKER_EXITS }), app] }).ready;
   const code = await live.run(app.main, { input: { argv: ["new", `gamma/${slug}`, "a goal"], agentId: "", taskActor: "", cwd: ROOT } });
   await live.close();
-  const run = JSON.parse(readFileSync(STATE, "utf8")).calls.find((c: { op: string; title?: string }) => c.op === "run" && c.title === `m: gamma/${slug}`);
-  return { code, mode: run?.mode, provider: run?.provider ?? "", err: said.err };
+  const calls: { op: string; title?: string; mode?: string; provider?: string }[] = JSON.parse(readFileSync(STATE, "utf8")).calls;
+  const run = calls.find((c) => c.op === "run" && c.title === `m: gamma/${slug}`);
+  const made = calls.filter((c) => c.op === "run" || c.op === "ws-create").map((c) => c.op);
+  return { code, mode: run?.mode, provider: run?.provider ?? "", err: said.err, made };
 }
 
 const rotation = { accounts: ["claude", "claude-b"], switchAt: 95 };
@@ -218,4 +222,49 @@ test("a new lead does not start on an account that was last read full and is rea
   expect(await go("sfd", [], kept(later, "srv"))).toEqual(["sfd", 0, "claude"]);
   const all = await start(rotation, [used("claude-b", 99, at(3))], "sfe", undefined, undefined, kept(NOW + 2 * 3_600_000));
   expect(all.err).toContain("every account is out; claude is back first, at " + at(2) + ": the lead waits until then");
+});
+
+// the client's words and code for a request with no answer (@getpaseo/client daemon-client-core waitForWithCancel)
+const noAnswer = () => Promise.reject(Object.assign(new Error("No response to a_request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" }));
+const nearlyFull = [used("claude", 99, at(1)), used("claude-b", 10, at(2))];
+const withPort = (slug: string, twist: (port: PaseoPort) => void, usage = nearlyFull) => start(rotation, usage, slug, undefined, undefined, undefined, false, twist);
+const REFUSED = "mission: " + SILENT + "\n";
+
+test("a daemon whose config never answers: no lead after 15 s, and nothing is made", async () => {
+  const t0 = Date.now(), r = await withPort("silent1", (port) => { port.providerBases = () => new Promise(() => {}); });
+  expect([r.code, r.made]).toEqual([1, []]);
+  expect(r.err).toContain(REFUSED);
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(15_000);
+}, 30_000);
+
+test("a read of a rotation start with no answer stops it: no lead goes to the account that is at 99 %", async () => {
+  const lose: Record<string, (port: PaseoPort) => void> = {
+    usage: (port) => { port.usage = noAnswer; },
+    // only the pick's read: the command reads the agents before it too
+    agents: (port) => { const agents = port.agents, bases = port.providerBases; let picking = false; port.providerBases = async () => { picking = true; return (await bases?.()) ?? {}; }; port.agents = async (mode) => (picking ? noAnswer() : agents(mode)); },
+    logins: (port) => { port.providers = noAnswer; },
+    tokens: (port) => { port.rotationProfiles = noAnswer; },
+    // the first word answers, a later one does not
+    bases: (port) => { let asked = 0; port.providerBases = async () => (asked++ === 0 ? {} : noAnswer()); },
+  };
+  const before = process.env.APP_STATE_DIR;
+  try {
+    process.env.APP_STATE_DIR = ROOT;
+    for (const [what, twist] of Object.entries(lose)) {
+      const r = await withPort("lost-" + what, twist);
+      expect([what, r.code, r.provider, r.err.endsWith(REFUSED)]).toEqual([what, 1, "", true]);
+    }
+  } finally {
+    if (before === undefined) delete process.env.APP_STATE_DIR;
+    else process.env.APP_STATE_DIR = before;
+  }
+  // run again once the daemon answers, it starts where the room is
+  const again = await start(rotation, nearlyFull, "lost-usage");
+  expect([again.code, again.provider]).toEqual([0, "claude-b/claude-opus-5-5"]);
+});
+
+test("an answer that says no, and an account with no reading of its own, start as before", async () => {
+  const said = await withPort("saysno", (port) => { port.usage = () => Promise.reject(new Error("Failed to list provider usage: Unknown request")); });
+  const unknown = await withPort("unread", () => {}, [used("claude", 99, at(1))]);
+  expect([said.code, said.provider, unknown.code, unknown.provider]).toEqual([0, "claude/claude-opus-5-5", 0, "claude-b/claude-opus-5-5"]);
 });

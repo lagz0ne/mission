@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { Host, PortUsage } from "mission-core/types.ts";
 
+import { noAnswer, silence } from "../shared/no-answer.ts";
+
 export function roomFile(env: NodeJS.ProcessEnv): string {
   const data = env.XDG_DATA_HOME || (env.HOME && join(env.HOME, ".local/share"));
   const dir = env.APP_STATE_DIR || (data && join(data, "mission"));
@@ -81,6 +83,8 @@ export const startRoom: NonNullable<Host["tokenRoom"]> = async (port, rotation, 
   const file = roomFile(process.env);
   if (!file || !port.rotationProfiles) return usage;
   const ids = [...rotation.accounts, ...(rotation.fallback ?? [])];
-  const profiles = await within(port.rotationProfiles(ids).catch(() => null), PROFILES_MS);
-  return profiles ? withTokenRoom(file, profiles.keys, usage, now) : usage;
+  // a token login that is full is known only by these names: no answer is not "none" (shared/no-answer.ts)
+  const said = await within(port.rotationProfiles(ids).then((profiles) => ({ profiles }), (e: unknown) => (noAnswer(e) ? null : { profiles: null })), PROFILES_MS);
+  if (!said) throw silence();
+  return said.profiles ? withTokenRoom(file, said.profiles.keys, usage, now) : usage;
 };

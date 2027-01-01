@@ -43,7 +43,14 @@ test("the local profile folder is never opened for a linked host, and a replaced
   } finally { rmSync(dir, { recursive: true }); }
 });
 
-test("a hung profile read returns the original usage at the start budget", async () => {
+test("a profile read that the daemon refuses leaves the usage as it was", async () => {
+  const { startRoom } = await import("../server/token-room.ts");
+  const { portOn } = await import("../server/daemon-port.ts");
+  const usage = [{ id: "claude", status: "available", error: "", windows: [] }];
+  expect(await startRoom(portOn({ getDaemonConfig: () => Promise.reject(new Error("Unknown request")) }), { accounts: ["claude"], switchAt: 95 }, usage, Date.now())).toBe(usage);
+});
+
+test("a profile read with no answer at the start budget stops the start: a full token login is known only by it", async () => {
   const { jest } = await import("bun:test");
   const { startRoom } = await import("../server/token-room.ts");
   const { portOn } = await import("../server/daemon-port.ts");
@@ -53,6 +60,6 @@ test("a hung profile read returns the original usage at the start budget", async
     const usage = [{ id: "claude", status: "available", error: "", windows: [] }];
     const pending = startRoom(port, { accounts: ["claude"], switchAt: 95 }, usage, Date.now());
     jest.advanceTimersByTime(20_000);
-    expect(await pending).toBe(usage);
+    await expect(pending).rejects.toThrow("not started: the daemon's config does not read: try again in a minute");
   } finally { jest.useRealTimers(); }
 });

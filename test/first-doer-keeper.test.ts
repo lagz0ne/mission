@@ -984,6 +984,19 @@ test("the controller gives its first doer one agent-bound server without a lead 
   }
 });
 
+for (const place of BOTH) test(place + ": a scoped first doer whose usage read gets no answer waits, says nothing each look, and starts once the daemon answers", async () => {
+  const w = await world(place), usage = w.port(place).usage;
+  w.cfg.rotation = { accounts: ["claude", "codex"], switchAt: 95 };
+  w.cfg.roleStarts = { missions: { [KEY]: { doer: { model: "claude/opus" } } } };
+  w.over[place] = { providerModes: async () => ({ claude: ["auto"] }), usage: () => Promise.reject(Object.assign(new Error("No response to provider.usage.list.request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" })) };
+  for (let i = 0; i < 3; i++) { await w.look(); w.now += 60_000; }
+  const s = await w.status();
+  expect([w.runs().length, s.state, s.reason.code, s.reason.message.includes("not started: the daemon's config does not read: try again in a minute"), w.said]).toEqual([0, "pending", "lead_unconfirmed", true, []]);
+  w.over[place] = { providerModes: async () => ({ claude: ["auto"] }), usage };
+  await w.look();
+  expect([w.runs().length, (await w.status()).state]).toEqual([1, "confirmed"]);
+});
+
 for (const place of BOTH) test(place + ": scoped first doer uses the requested login on the lead's daemon once", async () => {
   const w = await world(place);
   w.cfg.roleStarts = { missions: { [KEY]: { doer: { model: "claude/next" } } } };

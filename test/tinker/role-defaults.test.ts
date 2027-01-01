@@ -414,6 +414,20 @@ test("a linked lead without a usable default needs a scoped choice before making
   expect(usable.last("b")?.[0]).toBe("claude/there");
 });
 
+test("a doer start whose usage read gets no answer is refused with the start's sentence, holds no place, and starts when run again", async () => {
+  const w = world({ ...scoped, ...accounts("claude-b", "claude") });
+  ok(await w.app(["start", "gamma/one"]));
+  const usage = w.home.usage;
+  w.home.usage = () => Promise.reject(Object.assign(new Error("No response to provider.usage.list.request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" }));
+  const ledger = () => { try { return readFileSync(join(w.led, "gamma", "one.jsonl"), "utf8"); } catch { return ""; } }, before = ledger();
+  const r = await w.app(["doer", "start", "gamma/one", "build"]);
+  expect([r.code, r.err.endsWith("mission: not started: the daemon's config does not read: try again in a minute\n")]).toEqual([1, true]);
+  expect([w.runs().length, ledger()]).toEqual([1, before]);
+  w.home.usage = usage;
+  ok(await w.app(["doer", "start", "gamma/one", "build"]));
+  expect(w.last()?.[0]).toBe("codex-b/model");
+});
+
 test("scoped roles ask the linked daemon about its model for lead and doer", async () => {
   const w = world({ worktrees: { gamma: { setup: "" } }, roleStarts: { machine: {
     lead: { model: "codex-b/there" }, doer: { model: "claude-b/there" }, reviewer: { model: "codex/there" },
@@ -545,8 +559,8 @@ test("probe, a project chat does not start on a login the daemon does not list; 
 // Login-model return 3: what does not read is not proved.
 for (const at of CORES) test(at + ": probe, a config read that is down starts no raw auto on a login whose kind it does not say", async () => {
   let reads = 0;
-  // the reads of the start fail; one that came later would say codex
-  const w = world({ lead: "codex-b/model" }, { bases: async () => { if (++reads <= 2) throw new Error("the daemon config does not read"); return BASES; } });
+  // the reads of the start fail; one that came later would say codex. The command's start has one more, its first word
+  const w = world({ lead: "codex-b/model" }, { bases: async () => { if (++reads <= (at === "app" ? 3 : 2)) throw new Error("the daemon config does not read"); return BASES; } });
   const r = await w[at](["new", "gamma/fresh", "a goal"]);
   expect([w.last(), r.err.includes("what codex-b is built on does not read there"), r.err.includes("try again in a minute")]).toEqual([null, true, true]);
   // a mode that the caller said starts without that proof
