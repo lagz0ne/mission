@@ -298,14 +298,14 @@ function kept(raw: unknown): Saved | null {
 /** An agent that is gone: every host that could hide it answered without it. */
 const NOWHERE = "-";
 /** Which silent hosts can hide this agent. was: where it was last listed; never listed: it may be on any of them. A host that was
- *  not asked has not answered; one that the config does not know any more hides nothing. */
+ *  not asked has not answered, also one that cannot be named yet; one that is gone from the config and Paseo's links hides nothing. */
 export function hides(was: string | undefined, silent: readonly string[], port: MailPort): string[] {
   if (was === undefined) return [...silent];
   if (was === NOWHERE) return [];
   if (was === "") return silent.filter((h) => !port.isHost?.(h));
   const name = port.hostOf?.(was);
   if (name) return silent.filter((h) => h === name);
-  return port.knows?.(was) ? [`host ${was.slice(0, 12)}`] : [];
+  return (port.knows?.(was) ?? "no") === "no" ? [] : [`host ${was.slice(0, 12)}`];
 }
 /** Keeps where a listed agent is: the linked host that lists it, also when this machine shows a copy. It is this machine's only
  *  when no host that could have it is silent. */
@@ -322,9 +322,8 @@ async function seek(on: Record<string, string>, id: string, rows: readonly PortA
     // the row of one whose linked host is silent is only the copy that this machine shows
     return on[id] ? hides(on[id], await port.port.silent?.(id) ?? [], port) : [];
   }
-  const was = on[id], may = hides(was, await port.port.silent?.(id) ?? [], port);
-  // a host that this look did not ask may only be not known yet: its place stays, and the next look asks it again
-  if (!may.length && (!was || port.hostOf?.(was))) on[id] = NOWHERE;
+  const may = hides(on[id], await port.port.silent?.(id) ?? [], port);
+  if (!may.length) on[id] = NOWHERE;
   return may;
 }
 /** Paseo closes the chat of an agent that rests for an hour, and opens it for a message: a closed lead or manager can hear. */

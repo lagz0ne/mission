@@ -234,6 +234,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         const waits = same.status !== "running" && active(same) && !same.asks?.length;
         const before = JSON.stringify([state.legs, state.stops]), mine = (by?: string) => by !== undefined && writer(by) === short(same.id);
         const at = (id: string) => rows.find(a => a.id === id && a.status !== "archived");
+        /** A blocker or a question of a doer that the lead did not hear of, answer or write on after it: the line that tells of it. */
+        const unheard = (slot: string, { left: b }: WatchRow): string[] => (b && b.at >= state.since && !b.since.some(mine) && state.legs[slot]?.left !== b.id ? ["left " + b.id] : []);
         /** Whether a leg has something new for the lead. */
         const news = ({ slot, row, line, old }: Leg): boolean => {
           const doer = at(row.worker), works = !!doer && active(doer) && !doer.asks?.length, had = state.legs[slot]?.told?.split(":") ?? [], own = had[0] === row.id;
@@ -300,9 +302,9 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         const rest = ({ row }: Leg): Rest | undefined => { const r = row.stopped === undefined ? back.get(row.worker) : undefined; return r && r.until > now() ? r : undefined; };
         /** What the lead hears of a leg before that end: what it can act on alone and did not hear of, or write on after it; and one time that the end is far. */
         const early = ({ slot, row, line }: Leg, r: Rest): string[] => {
-          const had = state.legs[slot], open = (b?: Back) => b && b.at >= state.since && !b.since.some(mine), far = "far " + row.worker + " " + r.end, left = "left " + row.left?.id;
+          const had = state.legs[slot], open = (b?: Back) => b && b.at >= state.since && !b.since.some(mine), far = "far " + row.worker + " " + r.end;
           return [...(row.review === "ready" && open(row.ready) && had?.told !== line && had?.ready !== row.ready?.id ? [line] : []),
-            ...(open(row.left) && had?.left !== row.left?.id ? [left] : []),
+            ...unheard(slot, row),
             ...(r.far && !r.told && !state.out.some(o => o.key === key && o.legs.some(([, x]) => x === far)) && !Object.entries(state.legs).some(([s, k]) => s.startsWith(key + "/") && "far " + k.far === far) ? [far] : [])].filter(x => !sending(slot, x));
         };
         const says: [slot: string, line: string][] = cut ? group.map(g => [g.slot, g.line]) : [];
@@ -327,6 +329,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           for (const [name, s] of Object.entries(state.stops)) if (name.startsWith(key + " ") && !at(name.split(" ")[1]!) && s.end + 30 * 24 * 60 * 60_000 < now()) delete state.stops[name];
           save(state);
         }
+        // what a doer asked is in the ledger: it goes also while its host is silent, when no goal report can bring it
+        if (!cut && (waits || !active(same))) for (const { slot, row } of held) if (unseen.has(row.worker)) says.push(...unheard(slot, row).filter(x => !sending(slot, x) && !says.some(([s, y]) => s === slot && y === x)).map((x): [string, string] => [slot, x]));
         // what a doer brought goes to the lead once: one that the goal loop sends now waits for that answer
         const marks = new Map(cut ? [] : says.flatMap((x): [typeof x, Brought][] => { const m = markOf(x); return m ? [[x, m]] : []; }));
         for (const [x, m] of marks) if (going(key, m)) { says.splice(says.indexOf(x), 1); marks.delete(x); }

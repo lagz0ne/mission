@@ -27,6 +27,7 @@ import { CHANGE, managerUpdates, noChanges, observe, type Changes } from "./mana
 import { appendLines } from "./core/append.ts";
 import { flock } from "./core/lock.ts";
 import { moveHolds } from "./move-holds.ts";
+import type { Known } from "./mission-port.ts";
 
 const state = operation({ label: "mediator.state", depends: { mailOf }, run: ({ mailOf }, { input }: { input: readonly Line[] }) => mailOf.run({ input }) });
 const plan = operation({ label: "mediator.plan", depends: { planMail }, run: ({ planMail }, { input }: { input: { state: MailState; mode: string } }) => planMail.run({ input }) });
@@ -101,7 +102,7 @@ export async function mailForTurn(o: { ledgerDir: string; project: string; missi
 
 /** The port mission send finds a lead on (server/mission-port.ts MissionPort): port, all the daemons; local, those of this
  *  machine; hosts, each host in it by its serverId. */
-export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; tokened: (serverId: string) => boolean; close: () => Promise<void>; hostOf?: (serverId: string) => string | undefined; isHost?: (name: string) => boolean; leadHosts?: (mission: string) => readonly string[]; linked?: (id: string) => string | undefined; knows?: (serverId: string) => boolean }
+export interface MailPort { port: PaseoPort; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined; tokened: (serverId: string) => boolean; close: () => Promise<void>; hostOf?: (serverId: string) => string | undefined; isHost?: (name: string) => boolean; leadHosts?: (mission: string) => readonly string[]; linked?: (id: string) => string | undefined; knows?: (serverId: string) => Known }
 export interface KeepMail {
   ledgerDir: string;
   /** the config words as they are now (read at each look: off is the kill switch) */

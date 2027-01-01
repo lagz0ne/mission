@@ -5,7 +5,9 @@
 import type { PaseoPort } from "./core/port.ts";
 import { halfWrite } from "./both-port.ts";
 import { bothDaemons } from "./daemon-port.ts";
-import { hostMembers, hostsWithLeads, knownHosts } from "./host-start.ts";
+import { hostMembers, hostsWithLeads } from "./host-start.ts";
+import { hostWordsOf, joinHosts } from "./host-list.ts";
+import { readLeadState } from "./lead-state.ts";
 import { manyPort, type Member, withUnopened } from "./many-port.ts";
 
 type Cfg = Parameters<typeof hostMembers>[0];
@@ -26,8 +28,18 @@ export interface MissionPort { port: PaseoPort; hosts: Member[]; offline: string
   leadHosts: (mission: string) => string[];
   /** the serverId of the linked host that listed this id, also when a copy on this machine is the one shown */
   linked: (id: string) => string | undefined;
-  /** whether the config, or Paseo's links, still know this host */
-  knows: (serverId: string) => boolean }
+  /** what the config and Paseo's links say of this host */
+  knows: (serverId: string) => Known }
+
+/** yes: the config or Paseo's links name this host. later: this cannot be said yet, as Paseo's hosts are not listed, or a host
+ *  that the config names by its label is on no row of them. no: it is gone from both. */
+export type Known = "yes" | "later" | "no";
+export function hostKnown(ledgerDir: string, configFile: string): (serverId: string) => Known {
+  const words = hostWordsOf(configFile), rows = readLeadState(ledgerDir)?.paseo;
+  const known = new Set(joinHosts(words, rows ?? []).map((h) => h.serverId));
+  const open = !rows || words.some((w) => !w.serverId && !rows.some((r) => r.label === w.key || r.serverId === w.key));
+  return (serverId) => (known.has(serverId) ? "yes" : open ? "later" : "no");
+}
 
 /** argv: the command (a start opens the host it goes to). say: the line when the other daemon runs but does not answer.
  *  refused: why the command may not go on with what answered, and nothing more is opened: a command that makes or ends a
@@ -41,8 +53,8 @@ export async function missionPort(cfg: Cfg, otherHome: string, env: Record<strin
   const d = await (o.open?.daemons ?? bothDaemons)({ ...cfg, socket: "" }, otherHome, env, o.open?.one, (line) => { slow = true; o.say?.(line); });
   const half = o.strict && slow ? `the Paseo daemon in ${otherHome} runs but does not answer, so its leads are not seen` : halfWrite(o.argv[0] ?? "", slow ? otherHome : "", d.double);
   if (half !== "") { await d.close(); return { refused: half }; }
-  const known = new Set(knownHosts(o.ledgerDir, o.configFile).map((h) => h.serverId)), knows = (sid: string): boolean => known.has(sid);
-  const also = [...(o.also ?? []), ...(o.remembered ?? []).filter(knows)];
+  const knows = hostKnown(o.ledgerDir, o.configFile);
+  const also = [...(o.also ?? []), ...(o.remembered ?? []).filter((sid) => knows(sid) === "yes")];
   const hm = await (o.open?.hosts ?? hostMembers)(cfg, env, { ledgerDir: o.ledgerDir, configFile: o.configFile, argv: o.argv, unanswered: o.unanswered, ...(also.length ? { also } : {}) });
   const withLeads = new Set(hostsWithLeads(o.ledgerDir)), tokened = (sid: string): boolean => withLeads.has(sid);
   // Saved deliveries go directly to the named daemon, bypassing the joined roster.

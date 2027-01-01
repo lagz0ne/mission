@@ -185,18 +185,33 @@ test("owner: where the last read of agents listed an id; a host that did not ans
   expect([both.owner("a-b"), both.linked("a-b"), many.linked("a-b"), many.linked("a-home")]).toEqual(["home", "srv-b", "srv-b", undefined]);
 });
 
-test("missionPort: a remembered host is asked when the config still knows it, and only then", async () => {
+test("missionPort: a remembered host is asked when it is known; one that the list can not say of yet is not given up", async () => {
   const t = three();
   try {
     const configFile = join(t.dir, "config.json"), asked: string[][] = [];
-    writeFileSync(configFile, JSON.stringify({ hosts: { b: { serverId: "srv_b" } } }));
+    const listed = (paseo?: unknown[]) => writeFileSync(join(t.dir, ".lead-mcp.json"), JSON.stringify({ pid: process.pid, port: 1, hosts: {}, ...(paseo ? { paseo } : {}) }));
     const open = {
       daemons: async () => ({ port: t.H, close: async () => {}, alive: () => true, double: false, daemons: { home: t.H, owner: () => "home" as const } }),
       hosts: async (_cfg: unknown, _env: unknown, o: { also?: string[] }) => { asked.push(o.also ?? []); return { active: (p: PaseoPort) => p, members: [], offline: [], missed: [], close: async () => {} }; },
     };
-    const got = await missionPort({} as never, "", {}, { ledgerDir: t.dir, configFile, argv: [], also: ["srv_owed"], remembered: ["srv_b", "srv_forgot"], open: open as never });
-    if ("refused" in got) throw new Error(got.refused);
-    expect([asked, got.knows("srv_b"), got.knows("srv_forgot")]).toEqual([[["srv_owed", "srv_b"]], true, false]);
+    const look = async () => {
+      const got = await missionPort({} as never, "", {}, { ledgerDir: t.dir, configFile, argv: [], also: ["srv_owed"], remembered: ["srv_b", "srv_gone"], open: open as never });
+      if ("refused" in got) throw new Error(got.refused);
+      return [got.knows("srv_b"), got.knows("srv_gone"), asked.at(-1)];
+    };
+    writeFileSync(configFile, JSON.stringify({ hosts: { b: {} } }));
+    // Paseo's hosts are not listed yet
+    listed();
+    expect(await look()).toEqual(["later", "later", ["srv_owed"]]);
+    // listed, but the config's label is on no row
+    listed([]);
+    expect(await look()).toEqual(["later", "later", ["srv_owed"]]);
+    listed([{ serverId: "srv_b", label: "b", online: true }]);
+    expect(await look()).toEqual(["yes", "no", ["srv_owed", "srv_b"]]);
+    // a host that the config names by its serverId is known also when Paseo does not link it
+    writeFileSync(configFile, JSON.stringify({ hosts: { b: { serverId: "srv_b" } } }));
+    listed([]);
+    expect(await look()).toEqual(["yes", "no", ["srv_owed", "srv_b"]]);
   } finally { t.done(); }
 });
 

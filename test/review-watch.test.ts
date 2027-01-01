@@ -256,6 +256,25 @@ test("a copy that this machine goes on showing does not make a builder on a sile
   expect(wakes()).toBe(1);
 });
 
+test("a blocker or a question of a doer reaches the lead once while the doer's host is silent", async () => {
+  for (const what of ["blocked: no key for the host", "question: A or B?"]) {
+    const w = world(), wakes = () => w.words.filter((x) => x.startsWith("Mission recovery"));
+    w.f.at = { [DOER]: "x" };
+    await w.look();
+    w.lead(leg("a", "next")); w.doer(leg("a", "now", "build"));
+    w.f.rows[1]!.status = "running";
+    await w.look();
+    w.doer({ kind: "note", leg: "a", text: what });
+    // the link is lost before the next look
+    const [doer] = w.f.rows.splice(1); w.f.silent = ["x"];
+    for (const _ of Array(14)) await w.look();
+    expect([what, wakes().map((x) => x.includes("a blocker or a question on: a"))]).toEqual([what, [true]]);
+    w.f.rows.push(doer!); w.f.silent = [];
+    for (const _ of Array(14)) await w.look();
+    expect([what, wakes().length, w.words.filter((x) => x.startsWith("Mission report"))]).toEqual([what, 1, []]);
+  }
+});
+
 test("a correction of the human that the lead wrote down is the lead's own line, though the leg's new line names the doer", async () => {
   for (const [by, n] of [[ME, 0], [HIS, 1]] as const) {
     const w = world();

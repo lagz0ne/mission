@@ -11,6 +11,7 @@ import { markId } from "../server/review-watch.ts";
 import { requestFile, requestIdOf, requestText } from "../shared/move-request.ts";
 import { transition } from "../shared/review.ts";
 import { type Many, manyPort } from "../server/many-port.ts";
+import { hostKnown } from "../server/mission-port.ts";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
 
 const roots: string[] = [];
@@ -28,7 +29,7 @@ function world(before: (w: { lead: Put; doer: Put; two: Put }) => void = () => {
     labels: { role, project: "p", mission }, metadata: { mission: { role, key: "p/" + mission } } });
   const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), two = agent(TWO, "doer"), boss = agent(BOSS, "lead", "reporter");
   const names: Record<string, string> = { [LEAD]: "lead", [DOER]: "doer", [BOSS]: "manager" };
-  const f = { rows: [lead, doer, two, boss], lost: false, chat: new Set<string>(), silent: [] as string[], at: {} as Record<string, string>, tokens: [] as string[], only: null as string[] | null, unknown: [] as string[], through: null as ((home: PaseoPort) => Many) | null, opens: 0, lists: 0, mode: "on", listed: () => {}, refuse: (_: string): boolean => false, up: true }, sent: { to: string; at: string; text: string; id: string }[] = [], said: string[] = [];
+  const f = { rows: [lead, doer, two, boss], lost: false, chat: new Set<string>(), silent: [] as string[], at: {} as Record<string, string>, tokens: [] as string[], only: null as string[] | null, unknown: [] as string[], knows: null as (() => (serverId: string) => "yes" | "later" | "no") | null, through: null as ((home: PaseoPort) => Many) | null, opens: 0, lists: 0, mode: "on", listed: () => {}, refuse: (_: string): boolean => false, up: true }, sent: { to: string; at: string; text: string; id: string }[] = [], said: string[] = [];
   const port = { agents: async () => { f.lists++; f.listed(); return structuredClone(f.rows); }, silent: async () => f.silent, messageSeen: async (_: string, one: string) => f.chat.has(one),
     send: async (to: string, text: string, how: { messageId: string; from: string; steer: boolean }) => {
       // no word of the loop breaks into a turn; the word to stop work on a cut leg does (review-watch.test.ts)
@@ -45,7 +46,7 @@ function world(before: (w: { lead: Put; doer: Put; two: Put }) => void = () => {
     port: async (_also: string[], remembered: string[] = []) => {
       f.opens++; if (!f.up) throw new Error("not ready");
       // the hosts that this look's port asks, by their serverIds: all, or those with a lead's token and those remembered
-      const knows = (s: string) => !f.unknown.includes(s), asked = f.only && new Set([...f.only, ...remembered.filter(knows)]), isHost = (h: string) => !h.startsWith("the ");
+      const knows = f.knows?.() ?? ((s: string) => (f.unknown.includes(s) ? "no" as const : "yes" as const)), asked = f.only && new Set([...f.only, ...remembered.filter((s) => knows(s) === "yes")]), isHost = (h: string) => !h.startsWith("the ");
       const many = f.through?.(port), seen = many?.port ?? (!asked ? port : { ...port, silent: async () => f.silent.filter((h) => !isHost(h) || asked.has(h)) });
       return { port: seen, owner: (id: string) => many ? many.owner(id) : f.at[id] ?? "home", linked: many?.linked, knows, isHost: many ? (h: string) => h === "host x" : isHost,
         hostOf: (s: string) => many ? (s === "x" ? "host x" : undefined) : !asked || asked.has(s) ? s : undefined, leadHosts: () => f.tokens, at: () => seen, tokened: () => false, close: async () => {} };
@@ -403,15 +404,18 @@ test("a mission whose lead no look has seen waits for a silent host until every 
 });
 
 test("a builder that this machine shows a copy of is its host's: when the link is lost, nobody is told", async () => {
-  const w = await taken();
-  let lost = false;
-  const host = { agents: async () => { if (lost) throw new Error("the link is lost"); return [structuredClone(w.agents.doer)]; } } as unknown as PaseoPort;
-  w.f.through = (home) => manyPort(home, [{ name: "host x", port: host, strict: false, serverId: "x" }]);
-  await w.run(0, 1);
-  // the copy goes with the link
-  lost = true; w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
-  await w.run(2, 60);
-  expect([waits(w), w.heard().filter((x) => !x.endsWith("recovery"))]).toEqual([["goal loop: p/s waits: host x does not answer"], []]);
+  for (const busy of [false, true]) {
+    const w = await taken();
+    let lost = false;
+    const host = { agents: async () => { if (lost) throw new Error("the link is lost"); return [structuredClone(w.agents.doer)]; } } as unknown as PaseoPort;
+    w.f.through = (home) => manyPort(home, [{ name: "host x", port: host, strict: false, serverId: "x" }]);
+    if (busy) w.works(w.agents.doer);
+    await w.run(0, 1);
+    // the copy goes with the link
+    lost = true; w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
+    await w.run(2, 60);
+    expect([busy, waits(w), w.heard()]).toEqual([busy, ["goal loop: p/s waits: host x does not answer"], []]);
+  }
 });
 
 test("a host where a builder was last seen is asked though no lead there has a token now; one the config forgot hides nothing", async () => {
@@ -495,16 +499,28 @@ test("a lead first seen while its mission waits is the one that is looked for la
   expect(waits(w)).toEqual(["goal loop: p/s waits: x does not answer"]);
 });
 
-test("a host that one look does not know leaves the place of a builder as it is: the next look asks it again", async () => {
-  const w = await taken();
-  w.f.at = { [DOER]: "x" }; w.f.only = ["x"];
-  await w.run(0, 1);
-  // as after a restart, before Paseo lists a host that the config has by its label
-  w.f.only = []; w.f.unknown = ["x"]; w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
-  await w.run(2, 20);
-  w.f.unknown = []; w.f.silent = ["x"];
-  await w.run(21, 60);
-  expect([waits(w), w.heard().some((x) => x.endsWith("manager"))]).toEqual([["goal loop: p/s waits: x does not answer"], false]);
+test("after a restart, a host that the config has by its label is waited for until Paseo's hosts are listed; then it is there, or gone", async () => {
+  for (const last of ["lead", "doer"]) for (const kept of [true, false]) {
+    const w = await taken(), config = join(w.dir, "config.json"), row = { serverId: "x", label: "box", online: true };
+    // the controller's file of Paseo's hosts; none: this start has not listed them yet
+    const listed = (paseo?: unknown[]) => writeFileSync(join(w.dir, ".lead-mcp.json"), JSON.stringify({ pid: process.pid, port: 1, hosts: {}, ...(paseo ? { paseo } : {}) }));
+    writeFileSync(config, JSON.stringify({ hosts: { box: {} } }));
+    w.f.knows = () => hostKnown(w.dir, config);
+    w.f.at = { [DOER]: "x" }; w.f.only = ["x"]; listed([row]);
+    w.works(w.agents.doer);
+    await w.run(0, 1);
+    if (last === "lead") w.lead(leg("a", "now", "half of it is good"));
+    // the host has no lead of Mission's: after the restart it is not opened, and its agents are in no list
+    w.restart(); listed(); w.f.only = []; w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
+    await w.run(2, 20);
+    expect([last, kept, w.heard()]).toEqual([last, kept, []]);
+    listed(kept ? [row] : []);
+    if (kept) w.f.rows.push(w.agents.doer);
+    else writeFileSync(config, "{}");
+    await w.run(21, 60, () => { if (kept) w.works(w.agents.doer); });
+    // gone: the lead is woken to recover the leg; there: the builder works, and nobody recovers anything
+    expect([last, kept, w.heard().some((x) => x.endsWith("lead recovery"))]).toEqual([last, kept, !kept]);
+  }
 });
 
 test("a copy that this machine goes on showing does not hide that its host is silent, of the builder or of the lead", async () => {
