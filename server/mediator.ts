@@ -1,5 +1,5 @@
 import { NOTE, reviewWatch, track, type WatchRoad } from "./review-watch.ts";
-import { goalLoop, noWork, readWork, type Seen, type Work } from "./goal-loop.ts";
+import { goalLoop, noWork, readWork, type Seen, type Word, type Work } from "./goal-loop.ts";
 // The mediator (docs/missions/mission-mediator.md, Design 2-9), beside the rotation keeper in the lead MCP of the home
 // daemon. Each look it reads what was added to each ledger since the last look (the whole ledger at its start, so held
 // notes and unfinished deliveries come back after a restart) and, per receiver:
@@ -118,10 +118,10 @@ export interface KeepMail {
 export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () => void } {
   const now = o.now ?? Date.now;
   const persons = moveHolds(o.ledgerDir, now);
-  // the missions whose lead got a word of the review watch, and when: the goal loop counts it as told. The agents, when that watch read them in this look
-  const woken = new Map<string, number>();
+  // the missions whose lead got words of the review watch, and on which legs: the goal loop counts those as told. The agents, when that watch read them in this look
+  const woken = new Map<string, Word[]>();
   let listed: PortAgent[] | undefined;
-  const watch = reviewWatch(o.ledgerDir, now, o.say, (key, at) => { woken.set(key, at); }, (rows) => { listed = rows; });
+  const watch = reviewWatch(o.ledgerDir, now, o.say, (key, words) => { woken.set(key, [...(woken.get(key) ?? []), ...words]); }, (rows) => { listed = rows; });
   const silences = goalLoop({ dir: o.ledgerDir, now, say: o.say, ends: watch.ends, brought: (key, leg, at, file) => { watch.brought(key, leg, read.get(file)?.road.get(leg), at); }, moving: (key) => persons.lead(key) });
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines

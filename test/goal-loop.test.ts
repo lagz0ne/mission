@@ -742,3 +742,27 @@ test("a turn that begins after an install, or after all was told, and does not e
   // all was told of an older silence of the same leg
   const told = await taken(); expect(await run(told, told.agents.doer, 60)).toEqual(["10:15 lead", "10:30 manager", "13:00 lead", "13:15 manager"]);
 }, 30_000);
+
+test("a word of the review watch on one leg counts for that leg alone: the others keep their 15 and 30 minutes, and the manager reads when the lead heard of the leg that it names", async () => {
+  // b stops at 10:12 and the review watch says so; a came back at 10:00 while its doer goes on with a turn of its own
+  const run = async (ready: boolean, then: (w: World, m: number) => void = () => {}): Promise<World> => {
+    const w = world(); await w.run(-10, -9);
+    w.box.now = T0; w.lead(leg("a", "next")); w.lead(leg("b", "next")); w.two(leg("b", "now"));
+    if (ready) { w.doer(leg("a", "now")); w.doer(leg("a", "now", "ready for check deadbeef")); }
+    await w.run(0, 60, (m) => { if (ready) w.works(w.agents.doer); if (m < 12) w.works(w.agents.two); else if (m === 12) w.rests(w.agents.two); then(w, m); });
+    return w;
+  };
+  const w = await run(true), words = w.words();
+  expect(w.heard().slice(0, 4)).toEqual(["10:01 lead report", "10:12 lead recovery", "10:15 lead", "10:30 manager"]);
+  expect(words[0]).toContain("Ready work waits for a check since 10:00 UTC (15 minutes). Ready or taken: a, b. a: it waits for the lead's check. ");
+  expect(words[1]).toContain("a: it waits for the lead's check. Its lead was told at 10:15 UTC and nothing moved");
+  // the lead can not hear from 10:13 on: none on a reached it, and the line says so
+  const deaf = await run(true, (x, m) => { if (m === 13) Object.assign(x.agents.lead, { status: "error", lastError: "broken" }); });
+  expect(deaf.heard()[2]).toBe("10:30 manager");
+  expect(deaf.words()[0]).toContain("a: it waits for the lead's check. Its lead could not be told: it stopped on an error (it heard of other work at 10:12 UTC). ");
+  // work that nobody took is no ready mark, but it is not b either
+  const free = await run(false);
+  expect(free.heard()).toEqual(["10:12 lead recovery", "10:27 lead", "10:42 manager"]);
+  expect(free.words()[0]).toContain("Ready or taken: a, b. a: it is ready and has no builder. ");
+  expect(free.words()[1]).toContain("Its lead was told at 10:27 UTC and nothing moved");
+});

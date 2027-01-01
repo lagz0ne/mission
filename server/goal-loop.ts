@@ -138,11 +138,12 @@ export interface Facts {
 }
 export type Deaf = { why: string; until?: number };
 /** What was told of one mission, kept over a restart. since: the start of the silence; lead, manager: when each heard of it, 0 for not yet. out: the last stated end of a limit.
+ *  legs: in this silence, when the lead heard of each leg by a word that named only some; lead is then still 0.
  *  work: since when each agent works; did: when each stopped after real work.
  *  ready, readyUp: of each ready mark ("<leg> <time>") when the lead and when the manager heard of it.
  *  began: when each doer began to work; mute: of each doer the start of the silence that the lead heard of; rest, asked: when each agent at rest stopped, and the last message to it then; given: how many reports are dealt with. */
-export interface Told { since: number; lead: number; manager: number; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number }
-export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, began: {}, mute: {}, rest: {}, asked: {}, work: {}, did: {}, ready: {}, readyUp: {}, given });
+export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number }
+export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, legs: {}, began: {}, mute: {}, rest: {}, asked: {}, work: {}, did: {}, ready: {}, readyUp: {}, given });
 /** told: when the lead heard it, 0 for not; deaf: why not. mute: the doers that work and write nothing, each with the start of its silence. ready: the ready marks it tells of.
  *  check: it comes for them alone, not for a silence; only: somebody works on, so it says nothing of work that stands still. */
 export type Wake = { to: "lead" | "manager"; since: number; legs: string[]; why: string; goals: number[]; told: number; deaf?: string; mute?: Record<string, number>; ready?: string[]; check?: true; only?: true };
@@ -152,17 +153,32 @@ type Mark = { key: string; since: number; mute?: Record<string, number>; given?:
 /** Brings the silence up to date. A report, a move, work that became ready or a limit that ended starts a new one. start: the first start of this program; an older silence counts as told. */
 function silence(w: Work, t: Told, now: number, start: number): void {
   let since = Math.max(w.moved, w.reported, w.readySince, t.since);
-  if (t.out !== undefined && t.out <= now && t.out > since + (t.lead ? SETTLE_MS : 0)) since = t.out;
+  if (t.out !== undefined && t.out <= now && t.out > since + (leadAt(w, t) ? SETTLE_MS : 0)) since = t.out;
   if (since === t.since && since > 0) return;
   const old = since < start ? start : 0;
-  Object.assign(t, { since, lead: old, manager: old });
+  Object.assign(t, { since, lead: old, manager: old, legs: {} });
 }
 
-/** The lead heard another word of Mission in this silence (server/review-watch.ts): it needs no goal check beside it. */
-export function heard(w: Work, t: Told, at: number, now: number, start: number): void {
+/** A word of the review watch on one leg, sent then. ready: it says that its work came back. */
+export type Word = { leg: string; at: number; ready: boolean };
+/** When the lead heard of a leg in this silence; 0: no word named it. A ready mark has its own word. */
+function heardOf(w: Work, t: Told, id: string): number {
+  const mark = w.legs.get(id)?.mark ?? 0, named = t.legs[id] ?? 0;
+  return t.ready[`${id} ${mark}`] || [named, t.lead].find((x) => x > 0 && x >= mark) || 0;
+}
+/** The lead heard other words of Mission in this silence (server/review-watch.ts). Each counts for the leg that it names, not for the others. */
+export function heard(w: Work, t: Told, words: readonly Word[], now: number, start: number): void {
   silence(w, t, now, start);
-  if (at >= t.since) t.lead ||= at;
-  for (const x of waiting(w, t, now, start)) if (at >= x.from) t.ready[x.key] ||= at;
+  const wait = waiting(w, t, now, start);
+  for (const x of words) {
+    if (x.at >= t.since) t.legs[x.leg] ||= x.at;
+    for (const m of wait) if (x.ready && m.id === x.leg && x.at >= m.from) t.ready[m.key] ||= x.at;
+  }
+}
+/** When the lead had heard of all the ready work in this silence; 0: not yet. */
+function leadAt(w: Work, t: Told): number {
+  const all = t.lead ? [t.lead] : ready(w).map((id) => heardOf(w, t, id));
+  return all.every((x) => x > 0) ? Math.max(0, ...all) : 0;
 }
 
 /** The ready marks that nobody touched, each with the moment from which it waits; Infinity while a reviewer works. One from before the first start of this program is told to nobody. */
@@ -188,7 +204,7 @@ export function due(w: Work, t: Told, now: number, start: number, f: Facts): Wak
   silence(w, t, now, start);
   // the silence is older than this program, and one did real work after its start: what comes after that is new. A short turn that wrote nothing, as the answer to a role text, is none.
   // A turn that does not end is a silence of its own when it began after the last word
-  if ((t.since < start && t.lead === start && t.manager === start && (f.did ?? 0) >= start) || (f.hung ?? 0) >= Math.max(t.lead, t.manager, 1)) t.lead = t.manager = 0;
+  if ((t.since < start && t.lead === start && t.manager === start && (f.did ?? 0) >= start) || (f.hung ?? 0) >= Math.max(t.lead, t.manager, ...Object.values(t.legs), 1)) Object.assign(t, { lead: 0, manager: 0, legs: {} });
   const legs = ready(w);
   if (!legs.length || w.retired || onHold(w) || near(t.out, now) || near(f.deaf?.until, now, SETTLE_MS)) return null;
   const mute = (f.doers ?? []).map((d) => ({ ...d, from: silentFrom(w, t, d.id, now) })).filter((d) => now - d.touched < SETTLE_MS && now - d.from >= LEAD_MS && d.from > (t.mute[d.id] ?? 0));
@@ -204,8 +220,8 @@ export function due(w: Work, t: Told, now: number, start: number, f: Facts): Wak
   };
   const some = (had: Record<string, number>): boolean => legs.some((id) => !(leg(id).mark && had[`${id} ${leg(id).mark}`]));
   const rests = !f.works && settled, still = now - stoodFrom(t, f);
-  const first = !t.lead && rests && still >= LEAD_MS && some(t.ready), forLead = f.deaf ? [] : marked(t.ready, LEAD_MS);
-  const second = !t.manager && rests && some(t.readyUp) && (t.lead ? now - t.lead >= LEAD_MS && (still >= MANAGER_MS || now - t.since >= JOB_MS) : !!f.deaf && still >= MANAGER_MS);
+  const lead = leadAt(w, t), first = !lead && rests && still >= LEAD_MS, forLead = f.deaf ? [] : marked(t.ready, LEAD_MS);
+  const second = !t.manager && rests && some(t.readyUp) && (lead ? now - lead >= LEAD_MS && (still >= MANAGER_MS || now - t.since >= JOB_MS) : !!f.deaf && still >= MANAGER_MS);
   const forManager = marked(t.readyUp, MANAGER_MS, (k) => (t.ready[k] ? now - t.ready[k] >= LEAD_MS : !!f.deaf));
   const to = !f.deaf && (mute.length || first || forLead.length) ? "lead" : second || forManager.length ? "manager" : null;
   if (!to) return null;
@@ -214,18 +230,21 @@ export function due(w: Work, t: Told, now: number, start: number, f: Facts): Wak
   const begun = (l: Leg): number => Number(l.review === "ready" || l.review === "back" || l.state === "now");
   // the leg of the silent doer first, then what was begun, then the newest
   const his = (l: Leg): number => Number(quiet && l.state === "now" && mute.some((d) => d.id === l.worker));
-  legs.sort((a, b) => his(leg(b)) - his(leg(a)) || (check ? Number(names.has(b)) - Number(names.has(a)) : 0) || begun(leg(b)) - begun(leg(a)) || leg(b).at - leg(a).at);
+  // and first of all what no word named yet: the line says of the first leg when the lead heard of it
+  const un = (id: string): number => Number(!heardOf(w, t, id));
+  legs.sort((a, b) => his(leg(b)) - his(leg(a)) || (check ? Number(names.has(b)) - Number(names.has(a)) : 0) || un(b) - un(a) || begun(leg(b)) - begun(leg(a)) || leg(b).at - leg(a).at);
   const top = leg(legs[0]!);
+  const other = Math.max(0, ...legs.map((id) => heardOf(w, t, id)));
   const why = quiet ? "a doer works and does not report" + (names.size ? ", and ready work waits for the lead's check" : "") : check ? "it waits for the lead's check" : t.since === t.out ? "the usage limit of its builder ended and nobody went on"
     : f.jobs?.length ? f.jobs.map((x) => `agent ${x.id.slice(0, 7)} ${x.turn ? "has a turn that does not end, and wrote nothing" : "has only a background job, with no turn and no report"} since ${clock(x.at, now)}`).join(", ")
     : f.limit ? "its builder stopped on a usage limit" + (f.out ? ` until ${clock(f.out, now)}` : "")
     : top.review === "ready" ? "it waits for the lead's check" : top.review === "back" ? "it was returned and nobody took it" : top.state === "now" ? "it is taken and nobody works on it" : "it is ready and has no builder";
-  return { to, since: quiet ? Math.min(...mute.map((d) => d.from)) : check ? Math.min(...due.map((x) => x.from)) : t.since, legs, why, goals: top.goals, told: check ? Math.max(0, ...due.map((x) => t.ready[x.key] ?? 0)) : t.lead, ...(due.length ? { ready: due.map((x) => x.key) } : {}), ...(check ? { check } : {}), ...(f.works ? { only: true } : {}), ...(f.deaf ? { deaf: f.deaf.why } : {}), ...(quiet ? { mute: Object.fromEntries(mute.map((d) => [d.id, d.from])) } : {}) };
+  return { to, since: quiet ? Math.min(...mute.map((d) => d.from)) : check ? Math.min(...due.map((x) => x.from)) : t.since, legs, why, goals: top.goals, told: heardOf(w, t, legs[0]!) && Math.max(...(check ? [...names] : legs).map((id) => heardOf(w, t, id))), ...(due.length ? { ready: due.map((x) => x.key) } : {}), ...(check ? { check } : {}), ...(f.works ? { only: true } : {}), ...(f.deaf ? { deaf: f.deaf.why + (other ? ` (it heard of other work at ${clock(other, now)})` : "") } : {}), ...(quiet ? { mute: Object.fromEntries(mute.map((d) => [d.id, d.from])) } : {}) };
 }
 /** Marks what a send told, now that Paseo took it. A word on a silent doer says that somebody works: when that doer stops, the lead and the manager have their whole time from there. */
 export function told(t: Told, to: "lead" | "manager", m: Mark, now: number): void {
   for (const k of m.ready ?? []) (to === "lead" ? t.ready : t.readyUp)[k] ||= now;
-  if (m.mute) { for (const [id, from] of Object.entries(m.mute)) t.mute[id] = Math.max(t.mute[id] ?? 0, from); t.lead = t.manager = 0; }
+  if (m.mute) { for (const [id, from] of Object.entries(m.mute)) t.mute[id] = Math.max(t.mute[id] ?? 0, from); Object.assign(t, { lead: 0, manager: 0, legs: {} }); }
   else if (!m.given && !m.only && t.since === m.since) { if (to === "manager") t.manager = now; else t.lead ||= now; }
 }
 /** The first moment at which something can be due, by the ledger alone. */
@@ -234,18 +253,19 @@ export function limitOf(w: Work, t: Told, now: number, start: number): number {
   silence(w, t, now, start);
   const mine = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "").map((l) => ({ id: l.worker, from: Math.max(w.lines.get(short(l.worker)) ?? l.at, start) }));
   const marks = waiting(w, t, now, start).map((x) => (!t.ready[x.key] ? x.from + LEAD_MS : !t.readyUp[x.key] ? Math.max(x.from + MANAGER_MS, t.ready[x.key]! + LEAD_MS) : Infinity));
-  return Math.min(!t.lead ? t.since + LEAD_MS : !t.manager ? t.since + MANAGER_MS : Infinity, ...marks, ...mine.map((d) => (t.mute[d.id] ?? 0) >= d.from ? Infinity : d.from + LEAD_MS));
+  return Math.min(!leadAt(w, t) ? t.since + LEAD_MS : !t.manager ? t.since + MANAGER_MS : Infinity, ...marks, ...mine.map((d) => (t.mute[d.id] ?? 0) >= d.from ? Infinity : d.from + LEAD_MS));
 }
 /** The first moment at which something can be due, after a look at the agents that told nothing more. Infinity: not before the ledger grows. */
 export function nextLook(w: Work, t: Told, now: number, start: number, f: Facts): number {
   if (near(t.out, now)) return now + ALONE_MS;
   if (near(f.deaf?.until, now, SETTLE_MS)) return Math.min(f.deaf!.until! + SETTLE_MS, now + ALONE_MS);
+  const lead = leadAt(w, t);
   let at = Infinity;
-  if (!t.lead || !t.manager) {
+  if (!lead || !t.manager) {
     // after a stop there is time; a job, or the turn of the lead, can end with no trace in the ledger
     if (f.works) at = Math.max(Math.min(now + (f.builds ? LEAD_MS : SETTLE_MS), f.soon ?? Infinity), now + EACH_MS);
     else {
-      const from = stoodFrom(t, f), then = t.lead ? Math.max(Math.min(from + MANAGER_MS, t.since + JOB_MS), t.lead + LEAD_MS) : t.manager ? now + ALONE_MS : from + LEAD_MS;
+      const from = stoodFrom(t, f), then = lead ? Math.max(Math.min(from + MANAGER_MS, t.since + JOB_MS), lead + LEAD_MS) : t.manager ? now + ALONE_MS : from + LEAD_MS;
       at = Math.max(then, f.touched + SETTLE_MS, now + EACH_MS);
     }
   }
@@ -267,7 +287,7 @@ type Saved = { version: 1; start: number; missions: Record<string, Told>; out: O
 function kept(raw: unknown): Saved | null {
   const s = raw as Saved | null, num = (...x: unknown[]): boolean => x.every((v) => typeof v === "number" && Number.isFinite(v)), all = (x: unknown): boolean => !!x && typeof x === "object" && !Array.isArray(x) && num(...Object.values(x));
   if (s?.version !== 1 || !num(s.start) || !Array.isArray(s.out) || !s.missions || typeof s.missions !== "object") return null;
-  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0) && [t.began, t.mute, t.rest, t.asked, t.work, t.did, t.ready, t.readyUp].every(all))
+  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0) && [t.legs, t.began, t.mute, t.rest, t.asked, t.work, t.did, t.ready, t.readyUp].every(all))
     && s.out.every((x) => [x?.id, x?.to, x?.key, x?.agent, x?.text].every((v) => typeof v === "string") && num(x.at) && Array.isArray(x.marks)
       && x.marks.every((m) => typeof m?.key === "string" && num(m.since) && (m.mute === undefined || all(m.mute)) && (m.given === undefined || (Array.isArray(m.given) && num(...m.given))) && (m.ready === undefined || (Array.isArray(m.ready) && m.ready.every((v) => typeof v === "string")))));
   return ok ? s : null;
@@ -313,12 +333,12 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
   /** The reports that go now. What comes close together goes in one message, but the first one waits 2 minutes at most. */
   const ripe = (all: Waits[], now: number): Waits[] => { const old = all.filter((r) => now - r.at >= FRESH_MS); return old.length === all.length || old.some((r) => now - r.at >= 4 * FRESH_MS) ? old : []; };
 
-  /** woken: the missions whose lead heard a word of the review watch, and when. listed: the agents, when this look read them already. */
-  return async (missions: ReadonlyMap<string, Seen>, woken: Map<string, number>, open: () => Promise<MailPort>, listed?: readonly PortAgent[]): Promise<{ sent: number; stood: Set<string> }> => {
+  /** woken: the missions whose lead heard words of the review watch, and which. listed: the agents, when this look read them already. */
+  return async (missions: ReadonlyMap<string, Seen>, woken: Map<string, Word[]>, open: () => Promise<MailPort>, listed?: readonly PortAgent[]): Promise<{ sent: number; stood: Set<string> }> => {
     const now = o.now(), stood = new Set<string>(), state = load();
     let sent = 0;
     const toldOf = (key: string): Told => state.missions[key] ??= untold();
-    for (const [key, at] of [...woken]) { const m = missions.get(key); if (m) { heard(m.work, toldOf(key), at, now, state.start); woken.delete(key); } }
+    for (const [key, words] of [...woken]) { const m = missions.get(key); if (m) { heard(m.work, toldOf(key), words, now, state.start); woken.delete(key); } }
     // the clock went back: the next look is now, not later
     if (looked > now) { looked = -Infinity; plan.clear(); last.clear(); later.clear(); }
     const want = [...missions].filter(([key, m]) => {

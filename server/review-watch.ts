@@ -9,6 +9,7 @@ import { jobAtLimit } from "./doer-heal.ts";
 import { type GoStop, stopOf, isGoStop, sameEnd } from "./go-stop.ts";
 import type { Line, PaseoPort, PortAgent } from "mission-core/types.ts";
 import { dependencies, needsWatch } from "../shared/review.ts";
+import type { Word } from "./goal-loop.ts";
 import type { MailPort } from "./mediator.ts";
 
 /** One leg as its last line says it. id: that line's own mark, the same after a restart; by, at: who wrote it, and when; n: its place among the lines of the road. stopped: who
@@ -105,8 +106,8 @@ function keptWakes(raw: unknown): Saved | null {
 
 /** A doer that stopped on a usage limit. end: when that ends, if it is stated. open: this watch still reads when that is. */
 export type LimitEnd = { end?: number; open?: boolean };
-/** told: the lead of this mission got a word of this watch, sent then. listed: the agents that a look read. */
-export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void, told?: (key: string, at: number) => void, listed?: (rows: PortAgent[]) => void) {
+/** told: the lead of this mission got a word of this watch on these legs, sent then. listed: the agents that a look read. */
+export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void, told?: (key: string, words: Word[]) => void, listed?: (rows: PortAgent[]) => void) {
   const file = join(dir, ".review-wakes.json"), due = new Map<string, number>(), since = Math.floor(now() / 1000) * 1000;
   // missing: the legs whose worker one look did not list
   const missing = new Set<string>();
@@ -161,6 +162,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
       // it says nothing of a line that came after it
       if (l && line === about(road, l)) Object.assign(known(slot), { told: line }, l.review === "ready" && l.ready ? { ready: l.ready.id } : {}, l.left && l.left.at <= at ? { left: l.left.id } : {});
     };
+    /** What the goal loop has to know of a word: each leg of it, and whether it says that its work came back. */
+    const named = (legs: [slot: string, line: string][], at: number): Word[] => legs.map(([slot, line]) => { const l = legOf(slot); return { leg: slot.slice(key.length + 1), at, ready: l?.review === "ready" && line === about(road, l) }; });
     const sending = (slot: string, line: string): boolean => state.out.some(o => o.legs.some(([s, x]) => s === slot && x === line));
     let roster: Promise<PortAgent[]> | undefined;
     const list = async (port: PaseoPort): Promise<PortAgent[]> => { const rows = await port.agents("all"); listed?.(rows); return rows; };
@@ -176,7 +179,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
       } catch (e) { wait(e); }
       if (!seen && now() - o.at < (o.cut ? CUT_AGAIN_MS : AGAIN_MS)) continue;
       if (seen) for (const [slot, line] of o.legs) heard(slot, line, o.at);
-      if (seen && !o.cut) told?.(key, o.at);
+      if (seen && !o.cut) told?.(key, named(o.legs, o.at));
       state.out = state.out.filter(x => x !== o);
       due.delete(o.id);
       try { save(state); } catch (e) { wait(e); }
@@ -323,7 +326,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
         state.out.push(out);
         due.set(out.id, now() + 60000);
         await daemon.send(same.id, text, { steer: cut && !same.asks?.length, from: "mission", messageId: out.id });
-        if (!cut) told?.(key, out.at);
+        if (!cut) told?.(key, named(says, out.at));
         for (const [slot, line] of says) { heard(slot, line, out.at); due.delete(slot + line); }
         state.out = state.out.filter(x => x !== out);
         due.delete(out.id);
