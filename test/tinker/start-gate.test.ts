@@ -71,10 +71,10 @@ test("a daemon whose config never answers does not hold a start", async () => {
   // claude and codex say their kind by name, so the config is not asked at all
   expect(await gate(want("claude/opus", "auto"), "claude/opus", "auto", { on })).toBe("");
   expect(asked).toEqual([]);
-  // another login: asked shortly, then judged as not read
+  // another login: asked, and after the limit judged as not read
   expect(await gate(want("claude/opus", "auto"), "claude-b/sonnet", "auto", { on })).toContain("what claude-b is built on does not read there");
   expect(asked).toEqual(["bases"]);
-});
+}, 20_000);
 
 /** Every place that asks Paseo for an agent asks the gate first: a new one is judged here before it can go in. */
 test("no start of an agent goes around the gate", () => {

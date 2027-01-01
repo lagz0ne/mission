@@ -52,9 +52,10 @@ const soon = async <T>(read: Promise<T> | undefined, ms = 15_000): Promise<T | u
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([read?.catch(() => undefined), new Promise<undefined>((done) => { timer = setTimeout(done, ms, undefined); })]).finally(() => clearTimeout(timer));
 };
-/** claude and codex say their kind by name: the daemon's config is asked only for another login, and shortly */
+/** claude and codex say their kind by name: the daemon's config is asked only for another login. The limit is as long
+ *  as the others: a config that is only slow must still say what a login is built on */
 const basesOf = async (port: GatePort, logins: string[], workspace?: string): Promise<Bases> =>
-  logins.every((l) => providerFamily(l) !== null) ? undefined : soon(port.providerBases?.(workspace), 2000);
+  logins.every((l) => providerFamily(l) !== null) ? undefined : soon(port.providerBases?.(workspace));
 
 /** "" when the start may go; else what was wanted, what would have run, why not, and the one next step. */
 export async function startGate({ role, wanted, run, on, workspace, dir }: Start): Promise<string> {
