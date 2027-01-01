@@ -27,11 +27,13 @@ After both reviews the human approved Q2 A on `mission/new-feature.build` at 202
 
 Written 2026-12-30 by d3919e12-e786-4ed8-908d-e845f65e29ea. Repo: `.` on `m-new-feature`.
 Mission page: `docs/handoff/new-feature.md` above. Leads so far: none before this lead. Do not resume prior leads.
-Doer: d79efd0f-3c12-4fe8-bf09-fa82f5a0e206 (2026-12-31).
+Doer: 97b956cf-87c4-45a4-b906-258f5bc319a5 (2027-01-01).
 Reviewer: e79b73bc-9755-444f-adda-fd1263c4c56a (2026-12-31).
 The human chose Opus high as doer. The human then said "Switch astra to fable": Fable high replaced Astra as reviewer.
 The first doer, 6c4a2cb1, was stopped on 2026-12-31 when its account was full. The new one is also Opus high.
 The Fable reviewer 52fbf4e2 was replaced for the same reason on 2026-12-31, by Fable high on another account.
+The human changed the setup on 2027-01-01 about 02:23 UTC, in the mission Project chat: "Use this setup for now - lead opus - pm astra - doers sonnet - reviewer astra".
+So the Opus doer d79efd0f was stopped on 2027-01-01 and a Sonnet doer, high, builds leg profiles. An Astra reviewer replaces the Fable one when the leg is ready.
 Astra's review files are in the evidence folder named on leg block-state.
 
 ## Done
@@ -39,17 +41,23 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Isolate and block-state on main at `078d6216`. Astra passed isolate at `e5f4a90f`, Fable passed block-state at `3cd4ac52`. All 160 login tests and the build pass on main.
 - Route on main at `9f4b74a8`. Fable passed `0f91a2d5` with the real CLIProxyAPI 8.1.40. 182 login tests and 11 real-proxy tests pass on main.
 - Profiles-layer and stats on main at `5417df89`. Fable passed `ab75a1bc` and `802c844a`. 227 login tests and 16 real-proxy tests pass on main.
+- Kit-fixes on main at `24d9bd57`. Fable passed `e34d2c99`. 238 login tests and 16 real-proxy tests pass on main.
 
 ## In flight
-Kit-fixes passed Fable review at `e34d2c99`. Doer d79efd0f ships it.
+Leg profiles: the Sonnet doer builds it since 2027-01-01 09:18 UTC, after the human's yes to Q3 A.
 
 ## Next steps
-1. Ship kit-fixes. The lead sets each leg back to next first, else the ship gate refuses the push.
-2. profiles: strict starts in Mission. It waits on profile-cli, the human's answer to Q3.
+1. After each review pass the lead sets the leg back to next first, else the ship gate refuses the push.
+2. profiles: strict starts in Mission. Q3 is answered: A.
+   First commit this page and rebase: main has moved on from `24d9bd57`.
 3. ship: check all of "Done when" end to end.
 
 ## Waiting on the human
-- Q3 on leg profile-cli: the new command `mission profile add|remove` and the refusal texts.
+Nothing.
+
+## Yes of the human for new CLI text
+Brought by mission/reporter, 2027-01-01 09:17 UTC: "mission/new-feature Q3: A. Approve mission profile add|remove and the new refusal texts."
+This is the yes that `CLAUDE.md` asks for. It covers the command and texts shown on leg profile-cli, and no other CLI change.
 
 ## Traps
 - CLIProxyAPI asks outside hosts for versions of other tools at its start. Settle this before a live setup.
