@@ -53,6 +53,8 @@ test("a model stays with its kind: an account of the other kind takes the lead o
   for (const strategy of [undefined, "configured", "same-family-first"] as const)
     expect([strategy, await picked(strategy, "claude/opus", usage)]).toEqual([strategy, { provider: "gpt", why: "", other: true }]);
   expect(await picked(undefined, "gpt/astra", use({ claude: 5, work: 60, gpt: 99 }))).toEqual({ provider: "claude", why: "", other: true });
+  // a lead's words with no model: its mode and thinking are still its kind's
+  expect(await picked(undefined, "gpt", use({ claude: 5, work: 60, gpt: 99 }))).toEqual({ provider: "claude", why: "", other: true });
   // every account out, the other kind back first: the same rule
   const out = await picked(undefined, "gpt/astra", use({ claude: 99, work: 99, gpt: 99, "gpt-2": 99, spare: 99 }));
   expect([out.provider, "other" in out]).toEqual(["claude", true]);

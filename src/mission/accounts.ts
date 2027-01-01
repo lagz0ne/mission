@@ -416,7 +416,7 @@ export const pickAccount = operation({
     const slash = input.lead.indexOf("/");
     // a model is its own kind's: an account of the other kind takes the lead on its own model
     const a = providerFamily(input.lead, input.bases), b = providerFamily(best.r.id, input.bases);
-    const other = slash !== -1 && a !== null && b !== null && a !== b ? { other: true as const } : {};
+    const other = a !== null && b !== null && a !== b ? { other: true as const } : {};
     const provider = best.r.id + (slash === -1 || "other" in other ? "" : input.lead.slice(slash));
     if (!best.r.out) return { provider, why: "", ...other };
 
