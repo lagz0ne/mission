@@ -20,6 +20,7 @@ import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
 import { limitCounts, sameModel, windowCounts } from "../shared/model-window.ts";
 import { NO_MODE } from "../shared/boxed-check.ts";
 import { isLayer } from "../shared/profile.ts";
+import { writeProfileDoer } from "./profile-doers.ts";
 import { doerMode, doerOnlyRefusal, guardSays } from "../shared/provider-mode.ts";
 import { doerWords } from "../shared/role-defaults.ts";
 import { startGate, type Wanted } from "../shared/start-gate.ts";
@@ -260,7 +261,8 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       const F = record(c, w);
       let r = F.read();
       if (!isDue(r, now())) return;
-      ends = () => { for (const x of F.read()?.attempts ?? []) if (x.end === "no_create") { lineOf(c, w, x.agentId, "stop", NONE_CAME("doer"), "start"); } };
+      // no agent came of an attempt: its id opens on no profile
+      ends = () => { for (const x of F.read()?.attempts ?? []) if (x.end === "no_create") { writeProfileDoer(c.ledgerDir, x.agentId, null); lineOf(c, w, x.agentId, "stop", NONE_CAME("doer"), "start"); } };
       const open = r.state === "pending" || r.state === "blocked", lost = r.attempts.some((a) => a.end === null), requestId = r.requestId;
       const unsure = (message: string): void => { if (F.read()?.state === "pending") F.wait({ code: lost ? "launch_unknown" : "lead_unconfirmed", message }, iso()); };
       const net = await netOf(listed, routes).catch((e) => words(e));
@@ -316,6 +318,9 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         let late: ReturnType<typeof setTimeout> | undefined;
         const since = await go.still();
         if (since) return blocked(since, a.id);
+        const profile = isLayer(go.provider) ? go.provider.split("/")[0]! : "";
+        // Mission's own word of which agent may open on the profile (server/plugin.ts), before there is one
+        if (profile) writeProfileDoer(c.ledgerDir, a.agentId, { key: w.key, profile, byRow: assignedTo(rowsNow(c, readText) ?? c, w.key) !== "" });
         try {
           // a client whose connection went may never answer: the lock is not held for it
           await Promise.race([

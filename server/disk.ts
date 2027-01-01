@@ -17,6 +17,7 @@ import { appendLines } from "./core/append.ts";
 import { boxedCheck } from "./doer-box.ts";
 import { writeWatchedConfig } from "./config-write.ts";
 import { runProgram } from "./run-program.ts";
+import { writeProfileDoer } from "./profile-doers.ts";
 
 export const disk = resource({
   label: "host.disk",
@@ -105,6 +106,7 @@ export const disk = resource({
     boxed: boxedCheck,
     exec: runProgram,
     editConfig: writeWatchedConfig,
+    profileDoer: writeProfileDoer,
     flock: tryFlock,
     out: (text) => { process.stdout.write(text); },
     say: (line) => { process.stdout.write(line + "\n"); },

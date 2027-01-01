@@ -763,6 +763,8 @@ export const doerStart = operation({
     const back = (made = false): void => {
       const x = book.read().find((y) => y.request === p.request);
       if (x) d.placeBack.run({ input: { m, hand, p: x, made } });
+      // no agent came of it: its id opens on no profile
+      if (!made) h.profileDoer?.(d.cfg.ledgerDir, p.agentId, null);
     };
     let tree: Awaited<ReturnType<typeof d.secondTree.run>> | undefined, w = "", mode = "", once = false;
     /** the worktree that this start made, when its profile changed under it: gone, and its branch too when it adds no commit.
@@ -838,6 +840,8 @@ export const doerStart = operation({
     // the tag it has from birth: who.ts knows it by this (roles.md)
     const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(runs ? { runs } : {}), ...(layered ? { profile: provider.split("/")[0] } : {}) } };
     book.change(p.request, { state: "starting", workspaceId: w, runs });
+    // Mission's own word of which agent may open on the profile (server/plugin.ts), before there is one
+    if (layered) h.profileDoer?.(d.cfg.ledgerDir, p.agentId, { key, profile: provider.split("/")[0]!, byRow: assigned !== "" });
     const what = `model ${provider}, effort ${thinking}, mode ${mode || NO_MODE}`;
     const note = (x: string): void => { d.doerCame.run({ input: { m, hand, again: runs !== undefined, id: x, dir: tree?.dir ?? "", br: tree?.br ?? "", extra, label: place?.label ?? "", what, why } }); };
     // the ledger says for good that its checks run in a box: before there is a doer, so nothing that is cut can lose it
@@ -872,7 +876,7 @@ export const doerStart = operation({
  *  writes nothing. False: no such place, or its doer is there. */
 export const placeEnd = operation({
   label: "doer.placeEnd",
-  depends: { host: host.required, crewOf, placeBack, treeFind },
+  depends: { host: host.required, cfg, crewOf, placeBack, treeFind },
   run: async (d, { input: { m, hand, on, id, at, A, relist, P } }: Operation.Ctx<{ m: Mission; hand: Hand; on: () => Promise<{ on: Site; m: Mission }>; id: string; at: string; A: readonly PortAgent[]; relist: () => Promise<readonly PortAgent[]>; P: PaseoPort }>): Promise<boolean> => {
     const key = `${m.p}/${m.s}`, book = d.crewOf.run({ input: { ...m, hand } }), hit = id === "" ? [] : book.read().filter((p) => p.state !== "live" && p.serverId === at && p.agentId.startsWith(id));
     let p = hit[0];
@@ -886,6 +890,7 @@ export const placeEnd = operation({
       if (had !== undefined && had !== "bare") { await s.on.P.setWorkspaceMetadata(had.id, { doerTree: { key, branch: p.branch } }); p = { ...p, dir: had.dir }; }
     }
     d.placeBack.run({ input: { m, hand, p, made: word === "over" } });
+    if (word !== "over") d.host.get().profileDoer?.(d.cfg.ledgerDir, p.agentId, null);
     d.host.get().say(`the place of ${hand} ${p.agentId.slice(0, 7)} of ${key} is free: its start was not finished${p.dir !== "" ? `; ${hand} worktree kept: ${p.dir} on ${p.branch}` : ""}`);
     return true;
   },
