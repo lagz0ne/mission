@@ -10,7 +10,7 @@
 import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
 import { accountWindow, AHEAD_MS, halfRead, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { afterLook, fullLimits, keptRead } from "../../shared/full-window.ts";
-import { providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
+import { providerFamily, rootOf, unproven, unprovenSays } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -368,7 +368,7 @@ export const accountRooms = operation({
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true }>): { provider: string; why: string; fallback?: true; other?: true } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true; named?: true }>): { provider: string; why: string; fallback?: true; other?: true; no?: string } => {
     const model = input.model ?? input.lead.split("/").slice(1).join("/");
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
@@ -388,18 +388,37 @@ export const pickAccount = operation({
       if (strategy === "same-family-only") return { provider: input.lead, why: kind ? `no ${kind === "claude" ? "Claude" : "Codex"} account has room, and the config allows no other kind: the lead waits` : `the kind of account ${input.lead.split("/")[0] ?? ""} is not known, and the config allows no other kind: the lead waits` };
     }
 
-    const rooms = d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
+    const own = input.lead.split("/")[0] ?? "", slash = input.lead.indexOf("/");
+    // what each account does with the lead word: a model is its own kind's. other: it takes the lead on its own model.
+    // "": not taken, for a kind that does not read takes no model of another account, and a named model changes no kind
+    const fit = (id: string): "same" | "other" | "" => {
+      if (id === own || rootOf(input.lead, input.bases) === rootOf(id, input.bases)) return "same";
+      if (providerFamily(input.lead, input.bases) !== null && providerFamily(id, input.bases) !== null) return input.named ? "" : "other";
+      return slash === -1 ? "same" : "";
+    };
+    const all = d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
+    const rooms = all.filter((r) => fit(r.id) !== ""), skipped = all.filter((r) => fit(r.id) === "").map((r) => r.id);
+    const not = skipped.length === 0 ? "" : `not taken for ${input.lead}, as not known to be of its kind: ${skipped.join(", ")}`;
     // the first fallback that is not out (the lead's model is another account's: it runs on its own defaults)
     const fallback = d.cfg.rotation?.fallback ?? [];
     const passed: string[] = [];
     const spare = (): AccountRoom | undefined => (fallback.length === 0 ? undefined
       : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } })
+        // a named lead takes a fallback of its own kind only
+        .filter((r) => !input.named || fit(r.id) === "same")
         .find((r) => { const no = !r.out && !input.any && unproven(input.lead, r.id, input); if (no) passed.push(r.id); return !r.out && !no; }));
     const noStart = (): string => (passed.length === 0 ? "" : `${unprovenSays(passed)}: the lead does not start there`);
     // a host with none of the rolling accounts: a fallback it has, else the lead as it is
     if (rooms.length === 0) {
       const one = spare();
-      return one ? { provider: one.id, why: "", fallback: true } : { provider: input.lead, why: noStart() };
+      if (one) return { provider: one.id, why: "", fallback: true };
+
+      // the lead's own account is not here either: no start, and the words say the way on
+      if (not !== "" && input.have && !input.have.includes(own)) {
+        const no = `${not}; and ${own} is not here: not started. Name another model or login with the start: MISSION_LEAD=<login>/<model>`;
+        return { provider: input.lead, why: no, no };
+      }
+      return { provider: input.lead, why: [noStart(), not].filter((x) => x !== "").join("; ") };
     }
 
     // rank: with room (most first), then not known, then out (the first back first; one that waits on a human last)
@@ -413,10 +432,7 @@ export const pickAccount = operation({
       })[0];
     if (!best) return { provider: input.lead, why: "" };
 
-    const slash = input.lead.indexOf("/");
-    // a model is its own kind's: an account of the other kind takes the lead on its own model
-    const a = providerFamily(input.lead, input.bases), b = providerFamily(best.r.id, input.bases);
-    const other = a !== null && b !== null && a !== b ? { other: true as const } : {};
+    const other = fit(best.r.id) === "other" ? { other: true as const } : {};
     const provider = best.r.id + (slash === -1 || "other" in other ? "" : input.lead.slice(slash));
     if (!best.r.out) return { provider, why: "", ...other };
 
@@ -427,9 +443,9 @@ export const pickAccount = operation({
     return {
       provider,
       ...other,
-      why: (best.r.back
-        ? `every account is out; ${best.r.id} is back first, at ${best.r.back}: the lead waits until then`
-        : `every account is out; ${best.r.id} waits on a sign-in (${best.r.why})`) + (passed.length > 0 ? "; " + noStart() : ""),
+      why: `every account ${not === "" ? "" : `that takes ${input.lead} `}is out; ` + (best.r.back
+        ? `${best.r.id} is back first, at ${best.r.back}: the lead waits until then`
+        : `${best.r.id} waits on a sign-in (${best.r.why})`) + (passed.length > 0 ? "; " + noStart() : "") + (not === "" ? "" : "; " + not),
     };
   },
 });
@@ -440,13 +456,15 @@ export const pickAccount = operation({
 export const startAccount = operation({
   label: "account.start",
   depends: { pickAccount, cfg },
-  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; other?: true; lead: string; mode: string; thinking?: string; said: string } => {
-    const c = d.cfg, own = leadStart(c, slug), pick = (lead: string) => ({ ...d.pickAccount.run({ input: { ...look, lead } }), lead });
+  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; other?: true; no?: string; lead: string; mode: string; thinking?: string; said: string } => {
+    // a lead the environment names was named for this start
+    const c = d.cfg, own = leadStart(c, slug), pick = (lead: string) => ({ ...d.pickAccount.run({ input: { ...look, lead, ...(c.leadNamed && lead === c.lead ? { named: true as const } : {}) } }), lead });
     const first = pick(own.provider), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead);
     const mode = not !== "" || got.fallback ? c.mode : own.mode, defaults = got.fallback || got.other;
-    const said = [not && not + (got.provider.split("/")[0] ?? ""), got.other ? `${got.lead} has no account with room: ${got.provider} starts on its own model` : ""].filter((x) => x !== "").join("\nmission: ");
-    // "auto-review" is Codex's word for "auto": on the other kind it is asked for as "auto", and startMode names it there
-    return { ...got, said, mode: got.other && mode === "auto-review" ? "auto" : mode, ...(defaults ? {} : { thinking: own.thinking }) };
+    const said = [not && not + (got.provider.split("/")[0] ?? ""), got.other ? `${got.provider} is picked for ${got.lead} and is of another kind: it starts on its own model` : ""].filter((x) => x !== "").join("\nmission: ");
+    // the chat's effort does not go with it to another kind, unless every kind knows it
+    const effort = not !== "" && !["low", "medium", "high"].includes(own.thinking) ? undefined : own.thinking;
+    return { ...got, said, mode, ...(defaults || effort === undefined ? {} : { thinking: effort }) };
   },
 });
 

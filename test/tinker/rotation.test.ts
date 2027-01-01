@@ -21,7 +21,8 @@ import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/
 const pick = operation({
   label: "test.pick",
   depends: { pickAccount },
-  run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[] | null; now: number } }) => pickAccount.run({ input }),
+  // the daemon says what each account is built on: one it cannot say takes no lead's model
+  run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[] | null; now: number } }) => pickAccount.run({ input: { bases: KINDS, ...input } }),
 });
 const moves = operation({
   label: "test.moves",
@@ -36,7 +37,7 @@ const goOn = operation({
 const pickHave = operation({
   label: "test.pick.have",
   depends: { pickAccount },
-  run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[] | null; now: number; have: string[] } }) => pickAccount.run({ input }),
+  run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[] | null; now: number; have: string[] } }) => pickAccount.run({ input: { bases: KINDS, ...input } }),
 });
 const roomOf = operation({ label: "test.rooms", depends: { roomsAt }, run: ({ roomsAt }, { input }: { input: { usage: PortUsage[] | null; now: number; ids: string[]; switchAt: number } }) => roomsAt.run({ input }) });
 const probe = capsule({ label: "probe", config: { cfg }, exports: { pick, moves, goOn, pickHave, roomOf } });

@@ -121,6 +121,12 @@ or later and npm.
    the other kind, it goes by the lead's words as before, and says so; a fallback keeps its own defaults. The app edits these
    words when the running controller names them in its state file (`roleDefaults`).
 
+   A start never pairs a login with a model of another kind, and never gets more rights than its mode by changing kind.
+   An account whose kind the daemon cannot say takes no other account's model. A lead that `MISSION_LEAD` names changes to no
+   other kind: it waits. A lead moved to Codex gets the equal or narrower mode; `plan`, `default` and `acceptEdits` have none,
+   so that start is refused and says what to name. A reviewer on a linked host takes a login of its own kind there, or does
+   not start.
+
    What a mission's reviewer runs on (`mission doer start <mission> "<brief>" --reviewer`) is
    `"reviewer": { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }`. There is no default: without that word the start
    asks for `--model`.

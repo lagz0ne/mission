@@ -171,13 +171,14 @@ test("with a rotation the chat's words go with it to an account of the same kind
   // the other kind: as before these words, in the equal mode
   const other = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
   const said = ok(await other.app(["reporter", "gamma"]));
-  expect(other.last()).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
+  expect(other.last()).toEqual(["codex-b", "auto-review", null]);
+  expect(said.err).toContain("mission: codex-b is picked for claude/lead-model and is of another kind: it starts on its own model\n");
   expect(said.err).toContain("mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, picked for this chat, is not known to be one: it starts by the lead's words, on codex-b\n");
 
-  // what the accounts are built on does not read: not known to be the same kind
+  // what the accounts are built on does not read: an account that is not plainly of its kind is not taken
   const blind = world({ reporterMode: "plan", ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)], bases: async () => { throw new Error("offline"); } });
-  expect(ok(await blind.app(["reporter", "gamma"])).err).toContain("the config's reporterMode is for accounts of the same kind as claude; claude-b, picked for this chat, is not known to be one");
-  expect(blind.last()).toEqual(["claude-b/lead-model", "auto", "medium"]);
+  expect(ok(await blind.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
+  expect(blind.last()).toEqual(["claude/lead-model", "plan", "medium"]);
 
   // the very account of its words is of their kind without a reading
   const its = world({ reporter: "claude-b/chat-model", ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)], bases: async () => { throw new Error("offline"); } });
@@ -188,11 +189,11 @@ test("with a rotation the chat's words go with it to an account of the same kind
   let reads = 0;
   const none = world(accounts("claude", "codex-b"), { usage: [used("claude", 80), used("codex-b", 10)], bases: async () => { reads++; return BASES; } });
   expect(ok(await none.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
-  expect(none.last()).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
+  expect(none.last()).toEqual(["codex-b", "auto-review", null]);
   const plain = reads;
   const lead = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)], bases: async () => { reads++; return BASES; } });
   ok(await lead.app(["new", "gamma/fresh", "a goal"]));
-  expect([lead.last(), reads - plain]).toEqual([["codex-b/lead-model", "auto-review", "high"], plain]);
+  expect([lead.last(), reads - plain]).toEqual([["codex-b", "auto-review", null], plain]);
 });
 
 test("the pick for the lead's words can be another account than the one for the chat's: the line names the one it starts on", async () => {
@@ -238,7 +239,7 @@ test("on a linked host: a lead takes the lead's words, a project chat its own", 
   expect(c.last("b")).toEqual(["claude/chat-model", "plan", "medium"]);
   const r = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
   expect(ok(await r.app(["start", "gamma/reporter", "--host", "hostb"])).err).toContain("codex-b, picked for this chat, is not known to be one");
-  expect(r.last("b")).toEqual(["codex-b/lead-model", "auto-review", "medium"]);
+  expect(r.last("b")).toEqual(["codex-b", "auto-review", null]);
   const same = world({ ...WORDS, ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)] });
   expect(ok(await same.app(["start", "gamma/reporter", "--host", "hostb"])).err).not.toContain("the config's reporter");
   expect(same.last("b")).toEqual(["claude-b/chat-model", "plan", "medium"]);

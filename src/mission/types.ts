@@ -28,6 +28,7 @@ export interface Config extends RoleWords {
   mode: string;
   thinking: string;
   reporterThinking: string;
+  leadNamed?: true;
   ctxMax: number;
   checkTimeout: string;
   checkTimeoutRun: string;

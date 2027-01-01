@@ -48,18 +48,34 @@ interface ProviderPort {
   workspacePort?(workspace: string): Promise<ProviderPort>;
 }
 
+/** The modes of the other kind with the same rights or fewer. Codex gets none it does not find here: with no mode its
+ *  home's config decides its sandbox. On Claude a word that is not here is Claude's own. */
+const ON_CODEX: Record<string, string> = { auto: "auto-review", "auto-review": "auto-review", "read-only": "read-only", bypassPermissions: "full-access", "full-access": "full-access" };
+const ON_CLAUDE: Record<string, string> = { "auto-review": "auto", "read-only": "plan", "full-access": "bypassPermissions" };
+const BUILT_IN = ["claude", "codex", "opencode", "omp", "pi"];
+
 /** An automatic start requests review. Codex calls its default permissions "auto" and review "auto-review".
- *  Resolve profiles on the daemon that owns the workspace. A fallback otherwise keeps its own defaults. */
-export async function startMode(port: ProviderPort, workspace: string, provider: string, mode: string, fallback = false): Promise<string | undefined> {
-  if (mode === "auto") {
-    let family = providerFamily(provider);
-    if (!family) {
-      const target = workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => port) : port;
-      family = providerFamily(provider, await target.providerBases?.(workspace).catch(() => ({})));
-    }
-    if (family === "codex") return "auto-review";
+ *  Resolve profiles on the daemon that owns the workspace. A fallback otherwise keeps its own defaults; other: the account
+ *  is of the other kind than the lead's word. Throws when there is no mode to start with. */
+export async function startMode(port: ProviderPort, workspace: string, provider: string, mode: string, fallback = false, other = false): Promise<string | undefined> {
+  const moved = fallback || other, login = provider.split("/")[0] ?? "";
+  let family = providerFamily(provider), unread = false;
+  if (!family && (moved || mode === "auto")) {
+    const target = workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => port) : port;
+    const bases = await target.providerBases?.(workspace).catch(() => undefined);
+    family = providerFamily(provider, bases);
+    unread = !bases || Object.keys(bases).length === 0;
   }
-  return fallback ? undefined : mode;
+  const way = "Name another model or login with the start (MISSION_LEAD=<login>/<model>), or another mode (MISSION_MODE)";
+  if (family === "codex" && (moved || mode === "auto")) {
+    const to = ON_CODEX[mode];
+    if (!to) throw new Error(`mode ${mode} has no equal or narrower mode on Codex (${login}): not started. ${way}`);
+    return to;
+  }
+  if (!moved) return mode;
+  if (unread && !family && !BUILT_IN.includes(login)) throw new Error(`what ${login} is built on does not read, so no mode is known for it: not started. ${way}`);
+  if (other) return family === "claude" ? ON_CLAUDE[mode] ?? mode : mode;
+  return family === "claude" && (mode === "plan" || mode === "read-only") ? "plan" : undefined;
 }
 
 /** What a new reviewer runs on: "reviewer" in the config, { "model": "<provider>/<model>", "effort": "<effort>", "mode": "<mode>" }. Mission has no default

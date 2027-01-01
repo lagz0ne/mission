@@ -25,18 +25,19 @@ beforeAll(() => { buildWorld(); }, 600_000);
 const at = (h: number): string => new Date(NOW + h * 3_600_000).toISOString();
 const used = (id: string, usedPct: number, resetsAt: string): PortUsage => ({ id, status: "available", error: "", windows: [{ id: "five_hour", usedPct, resetsAt }] });
 
-async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object, lead = "claude/claude-opus-5-5", memory?: object) {
+async function start(rotation: object | null, usage: PortUsage[], slug: string, probes?: object, lead = "claude/claude-opus-5-5", memory?: object, named = false) {
   buildWorld();
   const probeFile = join(worldConfig({}).ledgerDir, ".account-probes.json");
   if (probes) writeFileSync(probeFile, JSON.stringify(probes));
   else rmSync(probeFile, { force: true });
   if (memory) writeFileSync(join(worldConfig({}).ledgerDir, ".account-memory.json"), JSON.stringify(memory));
   const cfg = JSON.parse(readFileSync(join(ROOT, "config.json"), "utf8"));
-  writeFileSync(join(ROOT, "config-rot.json"), JSON.stringify({ ...cfg, ...(rotation ? { rotation } : {}) }));
-  const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), MISSION_LEAD: lead };
+  writeFileSync(join(ROOT, "config-rot.json"), JSON.stringify({ ...cfg, lead, ...(rotation ? { rotation } : {}) }));
+  // the config's lead: MISSION_LEAD would name it, and a named lead changes to no other kind
+  const env = { MISSION_CONFIG: join(ROOT, "config-rot.json"), ...(named ? { MISSION_LEAD: lead } : {}) };
   const said = { out: "", err: "" };
   const host = resource({ label: "test.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk, out: (t) => { said.out += t; }, say: (l) => { said.out += l + "\n"; }, err: (t) => { said.err += t; } }) });
-  const port: PaseoPort = { ...fakePort(STATE, NOW), providerBases: async () => ({ reserve: "codex" }), usage: async () => usage };
+  const port: PaseoPort = { ...fakePort(STATE, NOW), providerBases: async () => ({ reserve: "codex", "claude-b": "claude" }), usage: async () => usage };
   if (slug === "toknew") {
     port.rotationProfiles = async () => ({ bases: {}, keys: new Map([["claude", "tok:new"]]) });
     writeFileSync(join(ROOT, "account-probes.json"), JSON.stringify({ probes: [
@@ -119,7 +120,15 @@ test("a start never pairs a login with the other kind's model", async () => {
   const a = await start(two, [used("claude", 99, at(1)), used("codex", 10, at(2))], "kind1");
   const b = await start(two, [used("claude", 10, at(1)), used("codex", 99, at(2))], "kind2", undefined, "codex/gpt-6.3-astra");
   expect([a.code, a.provider, a.mode, b.code, b.provider, b.mode]).toEqual([0, "codex", "auto-review", 0, "claude", "auto"]);
-  expect(a.err).toContain("mission: claude/claude-opus-5-5 has no account with room: codex starts on its own model\n");
+  expect(a.err).toContain("mission: codex is picked for claude/claude-opus-5-5 and is of another kind: it starts on its own model\n");
+});
+
+test("a lead that MISSION_LEAD names changes to no other kind, by rotation or by fallback: it waits", async () => {
+  const two = { accounts: ["claude", "codex"], switchAt: 95, fallback: ["reserve"] };
+  const r = await start(two, [used("claude", 99, at(1)), used("codex", 10, at(2)), used("reserve", 10, at(3))], "named1", undefined, undefined, undefined, true);
+  expect([r.code, r.provider, r.mode]).toEqual([0, "claude/claude-opus-5-5", "auto"]);
+  expect(r.err).toContain(`every account that takes claude/claude-opus-5-5 is out; claude is back first, at ${at(1)}: the lead waits until then`);
+  expect(r.err).toContain("not taken for claude/claude-opus-5-5, as not known to be of its kind: codex");
 });
 
 test("mission new starts the lead on the account with the most room; the model stays", async () => {

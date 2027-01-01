@@ -40,6 +40,9 @@ import { doersToRetire } from "./pair.ts";
 import { gate, whoCalls } from "./who.ts";
 import type { FarLeadInfo, Host, HostLeadPlan, LeadSession, PaseoPort, PortAgent, PortPlan, PortWorkspace } from "./types.ts";
 
+/** A start that has no mode to go with says why and stops. */
+const noStart = (e: unknown): never => { throw new Die(e instanceof Error ? e.message : String(e)); };
+
 /** The leads of a mission, as "paseo ls" lists them. */
 export const leadsOf = operation({
   label: "lead.leadsOf",
@@ -302,10 +305,11 @@ export const spawnLead = operation({
     const limits = rotate ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } }), ...d.fullOuts.run({ input: { host: probed, now, usage } })] : [];
     // what each profile is built on: a model goes only to an account of its own kind
     const bases = rotate ? await T.providerBases?.().catch(() => undefined) : undefined;
-    const account = choice?.start ? { ...choice.start, lead: choice.start.provider, said: "", why: "", fallback: undefined } : d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
+    const account = choice?.start ? { ...choice.start, lead: choice.start.provider, said: "", why: "", fallback: undefined, other: undefined, no: undefined } : d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
     const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback || account.other ? account.provider : account.lead).split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
+    if (account.no) throw new Die(account.no);
     for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
     if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
@@ -313,7 +317,7 @@ export const spawnLead = operation({
       labels.startLogin = account.provider.split("/")[0] ?? "";
       h.err("mission: " + startSays("lead", choice.why, account.provider) + "\n");
     }
-    const mode = choice?.start?.mode ?? await startMode(T, w, account.provider, account.mode, account.fallback);
+    const mode = choice?.start?.mode ?? await startMode(T, w, account.provider, account.mode, account.fallback, account.other).catch(noStart);
     const launch = homeLaunch(h.launchStore, c.ledgerDir, m);
     if (!input.chat) { labels.launch = launch.begin(w, gen); d.first.run({ input: m }).launched(labels.launch); }
     try { id = await P.run({ ...(choice?.start ? { selectedRole: true as const } : {}), workspace: w, provider: account.provider, mode, thinking: account.thinking, title: `m: ${m.p}/${m.s}`, labels, prompt: first, ...(session ? { session } : {}), ...(labels.launch ? { once: labels.launch } : {}) }); }
@@ -719,7 +723,7 @@ export const hostStart = operation({
       const session: LeadSession = { agentId: plan.agentId, systemPrompt: rulesText, mcpServers: { ...plan.servers, ...(plan.linked ? {} : { mission: plan.mcp }) } };
       // the account with the most room there, when the config has a rotation: that host's accounts, its usage, and the
       // usage limits its agents' last turns stopped on (the home's usage says nothing of a host: bugee review M9)
-      let start: { provider: string; mode: string; thinking?: string; fallback?: true } = own;
+      let start: { provider: string; mode: string; thinking?: string; fallback?: true; other?: true } = own;
       const choice = required ?? await pick();
       const T = c.rotation || own.mode === "auto" ? await P.host?.(plan.serverId).catch(() => null) : null;
       if (choice?.start) start = choice.start;
@@ -741,6 +745,7 @@ export const hostStart = operation({
           const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } }), ...d.modelOuts.run({ input: { host: plan.serverId, now } }), ...d.refusalOuts.run({ input: { host: plan.serverId, now } }), ...d.fullOuts.run({ input: { host: plan.serverId, now, usage } })];
           const bases = await T.providerBases?.().catch(() => undefined);
           const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: plan.serverId, now } }) } });
+          if (account.no) throw new Die(account.no);
           for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
           if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);
           start = account;
@@ -750,7 +755,7 @@ export const hostStart = operation({
         labels.startLogin = start.provider.split("/")[0] ?? "";
         h.err("mission: " + startSays("lead", choice.why, start.provider) + "\n");
       }
-      const { provider, thinking, fallback } = start, mode = choice?.start?.mode ?? await startMode(T ?? P, w, provider, start.mode, fallback);
+      const { provider, thinking, fallback, other } = start, mode = choice?.start?.mode ?? await startMode(T ?? P, w, provider, start.mode, fallback, other).catch(noStart);
       let id = "";
       workspace = w;
       made = plan.agentId;
