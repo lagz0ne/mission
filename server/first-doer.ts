@@ -311,6 +311,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
           }
           return F.wait(go.wait, iso());
         }
+        if (c.rotation && r.silentSince !== undefined && now() - Date.parse(r.silentSince) >= USAGE_MS) say(`${w.key}: 10 minutes with no usage reading: its start no longer waits for one`);
         for (const x of go.said) say(`${w.key}: ${x}`);
         // a profile takes no other model: none is named as the way on
         const refused = await startGate({ role: "doer", wanted: isLayer(go.provider) ? { ...go.asked, ways: { model: "change the assignment, or start it again" } } : go.asked, run: go, on: at.port, workspace: at.lead.workspaceId ?? "", dir: at.lead.cwd ?? c.projects[w.p] ?? "" });

@@ -1007,7 +1007,8 @@ for (const place of BOTH) test(place + ": with rotation a first doer with no rol
   expect([w.runs().length, s.state, s.reason?.message, w.said]).toEqual([0, "pending", silence, ["first doer: " + KEY + ": " + silence]]);
   w.over[place] = { usage };
   await w.look();
-  expect([w.runs().length, (await w.status()).state]).toEqual([1, "confirmed"]);
+  // a daemon that answers in time: no start that goes on without a reading
+  expect([w.runs().length, (await w.status()).state, w.said.some((l) => l.includes("no longer waits"))]).toEqual([1, "confirmed", false]);
 });
 
 for (const place of BOTH) for (const roles of [false, true]) test(place + ": with rotation a first doer " + (roles ? "with" : "with no") + " roleStarts waits at most 10 minutes for a usage read, then goes as before", async () => {
@@ -1018,8 +1019,11 @@ for (const place of BOTH) for (const roles of [false, true]) test(place + ": wit
   // each look is a controller that has just started: the time of the first silence is on disk
   for (let i = 0; i < 10; i++) { await w.look(); w.now += 60_000; }
   expect([w.runs().length, (await w.status()).state, (await w.status()).reason?.message.includes(silence)]).toEqual([0, "pending", true]);
+  const waited = () => w.said.filter((l) => l === "first doer: " + KEY + ": 10 minutes with no usage reading: its start no longer waits for one").length;
+  expect(waited()).toBe(0);
   await w.look();
-  expect([w.runs().length, (await w.status()).state]).toEqual([1, "confirmed"]);
+  await w.look();
+  expect([w.runs().length, (await w.status()).state, waited()]).toEqual([1, "confirmed", 1]);
 });
 
 for (const place of BOTH) test(place + ": scoped first doer uses the requested login on the lead's daemon once", async () => {
