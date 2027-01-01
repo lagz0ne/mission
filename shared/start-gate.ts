@@ -1,5 +1,6 @@
 // The one gate every start of an agent goes through. The picks before it (role, rotation, fallback, inherited login) may
 // choose; this looks at what was wanted and at what is about to run, and at what the daemon that runs it says.
+import { isLayer, onlyAssigned, providerOf } from "./profile.ts";
 import { knownHarness, providerFamily, rootOf } from "./provider-mode.ts";
 
 type Bases = Record<string, string> | undefined;
@@ -61,6 +62,8 @@ const basesOf = async (port: GatePort, logins: string[], workspace?: string): Pr
 
 /** "" when the start may go; else what was wanted, what would have run, why not, and the one next step. */
 export async function startGate({ role, wanted, run, on, workspace, dir }: Start): Promise<string> {
+  // a profile of the login layer takes its assigned doer only (src/mission/profile.ts judges that one)
+  if (role !== "doer" && isLayer(run.provider)) return onlyAssigned(providerOf(run.provider), role === "reviewer" ? "reviewer" : "lead");
   const [login, model] = split(run.provider), [asked, askedModel] = split(wanted.provider), mode = run.mode ?? "";
   const [have, bases, there] = await Promise.all([soon(on.providers?.(workspace)), basesOf(on, wanted.from ? [login] : [login, asked], workspace), wanted.from ? basesOf(wanted.from, [asked]) : undefined]);
   const kind = kindOf(login, bases), askedKind = kindOf(asked, wanted.from ? there : bases);

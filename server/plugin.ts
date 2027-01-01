@@ -31,6 +31,7 @@ import { homeGrants, pluginMcp } from "./plugin-mcp.ts";
 import { callLog } from "./mcp-route.ts";
 import { readinessAt } from "./host-ready.ts";
 import { missionView, panelAnswer, panelAsks } from "../shared/contracts.ts";
+import { isLayer, onlyAssigned } from "../shared/profile.ts";
 import { type DoerOnly, doerOnlyOf } from "../shared/provider-mode.ts";
 import { panelInspect, panelSocketPath } from "./inspect.ts";
 
@@ -224,6 +225,13 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (closed && request.labels.role !== "doer") throw new Error(`mission: ${request.provider} is for doers only (config doerOnly)`);
     const born: unknown = closed ? request.metadata?.mission : null;
     if (closed && (born === null || typeof born !== "object" || Reflect.get(born, "runs") !== request.provider)) throw new Error(`mission: ${request.provider} takes only a doer that mission doer start put there (config doerOnly)`);
+    // a profile of the login layer opens for its assigned doer only: the tag it got at birth names the profile, which an agent
+    // made or moved there by hand does not have. A move off a profile is not asked about here
+    if (isLayer(request.provider)) {
+      const tag: unknown = request.metadata?.mission;
+      if (request.labels.role !== "doer" || tag === null || typeof tag !== "object" || Reflect.get(tag, "profile") !== request.provider)
+        throw new Error(`mission: ${onlyAssigned(request.provider, request.labels.role === "doer" ? "other doer" : request.labels.role || "other agent")}`);
+    }
     const saved = request.labels.missionTools === "mcp";
     const delivery = !saved && request.capabilities?.tools === false && request.capabilities.mcpServers
       ? { call, disabled: request.capabilities.disabledTools } : undefined;

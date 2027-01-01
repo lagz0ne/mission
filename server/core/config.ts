@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 import type { CodexWatchWord } from "mission-core/codex-watch.ts";
+import { layerFault } from "../../shared/profile.ts";
 import { DOER_MODES, type DoerOnly, doerOnlyFault, doerOnlyOf, reviewerOf, type ReviewerWord, startAccounts } from "../../shared/provider-mode.ts";
 import { installedCommand } from "../../shared/tool-session.ts";
 import { type RoleWords, roleLocksOf, roleWordsOf } from "../../shared/role-defaults.ts";
@@ -260,6 +261,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   if (mediator !== "off" && mediator !== "shadow" && mediator !== "on") throw new Error(`config file ${file}: "mediator" is "off", "shadow", "on" or left out, not ${JSON.stringify(mediator)}`);
   const misplaced = doerOnlyFault({ ...raw, ...(env.MISSION_LEAD ? { lead: env.MISSION_LEAD } : {}) });
   if (misplaced !== "") throw new Error(`config file ${file}: ${misplaced}`);
+  const assigned = layerFault({ ...raw, ...(env.MISSION_LEAD ? { lead: env.MISSION_LEAD } : {}) });
+  if (assigned !== "") throw new Error(`config file ${file}: ${assigned}`);
   if (raw.place !== undefined && raw.place !== "home") throw new Error(`config file ${file}: "place" is "home" or left out, not ${JSON.stringify(raw.place)}`);
   if (!(typeof mediatorWindow === "number" && Number.isFinite(mediatorWindow) && mediatorWindow > 0)) throw new Error(`config file ${file}: "mediatorWindow" is minutes, more than 0, not ${JSON.stringify(mediatorWindow)}`);
   // The controller and plugin launch agents with the installed command on this host.

@@ -24,6 +24,7 @@ import { remoteChecks } from "../server/remote-check.ts";
 import { daemonTool, NODE_MIN, PIN } from "./daemon.ts";
 import { mcpTool } from "./mcp.ts";
 import { namesFileAt, portArgvOf } from "../server/names-file.ts";
+import { layerFault } from "../shared/profile.ts";
 import { doerOnlyFault, doerOnlyOf, reviewerOf } from "../shared/provider-mode.ts";
 import { roleLocksOf, roleWordsOf } from "../shared/role-defaults.ts";
 import { rotationStrategyOf } from "../shared/rotation-strategy.ts";
@@ -99,6 +100,9 @@ if (bad === "" && !(typeof mediatorWindow === "number" && Number.isFinite(mediat
 // "doerOnly": a provider in it takes no lead, project chat, reviewer or rotation, and no doer that does not name it (shared/provider-mode.ts)
 const misplaced = doerOnlyFault({ ...raw, ...(env.MISSION_LEAD ? { lead: env.MISSION_LEAD } : {}) });
 if (bad === "" && misplaced !== "") bad = `config file ${file}: ${misplaced}`;
+// a profile of the login layer takes its assigned doer only (shared/profile.ts)
+const assigned = layerFault({ ...raw, ...(env.MISSION_LEAD ? { lead: env.MISSION_LEAD } : {}) });
+if (bad === "" && assigned !== "") bad = `config file ${file}: ${assigned}`;
 // the live daemon's home: the paseoHome word, not PASEO_HOME (in a lead on Mission's daemon that is this home)
 const liveHome = (words.paseoHome ?? "~/.paseo").replace(tilde, home);
 const base: Config = {
