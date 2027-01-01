@@ -20,15 +20,30 @@ export interface RoleRead {
 const own = (o: unknown, k: string): unknown =>
   o !== null && typeof o === "object" && Object.hasOwn(o, k) ? Reflect.get(o, k) : undefined;
 
-/** Keep bad rows visible for repair. No catalogue means a structural read, null means the catalogue failed.
- * A present but broken row wins its scope too: report it and fall back to the old start policy. */
-export function roleStart(config: unknown, key: string, role: StartRole, profiles?: readonly StartProfile[] | null): RoleRead | null {
+const scopes = (config: unknown, key: string) => {
   const starts = own(config, "roleStarts"), project = key.split("/")[0] ?? "";
-  for (const [source, at, rows] of [
+  return [
     ["mission", key, own(own(starts, "missions"), key)],
     ["project", project, own(own(starts, "projects"), project)],
     ["machine", "", own(starts, "machine")],
-  ] as const) {
+  ] as const;
+};
+
+/** The model word of the row that wins for this role, as written, also when the row is broken; "" for none. */
+export function rowModel(config: unknown, key: string, role: StartRole): string {
+  for (const [, , rows] of scopes(config, key)) {
+    const raw = own(rows, role);
+    if (raw === undefined) continue;
+    const model = own(raw, "model");
+    return typeof model === "string" ? model : "";
+  }
+  return "";
+}
+
+/** Keep bad rows visible for repair. No catalogue means a structural read, null means the catalogue failed.
+ * A present but broken row wins its scope too: report it and fall back to the old start policy. */
+export function roleStart(config: unknown, key: string, role: StartRole, profiles?: readonly StartProfile[] | null): RoleRead | null {
+  for (const [source, at, rows] of scopes(config, key)) {
     const raw = own(rows, role);
     if (raw === undefined) continue;
     const row = reviewerOf(raw).reviewer ?? null, problems: string[] = [];

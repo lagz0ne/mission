@@ -10,6 +10,7 @@ import { hostChildSession, ownHome, toolSession } from "../shared/tool-session.t
 // another. Everything it needs is on disk, so a restart goes on from there.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Limit } from "mission-core/accounts.ts";
+import { assignedTo, profileRefusal, rowsNow } from "mission-core/profile.ts";
 import type { Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { cameAfterAll, crewBook, NONE_CAME, old, PLACED, placedDoer, placeOf as holds, standing } from "../shared/crew.ts";
 import { DOER_ROLE } from "../shared/doer-brief.ts";
@@ -18,6 +19,7 @@ import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue
 import { BeforeCreate, homeLaunch, OldHost } from "../shared/home-launch.ts";
 import { limitCounts, sameModel, windowCounts } from "../shared/model-window.ts";
 import { NO_MODE } from "../shared/boxed-check.ts";
+import { isLayer } from "../shared/profile.ts";
 import { doerMode, doerOnlyRefusal, guardSays } from "../shared/provider-mode.ts";
 import { doerWords } from "../shared/role-defaults.ts";
 import { startGate, type Wanted } from "../shared/start-gate.ts";
@@ -26,6 +28,7 @@ import { worktreeOf } from "./core/ctx.ts";
 import { launchStore } from "./core/launch-store.ts";
 import { append } from "./core/ledger-cmds.ts";
 import { tryFlock } from "./core/lock.ts";
+import { runProgram } from "./run-program.ts";
 import { pageText } from "./core/pair.ts";
 import { leadTokensFile, tokenStore } from "./lead-tokens.ts";
 
@@ -41,6 +44,8 @@ export interface KeepFirstDoers {
   full?: (host: string, usage: PortUsage[], asked: number) => Limit[];
   say?: (line: string) => void;
   now?: () => number;
+  /** runs a program: the login kit's launcher for a profile (src/mission/profile.ts) */
+  exec?: typeof runProgram;
   /** 0: no clock of its own (the tests) */
   everyMs?: number;
   /** how long one creation may take before its answer counts as lost */
@@ -64,6 +69,7 @@ const words = (e: unknown): string => (e instanceof Error ? e.message : String(e
 /** Starts the keeper. look: one look now, at every open request. close: no look starts after it; it waits a little for the last. */
 export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; close: () => Promise<void> } {
   const now = o.now ?? Date.now, iso = (): string => new Date(now()).toISOString();
+  const exec = o.exec ?? runProgram, readText = (path: string): string | null => { try { return readFileSync(path, "utf8"); } catch { return null; } };
   const say = (line: string): void => o.say?.("first doer: " + line);
   // a request that does not move is looked at less and less often, up to a minute; it is in memory only, so a restart looks at once
   const slow = new Map<string, { n: number; at: number; line: string; mark: string }>();
@@ -171,9 +177,20 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     const word = r.model ?? choice?.row?.model ?? c.doer ?? c.lead, home0 = at.far ? at.open.find((x) => x.id === "home")?.port : undefined;
     const wants: Wanted = { provider: word, ...(c.doerOnly?.[word.split("/")[0] ?? ""] ? {} : { mode: r.mode ?? choice?.row?.mode ?? c.doerMode ?? (c.doerModes ?? DOER_MODES)[0] ?? "auto" }),
       ...(r.model !== null ? { named: true } : {}), ...(r.mode !== null ? { modeNamed: true } : {}), ...(home0 ? { from: home0, leads: own.split("/")[0] ?? "" } : {}) };
-    if (choice?.start) return { ...choice.start, said: [roleSays("doer", choice.why, choice.start.provider)], asked: wants };
+    const gated = async <G extends { provider: string; thinking: string; mode: string }>(go: G): Promise<G | { no: Reason }> => {
+      const rows = rowsNow(c, readText);
+      const shut = await profileRefusal({ key: w.key, rows, loaded: c, provider: go.provider, effort: go.thinking, named: r.model !== null, far: at.far, host: at.lead.host, on: at.port, workspace: lead.workspaceId ?? "", dir: lead.cwd ?? c.projects[w.p] ?? "", exec });
+      return shut ? { no: shut } : go;
+    };
+    if (choice?.start) {
+      const go = { ...choice.start, said: [roleSays("doer", choice.why, choice.start.provider)], asked: wants };
+      return gated(go);
+    }
     if (choice?.why) say(w.key + ": " + roleSays("doer", choice.why));
     const provider = r.model ?? (own || (c.doer ?? c.lead)), account = provider.split("/")[0]!, cap = c.doerModes ?? DOER_MODES;
+    // a profile of the login layer is judged by its own gate (src/mission/profile.ts): what it holds and how full it is are
+    // the layer's to say
+    const layered = isLayer(provider) || assignedTo(rowsNow(c, readText) ?? c, w.key) !== "";
     // a provider for doers only: named by the human, at its own effort, with no mode, on this machine and with its guard
     const only = c.doerOnly?.[account];
     if (only) {
@@ -181,15 +198,15 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       if (shut !== "") return no("permission_refused", shut);
       if (at.far) return no("place_unsupported", `${account} starts only on this machine for now: the lead of ${w.key} runs on another host`);
     }
-    const have = await port.providers?.();
+    const have = layered ? undefined : await port.providers?.();
     if (have && !have.includes(account)) return no("account_out", `the account ${account} is not on this host, or is turned off there`);
-    const model = provider.split("/").slice(1).join("/"), hit = o.models?.(lead.host).find((l) => l.id === account && sameModel(l.model ?? "", model));
+    const model = provider.split("/").slice(1).join("/"), hit = layered ? undefined : o.models?.(lead.host).find((l) => l.id === account && sameModel(l.model ?? "", model));
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
-    const asked = now(), usage = await port.usage?.().catch(() => []) ?? [];
+    const asked = now(), usage = layered ? [] : await port.usage?.().catch(() => []) ?? [];
     // full now, or kept as full: the last that ends says until when. One with no reset time runs, one whose reset has passed is over
     const full = [...(usage.find((u) => u.id === account)?.windows ?? []).filter((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model) && !(Date.parse(x.resetsAt) <= now()))
       .map((x) => ({ until: Date.parse(x.resetsAt) || 0, says: x.id + (x.resetsAt ? ", back at " + x.resetsAt : "") })),
-    ...(o.full?.(lead.host, usage, asked) ?? []).filter((l) => l.id === account && (l.model === undefined || limitCounts(l.model, model)))
+    ...(layered ? [] : o.full?.(lead.host, usage, asked) ?? []).filter((l) => l.id === account && (l.model === undefined || limitCounts(l.model, model)))
       .map((l) => ({ until: l.until, says: `${l.why}, back at ${new Date(l.until).toISOString()}` }))].toSorted((a, b) => b.until - a.until)[0];
     if (full) return no("account_out", `the account ${account} has no room left (${full.says})`);
     if (only) {
@@ -200,7 +217,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     try {
       const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });
       if (choice) said.push(roleSays("doer", "", provider));
-      return { provider, mode, thinking: r.effort ?? thinking, said, asked: wants };
+      return gated({ provider, mode, thinking: r.effort ?? thinking, said, asked: wants });
     } catch (e) {
       const why = words(e);
       return why.startsWith("cannot check") ? { wait: { code: "permission_refused", message: why } } : no("permission_refused", why);
@@ -284,7 +301,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         // that its checks run in a box is in the ledger before there is a doer: nothing that is cut can lose it
         if (go.runs) lineOf(c, w, a.agentId, "start", startSays(go));
         const labels = { project: w.p, mission: w.s, role: "doer", ...(roleStart(c, w.key, "doer") ? { startLogin: go.provider.split("/")[0]! } : {}), ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
-        const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}) } } };
+        const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}), ...(isLayer(go.provider) ? { profile: go.provider.split("/")[0]! } : {}) } } };
         const session = go.runs ? undefined : at.far ? hostChildSession(a.agentId, "doer") : toolSession(c, home, a.agentId, "doer");
         let late: ReturnType<typeof setTimeout> | undefined;
         try {

@@ -20,6 +20,7 @@ import { BeforeCreate } from "../../shared/home-launch.ts";
 import { NO_MODE } from "../../shared/boxed-check.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { sameModel } from "../../shared/model-window.ts";
+import { isLayer, onlyAssigned } from "../../shared/profile.ts";
 import { DOER_MODES, doerMode, doerOnlyRefusal, guardSays, leadReviewsTool, rootOf, REVIEWER_WORD, type DoerMode } from "../../shared/provider-mode.ts";
 import { doerWords } from "../../shared/role-defaults.ts";
 import { startGate, type Wanted } from "../../shared/start-gate.ts";
@@ -35,6 +36,7 @@ import { HOST_KEY, lock, meta, ON_HOST, ws } from "./lead-cmds.ts";
 import { legOf, legs, lstate, readLedger } from "./ledger.ts";
 import { append } from "./ledger-cmds.ts";
 import { doerReads, first } from "./first-doer.ts";
+import { assignedTo, profileRefusal, rowsNow } from "./profile.ts";
 import { ownCommits, type Site, siteHere, siteOn } from "./site.ts";
 import { text } from "./text.ts";
 import type { Line, PaseoPort, PortAgent } from "./types.ts";
@@ -566,7 +568,7 @@ export const doerAdopt = operation({
         book.save(next);
       }
       const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { [PARENT]: far.lead } : {}) };
-      const { ok } = await d.meta.run({ input: { kind: "tagAgent", id: x.id, metadata: { mission: { key, project: m.p, slug: m.s, role: hand, by: p.by, workspace: x.workspaceId ?? "", since: p.at, ...PLACED } }, port: P } });
+      const { ok } = await d.meta.run({ input: { kind: "tagAgent", id: x.id, metadata: { mission: { key, project: m.p, slug: m.s, role: hand, by: p.by, workspace: x.workspaceId ?? "", since: p.at, ...PLACED, ...(typeof bornAs(x).profile === "string" ? { profile: bornAs(x).profile } : {}) } }, port: P } });
       if (!ok || !await P.updateAgent(x.id, { labels }).then(() => true, (e: unknown) => { h.err(`mission: ${e instanceof Error ? e.message : String(e)}\n`); return false; })) throw new Die(`Paseo did not take the tag and labels of ${id} as ${hand === "doer" ? "a doer" : "the reviewer"} of ${key}: its place is kept. Run the same adopt again`);
       seen.out(x.id);
       const before = others.filter((a) => (Date.parse(doerSince(a)) || 0) < Date.parse(p.at)), what = modelSays(x), label = before.length > 0 ? ORDINALS[before.length - 1] ?? "" : "";
@@ -714,7 +716,20 @@ export const doerStart = operation({
     // a model that is at its limit on that account: it would stop at its first turn
     const onHost = await onDaemon();
     if (only && onHost !== "home") throw new Die(`${provider.split("/")[0]} starts only on this machine for now: ${key} ${onHost === "" ? "does not say where its workspace is" : `works on host ${onHost}`}`);
-    const hit = open ? undefined : d.modelOuts.run({ input: { host: onHost, now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
+    // a profile of the login layer (shared/profile.ts): the doer its row assigns starts there or not at all, before a place
+    // is booked or a worktree made. A reviewer never runs there
+    const rows = rowsNow(d.cfg, (path) => h.read(path, true)), assigned = reads ? "" : assignedTo(rows ?? d.cfg, key), layered = !reads && (assigned !== "" || isLayer(provider));
+    if (reads && isLayer(provider)) throw new Die(onlyAssigned(provider.split("/")[0] ?? "", "reviewer"));
+    if (layered) {
+      const at = d.wsFind.run({ input: { W: await P.workspaces("all").catch(() => []), m } });
+      const on = at !== "" && P.workspacePort ? await P.workspacePort(at).catch(() => P) : P;
+      const no = await profileRefusal({ key, rows, loaded: d.cfg, provider, effort: thinking, named: f.model !== undefined, far: far !== null, host: onHost, on, workspace: at, dir: there?.dir ?? m.dir, exec: h.exec });
+      // what an unfinished start would make on another account stays its own: the way on is to give its place back
+      const held = open && assigned !== "" && provider.split("/")[0] !== assigned ? `. An earlier start on ${provider.split("/")[0]} is not finished: give its place back: mission doer stop ${key} --id ${open.agentId.slice(0, 7)}` : "";
+      if (no) throw new Die(no.message + held);
+    }
+    // a profile's full state is the layer's to say
+    const hit = open || layered ? undefined : d.modelOuts.run({ input: { host: onHost, now } }).find((l) => l.id === provider.split("/")[0] && sameModel(l.model ?? "", provider.split("/").slice(1).join("/")));
     if (hit) throw new Die(`the account ${hit.id} is at its ${hit.model} limit until ${d.text.iso(hit.until)}: no ${hand} of ${key} starts on that model there. Name another with --model <provider/model>, or start it then`);
     // a second works on a branch of its own beside the mission's: an overlap then shows as a merge conflict (roles.md Worktrees)
     const request: DoerMode = { provider, firstMode, explicit: selected?.mode ?? f.mode, cap, key };
@@ -757,6 +772,7 @@ export const doerStart = operation({
       if (home && !session && baseProvider !== "pi" && d.cfg.selfWhy !== "remote") throw new Die(`cannot name the ${hand}'s Mission MCP server: set the config word self to the installed command`);
       // a daemon that makes an agent once for a key gets the id and the key. Under an id of its own the guard of a doer would not find it
       once = await oncely(w);
+      if (layered && !once) throw new Die(`the Paseo of this machine cannot promise to start a ${hand} only once: update it`);
       mode = only ? "" : tree?.mode ?? await doerMode(P, w, request, (message) => { throw new Die(message); });
       if (session && !once) throw new Die(`the ${hand} needs a daemon that accepts its agent id at start`);
       if (only) {
@@ -797,7 +813,7 @@ export const doerStart = operation({
       h.err("mission: " + roleSays(hand, "", provider) + "\n");
     }
     // the tag it has from birth: who.ts knows it by this (roles.md)
-    const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(runs ? { runs } : {}) } };
+    const metadata = { mission: { key, project: m.p, slug: m.s, role: hand, by: d.caller.agentId, workspace: w, ...PLACED, ...(runs ? { runs } : {}), ...(layered ? { profile: provider.split("/")[0] } : {}) } };
     book.change(p.request, { state: "starting", workspaceId: w, runs });
     const what = `model ${provider}, effort ${thinking}, mode ${mode || NO_MODE}`;
     const note = (x: string): void => { d.doerCame.run({ input: { m, hand, again: runs !== undefined, id: x, dir: tree?.dir ?? "", br: tree?.br ?? "", extra, label: place?.label ?? "", what, why } }); };

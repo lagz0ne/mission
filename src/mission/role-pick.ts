@@ -3,7 +3,8 @@ import { operation, type Operation } from "@tinkered/core";
 
 import { DOER_MODES, doerMode, providerFamily, rootOf, startMode, unproven } from "../../shared/provider-mode.ts";
 import { doerWords } from "../../shared/role-defaults.ts";
-import { roleStart, type StartRole } from "../../shared/role-starts.ts";
+import { isLayer } from "../../shared/profile.ts";
+import { roleStart, rowModel, type StartRole } from "../../shared/role-starts.ts";
 import { fullOuts, heartbeatAnswers, heartbeatOuts, modelOuts, refusalOuts, roomsAt, turnLimits, type Limit } from "./accounts.ts";
 import { TAKES_SYSTEM } from "./place.ts";
 import { cfg, host } from "./deps.ts";
@@ -35,6 +36,17 @@ export const rolePick = operation({
     if (!read) return null;
     if (given?.model || (role === "lead" && c.roleLocks?.model)) return { why: "" };
     const { row, problems } = read;
+    // A profile of the login layer: this one and no other, with no look at room or rotation. The gate judges a doer's
+    // before a place is booked (src/mission/profile.ts), and refuses a lead or a reviewer there (shared/start-gate.ts)
+    const assigned = rowModel(config, key, role);
+    if (isLayer(assigned)) {
+      const cap = c.doerModes ?? DOER_MODES;
+      const own = role === "doer" ? await doerWords(c, assigned, { effort: given?.effort ?? row?.effort, mode: given?.mode ?? row?.mode }, port, input.home).catch(() => undefined) : undefined;
+      const thinking = given?.effort ?? row?.effort ?? own?.thinking ?? c.thinking;
+      const first = row?.mode ?? own?.firstMode ?? (role === "doer" ? cap[0] ?? "auto" : c.mode);
+      const mode = role !== "doer" ? first : await doerMode(port, "", { provider: assigned, firstMode: first, explicit: given?.mode ?? undefined, cap, key }, (line) => { throw new Error(line); }).catch(() => first);
+      return { start: { provider: assigned, thinking, mode }, why: "", row: { model: assigned, ...(row?.mode ? { mode: row.mode } : {}) } };
+    }
     if (!row || problems.length) return { why: problems.join(", ") + fallback };
     const asked = { model: row.model, ...(row.mode ? { mode: row.mode } : {}) };
     const slash = row.model.indexOf("/"), login = row.model.slice(0, slash), model = row.model.slice(slash + 1);

@@ -98,6 +98,15 @@ async function world(place: Place = "home", o: { ask?: string[]; lead?: boolean 
 }
 const lead = (w: Awaited<ReturnType<typeof world>>, at: Place) => w.agents(at).find((a) => a.labels.role === "lead")!;
 
+test("a far lead gets no first doer of a profile of the login layer, and no other account takes it", async () => {
+  const w = await world("srv"), file = join(w.dir, "config.json");
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), roleStarts: { missions: { [KEY]: { doer: { model: "layer-trial/gpt" } } } } }));
+  Object.assign(w.cfg, loadConfig({ HOME: w.dir, MISSION_CONFIG: file }));
+  await w.look();
+  expect(await w.status()).toMatchObject({ state: "blocked", reason: { code: "account_out", message: "layer-trial takes no doer of proj/one now: the lead of the mission runs on another host, and a profile starts only on this machine for now. No doer was started" } });
+  expect(w.runs()).toEqual([]);
+});
+
 for (const place of BOTH) {
   test(`${place}: one doer beside its lead, its ids on disk before the call, then one notice; a restart starts and says nothing more`, async () => {
     const w = await world(place), real = w.port(place).run, boss = lead(w, place);
