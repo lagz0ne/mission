@@ -171,6 +171,19 @@ test("a returned leg: its doer takes it again, without a new text from the lead"
   await ok("one-lead", ["leg", "proj/one", "r", "next", "ready for check " + landed]);
   await ok("one-doer", ["leg", "proj/one", "r", "now"]);
   expect(seen()).toEqual(["now", "building", "mend r"]);
+  // words that start as a mark do not come back: a verdict would read their SHA as the last ready one
+  await ok("one-lead", ["leg", "proj/one", "r", "next", "ready for check 1234567 needs fixes"]);
+  await ok("one-doer", ["leg", "proj/one", "r", "now"]);
+  await prove("r.4");
+  await ok("one-lead", ["leg", "proj/one", "r", "next"]);
+  expect(seen()).toEqual(["next", "back", "mend r"]);
+});
+
+test("a first take of a leg that holds a mark: the doer's task is the leg's words, not the mark", async () => {
+  await ok("one-lead", ["leg", "proj/one", "q", "next", "leg q"]);
+  await ok("one-lead", ["leg", "proj/one", "q", "next", "ready for check " + landed]);
+  await ok("one-doer", ["leg", "proj/one", "q", "now"]);
+  expect(lines("one").findLast((l) => l.kind === "leg" && l.leg === "q")).toMatchObject({ text: "leg q", task: "leg q" });
 });
 
 test("a solo lead (no doer, no Doer: line) keeps every work write, from its own shell: open, log, close, claim and free on a leg, note, now and done", async () => {

@@ -60,7 +60,9 @@ export const latest = (lines: readonly Line[], id: string) =>
  *  A done line keeps the mark: it must name the ready SHA. */
 export const keptText = (lines: readonly Line[], id: string, state: string, text: string): string =>
   state === "done" || !mark(text) ? text
-    : String(lines.findLast(l => l.kind === "leg" && l.leg === id && !mark(l.text))?.text ?? text);
+    : String(lines.findLast(l => l.kind === "leg" && l.leg === id && !MARKED.test(String(l.text)))?.text ?? text);
+/** A line that starts as a mark, with more words or not: readySha reads its SHA. */
+const MARKED = /^(shipping|ready for check) [a-f0-9]{7,64}\b/i;
 
 // Count only shipping marks. The cores can omit different unrelated ledger rows.
 export const shippingCount = (lines: readonly Line[]) =>
@@ -197,7 +199,8 @@ export function transition(lines: readonly Line[], road: Road, change: Line, rol
           return fail(`${id} has no passing behavior check since work began. Close a stream that runs tests or the app first.`);
         }
       } else if (!canTake(old?.state ?? "", !!blocked)) return fail(`${id} is not ready to take. Read the road.`);
-      Object.assign(change, { worker, owner: change.by, task: prior?.task ?? old?.text,
+      // a take's text is what the leg is; a report's text is its mark
+      Object.assign(change, { worker, owner: change.by, task: prior?.task ?? (request ? old?.text : change.text),
         review: request ? request[1]!.toLowerCase() === "shipping" ? "shipping" : "ready" : "building" });
     } else if (lead) {
       if (change.state === "done" && blocked) return fail(`${id} waits on ${blocked}. Finish or cut it first.`);
