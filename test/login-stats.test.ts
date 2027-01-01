@@ -164,6 +164,29 @@ test("stats: it says when the first record is inside the period, and when there 
   expect(w.read("24h").head).toHaveLength(1);
 });
 
+test("stats: it does not say there is no earlier record while an earlier row can be one it cannot read", () => {
+  const w = world(),
+    first = "The first record is of 2026-12-19 03:30:00 UTC. For the time before it there is none: no request, or no records yet.";
+  w.put(NOW - 30 * HOUR, "completed");
+  expect(w.read("7d").head.slice(1)).toEqual([first]);
+  // A damaged row in the file of the first record's day, or a whole earlier day of which only a torn row is left.
+  for (const [at, line, said] of [
+    [NOW - 30 * HOUR, "null", "NOT COUNTED: 1 damaged row in " + name(NOW - 30 * HOUR) + ". A request can be missing, or stand under OPEN."],
+    [NOW - 2 * DAY, '{"id":', "NOT COUNTED: the last row of " + name(NOW - 2 * DAY) + " is not whole. It is being written, or was cut."],
+  ] as const) {
+    const path = join(w.d, name(at)),
+      was = existsSync(path) ? readFileSync(path, "utf8") : null;
+    if (line === "null") w.add(at, line);
+    else writeFileSync(path, line);
+    expect(w.read("7d").head.slice(1)).toEqual([said]);
+    if (was === null) rmSync(path);
+    else writeFileSync(path, was);
+  }
+  // A damaged row of a later day says nothing about what came before the first record.
+  w.add(NOW - HOUR, "null");
+  expect(w.read("7d").head[1]).toBe(first);
+});
+
 test("stats: a kit that has all 7 days does not say that they cover less", () => {
   const w = world(),
     today = Date.parse("2026-12-20T00:00:00.000Z"),

@@ -104,8 +104,16 @@ export function stats(d: string, period: keyof typeof periods) {
   const begin = all.reduce((least, r) => Math.min(least, r.at), Infinity);
   if (!read.length) out.push("There are no records.");
   // Whether the kit is that young or had no requests, nobody knows: the days before the period are gone or go soon.
-  // A first file that cannot be read is named below. Then nobody knows which record is the first.
-  else if (begin > since && begin <= now && !read[0]!.error)
+  // An earlier row can stand in a file that cannot be read or has a damaged row, also in the file of the first record's
+  // day. Then nobody knows which record is the first. A row that is not whole is the last one of its file: later.
+  else if (
+    begin > since &&
+    begin <= now &&
+    !read.some(({ file, error, damaged, torn }) => {
+      const day = Date.parse(named.exec(file)![1]!);
+      return ((error || damaged) && day <= begin) || (torn && day + DAY <= begin);
+    })
+  )
     out.push("The first record is of " + shown(begin) + " UTC. For the time before it there is none: no request, or no records yet.");
   for (const { file, damaged, torn, error } of read) {
     // Each row is in the file of its own day. So a file from before the period has nothing to miss here.
