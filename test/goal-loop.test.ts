@@ -426,6 +426,20 @@ test("where a builder was is kept while its leg waits for a check", async () => 
   expect(waits(w)).toEqual([]);
 });
 
+test("a builder that goes while its leg waits for a check is gone, though its host is silent later", async () => {
+  const w = await taken();
+  w.f.at = { [DOER]: "x" };
+  await w.run(0, 1);
+  w.doer(leg("a", "now", "ready for check deadbeef"));
+  w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
+  await w.run(2, 60);
+  expect(w.heard().some((x) => x.endsWith("manager"))).toBe(true);
+  w.f.silent = ["x"];
+  w.lead(leg("a", "next", "not yet"), "human"); w.doer(leg("a", "now"));
+  await w.run(61, 100);
+  expect(waits(w)).toEqual([]);
+});
+
 test("a lead first seen while its mission waits is the one that is looked for later", async () => {
   const w = await taken(), next = { ...structuredClone(w.agents.lead), id: id("e") };
   w.f.at = { [DOER]: "x", [next.id]: "y" };

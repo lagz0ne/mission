@@ -427,21 +427,24 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
       const named = new Set([...[...w.legs.values()].map((l) => l.worker), head]), on = Object.fromEntries(Object.entries(t.on ?? {}).filter(([id]) => named.has(id)));
       for (const a of roster) if (named.has(a.id)) { const at = port.owner(a.id); if (at !== undefined) on[a.id] = at === "home" || at === "beside" ? "" : at; }
       const isHost = (h: string): boolean => port.isHost?.(h) ?? false;
-      /** the silent hosts that can hide one that is listed nowhere; also: those that can hide another in its place */
-      const unseen = async (id: string, also?: (h: string) => boolean): Promise<void> => {
-        const listed = roster.some((a) => a.id === id);
-        if (listed && !also) return;
-        const down = await port.port.silent?.(id) ?? [];
+      /** the silent hosts, and of them those that can hide this one; that it is nowhere when every host answers is kept */
+      const seek = async (id: string): Promise<{ down: string[]; may: string[] }> => {
+        const listed = roster.some((a) => a.id === id), down = await port.port.silent?.(id) ?? [];
         // a mission whose lead was never listed has no id to keep a place for
         if (!listed && !down.length && id) on[id] = NOWHERE;
-        const may = listed ? [] : hides(on[id], down, (s) => port.hostOf?.(s), isHost);
-        for (const h of down) if (may.includes(h) || also?.(h)) silent.add(h);
+        return { down, may: listed ? [] : hides(on[id], down, (s) => port.hostOf?.(s), isHost) };
       };
-      for (const id of new Set(building.map((l) => l.worker))) await unseen(id);
+      // one that goes while its leg waits for a check is gone too, but only the builder of a leg that is built can hold the mission
+      const builds = new Set(building.map((l) => l.worker));
+      for (const id of new Set([...w.legs.values()].filter((l) => OPEN.has(l.state) && l.worker !== "").map((l) => l.worker))) {
+        if (roster.some((a) => a.id === id)) continue;
+        const { may } = await seek(id);
+        if (builds.has(id)) for (const h of may) silent.add(h);
+      }
       if (!leads.length) {
         // a lead started anew may be where no look has seen it: on this machine, or on a host with a lead's token of this mission
-        const held = new Set((port.leadHosts?.(key) ?? []).map((s) => port.hostOf?.(s)));
-        await unseen(head, (h) => !isHost(h) || held.has(h));
+        const held = new Set((port.leadHosts?.(key) ?? []).map((s) => port.hostOf?.(s))), { down, may } = await seek(head);
+        for (const h of down) if (may.includes(h) || !isHost(h) || held.has(h)) silent.add(h);
       } else if (lead && !port.at(port.owner(lead.id) ?? "")) silent.add("the host of its lead");
       Object.assign(t, { on, ...(head ? { head } : {}) });
       if (silent.size) { once("away " + key, `${key} waits: ${[...silent].join(", ")} does not answer`); gone.delete(key); continue; }
