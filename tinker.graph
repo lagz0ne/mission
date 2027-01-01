@@ -222,7 +222,7 @@ ledger.legSpan exits{value} faults{} reads{} writes{} calls{} uses{mission.text}
 ledger.legs exits{value} faults{} reads{} writes{} calls{} uses{mission.text} needs{} tables{} tree{.filter for(if) for(.filter if for(if) .map .find(&&) ?:(.map) .find ?:(.filter) .find && ?: ?: ?:) .filter for(.filter .findIndex if) fn(||(.some(&& ||(.some(&&))))) if .flatMap(.filter(&&))} own{32} depth{3} reach{0} weight{32}
 ledger.lstate exits{value} faults{} reads{} writes{} calls{ledger.pkind} uses{mission.text} needs{given} tables{} tree{.filter(&&) .groupBy for(.filter .filter if .filter ??(.filter(&&) .map) && && || .map ledger.pkind ??(.map .filter(&&)) ?: ?: ?:(?:)) .sortBy} own{18} depth{3} reach{1} weight{28}
 ledger.missionPage exits{value} faults{} reads{?} writes{} calls{} uses{?,mission.text} needs{given} tables{} tree{pageAt(?:) .map} own{2} depth{2} reach{0} weight{2}
-ledger.pkind exits{value} faults{} reads{} writes{} calls{} uses{ledger.smoke} needs{} tables{} tree{if if || if if} own{5} depth{1} reach{0} weight{5}
+ledger.pkind exits{value} faults{} reads{} writes{} calls{} uses{ledger.smoke,ledger.unittest} needs{} tables{} tree{if if || if if} own{5} depth{1} reach{0} weight{5}
 ledger.proven exits{value} faults{} reads{} writes{} calls{ledger.legOf} uses{} needs{} tables{} tree{.some(&&(ledger.legOf))} own{1} depth{2} reach{1} weight{10}
 ledger.read exits{value} faults{} reads{} writes{} calls{ledger.readLines} uses{} needs{} tables{} tree{ledger.readLines .filter(&&)} own{1} depth{3} reach{2} weight{11}
 ledger.readLines exits{value} faults{} reads{?} writes{} calls{ledger.hasData} uses{?} needs{given} tables{} tree{ledger.hasData if ?? for(if && if(for))} own{10} depth{3} reach{1} weight{10}
@@ -335,5 +335,5 @@ outside login-layer files{5} lines{1519}
 outside scripts files{60} lines{7380}
 outside server files{113} lines{16453}
 outside shared files{43} lines{3042}
-outside test files{239} lines{51301}
+outside test files{240} lines{51337}
 outside tla files{12} lines{467}

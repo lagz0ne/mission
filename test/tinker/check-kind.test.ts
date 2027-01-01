@@ -1,0 +1,46 @@
+// The kind of a check (src/mission/ledger.ts pkind): Python's own unittest counts as behavior only when a command runs it.
+// Pure: no check is run here.
+import { afterAll, expect, test } from "bun:test";
+
+import { createScope } from "@tinkered/core";
+
+import { lstate, pkind } from "../../src/mission/ledger.ts";
+
+const scope = createScope();
+afterAll(() => scope.close());
+const kinds = async (checks: readonly string[]) => Promise.all(checks.map(async (c) => `${await scope.run(pkind, { input: c })} ${c}`));
+
+/** The case that asked for it: create's image has no pytest. */
+const REAL = "podman run --rm --network none --cpus 3 --security-opt label=disable -e PYTHONDONTWRITEBYTECODE=1 -v /srv/media:/app:ro -w /app localhost/scan-bench:1 python3 test/scan_scraps_test.py";
+
+test("python's own unittest counts as behavior when a command runs it", async () => {
+  const runs = [REAL, "python -m unittest", "python3 -m unittest discover -s test", "python3.12 -m unittest", "/usr/bin/python3 -m unittest -v",
+    "python3 -B -m unittest", "python3 -Bm unittest", "python3 -munittest", "python3 -W error -m unittest", "python3 -X dev test_scan.py",
+    "python3 test/scan_scraps_test.py", "python3 test/test_scan.py --quick", "cd sub && python3 -m unittest", "CI=1 env A=2 timeout 60 python3 -m unittest",
+    "if python3 -m unittest; then true; fi", "true\npython3 -m unittest", "docker run --rm -it -v /a:/b img:1 python3 -m unittest",
+    "podman run -itv /a:/b --env=X=1 img timeout 60 python3 test_a.py", "docker run --entrypoint python3 img -m unittest",
+    "podman run --entrypoint=/usr/bin/python3 img test/a_test.py", "timeout 90 podman run --rm img python -m unittest",
+    "podman run --rm -v \"$PWD:/app:ro\" img python3 test_scan.py", "podman run -v $(pwd):/app img python3 -m unittest", "podman run --rm \\\n  img python3 test_a.py",
+    "python3 \"$dir\"/a_test.py", "# it's a note\npython3 -m unittest", "python3 -- test_a.py", "python3 -m unittest # all of them", "cat <<EOF > x\nhi\nEOF\npython3 -m unittest", "cat <<'A' <<<b; python3 -m unittest\nA"];
+  expect(await kinds(runs)).toEqual(runs.map((c) => `behavior ${c}`));
+});
+
+test("a word in quotes, a search, a print, a read or python -c stays a proxy", async () => {
+  const not = ["grep -q unittest a.py", "grep -rn 'python3 -m unittest' .", "echo python3 -m unittest", "echo \"python3 test/a_test.py\"",
+    "cat test/a_test.py", "test -f test/test_a.py", "ls test_a.py a_test.py", "python3 -c 'import unittest'", "python3 -c import_unittest a_test.py",
+    "python3 scripts/make.py test_a.py", "python3 - test_a.py", "python3 -m unittests", "python3 -m http.server", "python3 latest.py", "python3 contest.py",
+    "pythonish -m unittest", "podman run img echo python3 -m unittest", "podman run -e python3 img ls test_a.py", "podman build -t python3 .",
+    "docker run --rm img sh -c 'python3 -m unittest'", "podman run --unknown-option value img python3 -m unittest",
+    "python3 \"helper.py\" test_scan.py", "echo hello \\| python3 -m unittest", "python3 --version test_scan.py", "python3 -V test_a.py", "python3 -h test_a.py",
+    "python3 \"-c\" test_a.py", "python3 -m \"unittest\"", "echo ok # ; python3 -m unittest", "echo \\n python3 -m unittest", "python3 --\"version\" test_a.py", "cat <<'EOF'\npython3 -m unittest\nEOF", "echo \"note\\\n; python3 -m unittest ;\"", "python3 -- -m unittest", "docker run --help img python3 -m unittest", "python3 -m unittest --help", "python3 tests/test_scan.py --help", "cat <<'EOF'\n    EOF\npython3 -m unittest\nEOF"];
+  expect(await kinds(not)).toEqual(not.map((c) => `proxy ${c}`));
+});
+
+test("a stored result keeps its stored proof; the check of the stream reads as its kind is now", async () => {
+  const lines = [
+    { t: "2026-12-01T00:00:00Z", by: "a", stream: "s", kind: "open", text: "x", check: REAL, proof: "proxy", baseline: "fail" },
+    { t: "2026-12-01T00:00:01Z", by: "mission", stream: "s", kind: "result", res: "ok", rc: 0, proof: "proxy", ran: REAL },
+  ];
+  const [row] = await scope.run(lstate, { input: lines });
+  expect([row!.open, row!.proof, row!.res, row!.res_proof]).toEqual([true, "behavior", "ok", "proxy"]);
+});
