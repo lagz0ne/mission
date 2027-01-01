@@ -22,6 +22,7 @@ const AT1 = ["open", "log", "close", "ledger", "leg", "note", "road", "rules", "
 export function missionAt(argv: readonly string[]): number {
   const cmd = argv[0] ?? "";
   if (cmd === "doer" || cmd === "lead") return 2;
+  if (cmd === "profile") return argv[1] === "add" ? 2 : -1;
   // leg show takes --all anywhere (src/mission/ledger-cmds.ts cmdLegShow)
   if (cmd === "leg" && argv[1] === "show") return argv.findIndex((x, k) => k > 1 && x !== "--all");
   return AT1.includes(cmd) ? 1 : -1;

@@ -21,6 +21,7 @@ import { cmdRules } from "./rules.ts";
 import { cmdTerm } from "./term.ts";
 import { cmdTerms } from "./terms.ts";
 import { AGENT_USAGE, USAGE } from "./texts.ts";
+import { cmdProfile } from "./profile.ts";
 import { cmdVerdict } from "./verdict.ts";
 import { missionCheck, type Names, nameStep, parseNames } from "../../shared/names.ts";
 
@@ -33,7 +34,7 @@ const main = operation({
   label: "mission.main",
   depends: {
     caller: caller.controller, names: namesData.controller, host: host.required, cfg, ladd, cmdLedger, cmdLeg, cmdLegShow, cmdNote, cmdRoad, cmdRules, cmdNews, cmdCard, cmdClaim, cmdFree, cmdWho,
-    cmdCloudflare, cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdReady, cmdFill, cmdStart, cmdMove, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict,
+    cmdCloudflare, cmdBoard, cmdStatus, cmdList, cmdDoctor, cmdReady, cmdFill, cmdStart, cmdMove, cmdMigrate, cmdNew, cmdSend, cmdRetire, cmdAdopt, cmdReporter, cmdWorktree, cmdTerm, cmdTerms, cmdInbox, cmdDoer, cmdLead, cmdPin, cmdUnpin, cmdVerdict, cmdProfile,
   },
   run: async (d, { input }: Operation.Ctx<Call>): Promise<number> => {
     d.caller.set({ agentId: input.agentId, taskActor: input.taskActor, cwd: input.cwd, ...(input.remote ? { remote: input.remote } : {}), ...(input.sender ? { sender: input.sender } : {}), ...(input.tty !== undefined ? { tty: input.tty } : {}), ...(input.farDoer ? { farDoer: true } : {}), ...(input.farReviewer ? { farReviewer: true } : {}), ...(input.tool ? { tool: true } : {}), ...(input.boxed ? { boxed: input.boxed } : {}) });
@@ -92,6 +93,11 @@ const main = operation({
         case "inbox": d.cmdInbox.run({ input: a }); break;
         case "retire": code = await d.cmdRetire.run({ input: a }); break;
         case "doer": await d.cmdDoer.run({ input: a }); break;
+        case "profile":
+          // the operator's: an agent, and a caller with no terminal, gets the usage that does not name it
+          if (input.agentId || input.remote || input.sender || input.farDoer || input.farReviewer || input.tool || input.keysOnly || input.boxed || input.tty === false) throw new Die(AGENT_USAGE);
+          await d.cmdProfile.run({ input: a });
+          break;
         case "lead": await d.cmdLead.run({ input: a }); break;
         case "adopt": code = await d.cmdAdopt.run({ input: a }); break;
         case "reporter": code = await d.cmdReporter.run({ input: a }); break;
