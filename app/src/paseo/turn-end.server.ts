@@ -34,9 +34,10 @@ type Run = z.infer<typeof run>;
 /** What one read judges: the run, if a row told of one, and the last turn that was judged before it, if one was. */
 type Turns = Partial<Run> & { after?: string };
 
-/** What a read saw of the chat: its newest turn that does not run now. It is judged with the read, so a read with no
- *  run to name leaves it as the turn judged last. */
-type Saw = { turn?: string };
+/** A read's row and what it saw: `row`, when the daemon had last changed the agent as that row said. `turn`: the
+ *  chat's newest one, which is judged from then on; none when the page shows a later state than the row, as it may
+ *  hold turns that ended since. `only`: nothing else is asked of the read. */
+type Saw = { row: string; turn?: string; only?: boolean };
 
 const kept = z.object({
   server: z.string(),
@@ -54,10 +55,12 @@ const kept = z.object({
   seen: z.string(),
   /** an end is read now, or was when this was written */
   owed: z.boolean(),
-  /** the run that is now, or the last one */
+  /** the turns a row saw at work whose end is not judged yet */
   run: z.optional(run),
-  /** the last turn that was judged */
+  /** the newest turn a read covered; it never comes from `run` */
   done: z.optional(z.string()),
+  /** when the daemon had last changed the agent, as the row was that `done` is from */
+  covered: z.optional(z.string()),
 });
 
 const keptAll = z.array(kept);
@@ -65,10 +68,12 @@ const keptAll = z.array(kept);
 /** What a mark counts while the app runs. `reads`: the reads that are out or wait. `told`: as its row has it; 0:
  *  none. `text`: as last kept. `ends`: how many runs ended. `lists`: how many whole lists came, each with rows
  *  missed before it maybe. `looks`: how often the human read the mark. `asked`: the change and mark times of the
- *  row that the last read began with. */
-const counts = { reads: 0, told: 0, text: "", ends: 0, lists: 0, looks: 0, asked: "" };
+ *  row that the last read began with. `bound`: which read `done` is from, in the order they began. */
+const counts = { reads: 0, told: 0, text: "", ends: 0, lists: 0, looks: 0, asked: "", bound: 0 };
 
-type Mark = z.infer<typeof kept> & typeof counts & { raw?: Raw; came?: Came; shown?: boolean };
+/** `noting`: the read that notes what ended with no word asked, while it is out. */
+type Mark = z.infer<typeof kept> &
+  typeof counts & { raw?: Raw; came?: Came; shown?: boolean; noting?: Promise<unknown> };
 
 /** The reads of one server: how many are out, and the ends that wait for a place. */
 type Queue = { out: number; next: ((go: boolean) => void)[] };
@@ -191,8 +196,8 @@ const rowStep = operation({
 });
 
 /**
- * How a row at rest is judged: `told`: its end is for the human as it is. `read`: its run says. `none`: nothing
- * to judge. `ended`: a run ended with it.
+ * How a row at rest is judged. `told`: its end is for the human as it is. `read`: its run says. `cover`: nothing is to
+ * be told, and what ended is only noted as judged. `none`: nothing to judge. `ended`: a run ended with it.
  */
 const rowJudge = operation({
   label: "paseo.turnEnds.judge",
@@ -200,21 +205,32 @@ const rowJudge = operation({
     const { mark, entry, ended } = input;
     const { agent } = entry;
     const raw = mark.raw;
-    // a failure has its own word
-    if (!raw || mark.busy || agent.status === "error") return "none";
+    if (!raw || mark.busy) return "none";
 
+    // a failure has its own word
+    const failed = agent.status === "error";
     const plain = () =>
       agent.status !== "idle" || !!agent.pendingPermissions?.length || (raw.due && !raw.finished);
-    if (plain()) return ended ? "told" : "none";
-    if (ended) return "read";
+    const end = () => {
+      if (failed) return "cover";
+      return plain() ? "told" : "read";
+    };
+    if (ended) return end();
 
+    const asked = () => mark.asked === `${raw.updated} ${raw.at}`;
+    /** No mark: the human read all there was. A change since the turn judged last may hold turns no row told of. */
+    const unseen = () => !!(mark.done || mark.asked) && mark.covered !== raw.updated && !asked();
     // A row at rest that no read has called quiet, with no end of it seen: a question may have come with it.
     const open = () => {
       const proven = mark.quiet === raw.at && mark.seen === raw.updated;
-      const asked = mark.asked === `${raw.updated} ${raw.at}`;
-      return raw.due && (!mark.up || mark.again) && !proven && !asked;
+      return (!mark.up || mark.again) && !proven && !asked();
     };
-    return open() ? "read" : "none";
+    const later = () => {
+      if (failed || plain()) return "none";
+      if (!raw.due) return unseen() ? "cover" : "none";
+      return open() ? "read" : "none";
+    };
+    return later();
   },
 });
 
@@ -254,8 +270,8 @@ export const turnEnds = resource({
     const marks = new Map<string, Mark>();
     const queues = new Map<string, Queue>();
     const disk = { text: "", writes: Promise.resolve() };
-    // one count for all agents: one that left and came back never counts down
-    const count = { told: 0 };
+    // one count for all agents: one that left and came back never counts down; `reads`: how many began
+    const count = { told: 0, reads: 0 };
     const self = {
       load: async () => {
         const file = stateFile.run({ input: FILE });
@@ -297,6 +313,7 @@ export const turnEnds = resource({
           quiet: "",
           seen: "",
           owed: false,
+          covered: now.raw.updated,
         };
         const mark: Mark = was ?? { ...fresh, ...counts, busy: now.busy, run: now.run };
         marks.set(key, mark);
@@ -319,8 +336,6 @@ export const turnEnds = resource({
           mark.up = false;
           mark.again = false;
           mark.looks += 1;
-          // what the human read is judged
-          mark.done = mark.run?.last ?? mark.done;
         };
         if (was && !now.raw.due) gone();
 
@@ -337,12 +352,18 @@ export const turnEnds = resource({
 
         const how = judged.run({ input: { mark, entry: came.entry, ended } });
         if (how === "none") return;
-        if (how === "told") return self.tell(mark, mark.looks);
+
+        const read = how === "read";
+        const run = mark.run;
+        // its end is judged now: a later row at rest does not use it
+        mark.run = undefined;
+        if (how === "told") self.tell(mark, mark.looks);
 
         mark.asked = `${raw.updated} ${raw.at}`;
         mark.reads += 1;
-        mark.owed = true;
-        void self.look(mark, came, { ...mark.run, after: mark.done }, raw);
+        mark.owed ||= read;
+        const looked = self.look(mark, came, run, raw, read);
+        if (!read) mark.noting = looked;
       },
 
       /** An end that is for the human. It stays unread unless they read the mark since; then it says nothing of the
@@ -356,33 +377,53 @@ export const turnEnds = resource({
         if (mark.busy || mark.raw?.due) mark.up = true;
       },
 
-      /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. */
-      look: async (mark: Mark, came: Came, turns: Turns, raw: Raw) => {
+      /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. Not `asked`:
+       *  it only notes what ended. */
+      look: async (mark: Mark, came: Came, run: Run | undefined, raw: Raw, asked: boolean) => {
         const { ends, lists, looks } = mark;
-        const saw: Saw = {};
+        const saw: Saw = { row: raw.updated, only: !asked };
+        const began = { order: 0 };
+        const noted = asked ? mark.noting : undefined;
+        // what the human read is noted first: a verdict that reads from before it would tell them that again
+        const turns = async (): Promise<Turns> => {
+          await noted;
+          began.order = count.reads += 1;
+          return { ...run, after: mark.done };
+        };
         const quiet = await self.timed(came, turns, saw).catch(() => false);
         // an agent that left the list says nothing any more, also when one of its id is listed again
         if (closing.aborted || marks.get(`${mark.server} ${mark.agent}`) !== mark) return;
 
         mark.reads -= 1;
         if (!mark.reads) mark.owed = false;
-        const latest = mark.ends === ends && mark.lists === lists;
-        if (!quiet) self.tell(mark, looks);
 
-        /** What the last run's read leaves: the turn is judged, and a quiet one takes its mark's time. */
+        /** The newest ended turn the read covered is judged now. A read that began later keeps its own. */
+        const cover = () => {
+          if (!saw.turn || began.order < mark.bound) return;
+
+          mark.bound = began.order;
+          mark.done = saw.turn;
+          mark.covered = raw.updated;
+        };
+        /** What the last run's read leaves: a quiet one takes its mark's time, if the row is still the same. One of
+         *  an older end, or from before a whole list came, says nothing. */
         const judgedRun = () => {
-          const judged = turns.last ?? saw.turn ?? mark.done;
-          if (!quiet) {
-            mark.done = judged;
-            return;
-          }
+          if (mark.ends !== ends || mark.lists !== lists) return;
+          if (!quiet) return cover();
+
           mark.quiet = raw.at;
           if (mark.busy || mark.raw?.updated !== raw.updated) return;
 
           mark.seen = raw.updated;
-          mark.done = judged;
+          cover();
         };
-        if (latest) judgedRun();
+        /** A verdict was asked for: it is told, and noted. */
+        const verdict = () => {
+          if (!quiet) self.tell(mark, looks);
+          judgedRun();
+        };
+        if (asked) verdict();
+        else cover();
 
         // a row that changed meanwhile is judged for itself
         self.judge(mark, false);
@@ -405,9 +446,12 @@ export const turnEnds = resource({
       },
 
       /** One end's read, in its server's line: its time runs from its start. One that waited too long is told. */
-      timed: async (came: Came, turns: Turns, saw: Saw) => {
+      timed: async (came: Came, from: () => Promise<Turns>, saw: Saw) => {
         const { server } = came;
         if (!(await self.place(server))) return false;
+
+        // asked for only now, in the place: places are given in order, so an earlier read is never behind this one
+        const turns = await from();
 
         const stop = { over: false };
         // no further page is asked for once the end was told
@@ -457,20 +501,24 @@ export const turnEnds = resource({
       read: async ({ entry, read }: Came, turns: Turns, saw: Saw) => {
         const lines: Line[] = [];
         const at: { before?: TimelineCursor; epoch?: string } = {};
-        /** Keeps, of the first page, the newest turn that has ended, as the page's own agent says. */
+        /** Keeps, of the first page, the newest turn, if the page is of the row's own state: it ran no turn then. */
         const see = ({ agent, entries }: TimelinePage) => {
           if ("turn" in saw) return;
 
-          const live = agent?.status === "running" ? agent.activeTurn?.turnId : "";
-          const ended = entries.findLast((one) => one.turnId && one.turnId !== live);
-          saw.turn = agent && live !== undefined ? ended?.turnId : undefined;
+          const newest = entries.findLast((one) => one.turnId)?.turnId;
+          saw.turn = agent?.updatedAt === saw.row ? newest : undefined;
+        };
+
+        /** Nothing more to read: only the turn was asked for, or a rewind came between two pages, which are not of
+         *  one chat any more. */
+        const done = (page: TimelinePage) => {
+          see(page);
+          return saw.only || page.epoch !== at.epoch;
         };
         for (let pages = 0; pages < PAGES; pages++) {
           const page = await read(pages ? PAGE : FIRST, at.before);
           at.epoch ??= page.epoch;
-          // a rewind between two pages: they are not of one chat any more
-          if (page.epoch !== at.epoch) return false;
-          see(page);
+          if (done(page)) return false;
 
           lines.unshift(
             ...page.entries.map((one): Line => ({

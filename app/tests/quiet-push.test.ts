@@ -1191,6 +1191,168 @@ for (const place of places) {
   });
 }
 
+/** A turn an agent's own job starts. */
+const beat = (turn: string) => ({ ...tool(0), name: "heartbeat", callId: `beat-${turn}` });
+
+/** Three quiet turns, each heard of only at rest and then read by the human. */
+async function atRest(w: Awaited<ReturnType<typeof lab>>) {
+  for (const turn of ["t3", "t4", "t5"]) {
+    unheard(w, turn, beat(turn), quiet);
+    await w.retell();
+    await w.rest();
+    await w.read();
+    await w.rest();
+  }
+}
+
+// The cases of the review of 8bbd57ac, kept by name: the turn judged last is the newest one a read covered.
+for (const place of places) {
+  const asking = say("Which key should I use?");
+  test(`${place}: after a question no row told of, quiet turns seen only at rest push once in all`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+    unheard(w, "t2", beat("t2"), asking);
+    await w.retell();
+    await w.rest();
+    await expect.poll(w.pushes).toBe(1);
+    await w.read();
+
+    await atRest(w);
+
+    expect([w.pushes(), w.waits()]).toEqual([1, false]);
+    await w.close();
+  });
+
+  test(`${place}: after a long quiet turn no row told of, quiet turns seen only at rest push nothing`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+    const steps = Array.from({ length: 45 }, (_, at) => tool(at));
+    unheard(w, "t2", beat("t2"), ...steps, quiet);
+    await w.retell();
+    await w.rest();
+    await w.read();
+
+    await atRest(w);
+
+    expect([w.pushes(), w.waits()]).toEqual([0, false]);
+    await w.close();
+  });
+
+  test(`${place}: a run seen at work that is heard of at rest only after a later turn's question pushes once`, async () => {
+    const w = await lab(place);
+    await w.start("t1", [peer]);
+    w.chat.push({ at: w.chat.length + 1, item: quiet, turn: "t1" });
+    unheard(w, "t2", beat("t2"), asking);
+    await w.retell();
+    await w.rest();
+    await expect.poll(w.pushes).toBe(1);
+    await w.read();
+
+    await atRest(w);
+
+    expect([w.pushes(), w.waits()]).toEqual([1, false]);
+    await w.close();
+  });
+
+  test(`${place}: a turn that ends while the human's read is still being noted is judged from after it`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+    unheard(w, "t2", beat("t2"), asking);
+    const held = Promise.withResolvers<void>();
+    w.daemon.hold = held.promise;
+    await w.now({ due: "", at: "" });
+    w.daemon.hold = undefined;
+
+    await aside(w, "t3");
+    await w.rest();
+    held.resolve();
+    await w.rest();
+
+    expect([w.pushes(), w.waits()]).toEqual([0, false]);
+    await w.close();
+  });
+
+  test(`${place}: a read of what the human read, answered after later turns, judges none of them`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+    unheard(w, "t2", beat("t2"), quiet);
+    w.daemon.before = () => {
+      w.daemon.before = undefined;
+      unheard(w, "t3", beat("t3"), asking);
+      unheard(w, "t4", beat("t4"), quiet);
+    };
+    await w.now({ due: "", at: "" });
+    await w.rest();
+
+    await w.retell();
+    await w.rest();
+
+    expect(w.waits()).toBe(true);
+    await expect.poll(w.pushes).toBe(1);
+    await w.close();
+  });
+
+  test(`${place}: a question the human read before the app heard of its turn is not told later`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+    unheard(w, "t2", beat("t2"), asking);
+    // the first row after it says no mark: they read it elsewhere
+    await w.now({ due: "", at: "" });
+    await w.rest();
+
+    await aside(w, "t3");
+    await w.rest();
+
+    expect([w.pushes(), w.waits()]).toEqual([0, false]);
+    await w.close();
+  });
+
+  test(`${place}: a quiet turn after a failed one the human read is not told`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.start("t2", [peer]);
+    w.chat.push({ at: w.chat.length + 1, item: { type: "error", message: "boom" }, turn: "t2" });
+    await w.end("error", "error");
+    await expect.poll(w.pushes).toBe(1);
+    await w.read();
+
+    await aside(w, "t3");
+    await w.rest();
+
+    expect([w.pushes(), w.waits()]).toEqual([1, false]);
+    await w.close();
+  });
+
+  test(`${place}: a read that comes back late moves the turn judged last nowhere back`, async () => {
+    const w = await lab(place);
+    const held = Promise.withResolvers<void>();
+    const failing = async (turn: string) => {
+      await w.start(turn, [peer]);
+      w.chat.push({ at: w.chat.length + 1, item: { type: "error", message: "boom" }, turn });
+      await w.end("error", "error");
+    };
+    w.daemon.hold = held.promise;
+    await failing("t1");
+    w.daemon.hold = undefined;
+    await failing("t2");
+    await expect.poll(w.pushes).toBe(2);
+    held.resolve();
+    await w.rest();
+
+    // a turn a person starts: the error mark goes, and its quiet end is read
+    await w.turn("t3", peer, quiet);
+    await w.rest();
+
+    expect(w.pushes()).toBe(2);
+    await w.close();
+  });
+}
+
 // One lead, played in many seeded orders (quiet-push): turns that start and end quiet or with a question, a question
 // that comes with no turn, rows that never come, a rename, a read elsewhere, a restart, a list that begins again, and
 // page reads that are slow, fail or come back out of order. Once all reads are in, a question the human has not read
@@ -1215,7 +1377,7 @@ type Move = readonly [string, () => unknown];
 
 const asks = say("Which key should I use?");
 
-async function world(place: Place, seed: number) {
+async function world(place: Place, seed: number, gaps = false) {
   const pick = seeded(seed);
   const chat: Chat = [];
   const dir = mkdtempSync(tmpdir() + "/quiet-model-");
@@ -1249,6 +1411,8 @@ async function world(place: Place, seed: number) {
     turns: 0,
     hidden: false,
     loose: false,
+    /** how often a quiet turn pushed */
+    again: 0,
   };
   const old = { unheard: false };
   const pushes = () => truth.pushed + self.w.pushes();
@@ -1296,6 +1460,31 @@ async function world(place: Place, seed: number) {
     await change({ status: "idle", turn: "", ...raised() });
     truth.loose = old.unheard;
   };
+  /** The app hears nothing of whole turns, one to three of them, some long; then it hears the row at rest. */
+  const gap = async () => {
+    const long = () => (pick(8) ? 0 : 45);
+
+    for (let left = 1 + pick(3); left > 0; left--) {
+      const turn = `t${++truth.turns}`;
+      const asking = !pick(5);
+      line({ ...tool(0), name: "heartbeat", callId: `beat-${turn}` }, turn);
+      self.w.unsaid({ status: "running", turn });
+
+      for (let step = long(); step > 0; step--) line(tool(chat.length), turn);
+      line(asking ? asks : quiet, turn);
+      if (asking) question();
+      self.w.unsaid({ status: "idle", turn: "", ...raised() });
+    }
+
+    await told(self.w.retell());
+  };
+  /** Every read that is out comes back. */
+  const answered = async () => {
+    for (let turns = 0; turns < 5 && gates.length; turns++) {
+      for (const held of gates.splice(0)) held.release();
+      await Bun.sleep(5);
+    }
+  };
   const bare = async () => {
     line(asks);
     question();
@@ -1305,6 +1494,8 @@ async function world(place: Place, seed: number) {
   const read = async () => {
     // read while the app was behind (a row or a read still out), it can show once more: one too many is fine
     const behind = truth.hidden || gates.length > 0;
+    await self.w.rest();
+    if (!behind && truth.calm && pushes() > truth.read) truth.again += 1;
 
     await self.w.read();
     await self.w.rest();
@@ -1316,6 +1507,8 @@ async function world(place: Place, seed: number) {
     const state = self.w.has();
 
     await Bun.sleep(10);
+    // a read the restart cuts off is a read that fails
+    if (gates.length) truth.calm = false;
     truth.pushed += self.w.pushes();
     await self.w.live.close();
     for (const held of gates.splice(0)) held.fail();
@@ -1330,7 +1523,30 @@ async function world(place: Place, seed: number) {
     await Bun.sleep(5);
   };
 
+  /** One turn the app sees, as it starts and as it ends. */
+  const seen = async () => {
+    const turn = `t${++truth.turns}`;
+    line(peer, turn);
+    await told(self.w.now({ status: "running", turn, due: "", at: "" }));
+    line(quiet, turn);
+    await told(self.w.now({ status: "idle", turn: "", ...raised() }));
+  };
+  /** Gaps one after another, with the reads between them. */
+  const gapMoves = (): Move[] => [
+    ["turns nobody hears of", gap],
+    ["turns nobody hears of", gap],
+    ...(gates.length ? ([["the reads come back", answered]] as Move[]) : []),
+    ...(gates.length ? ([["the reads come back", answered]] as Move[]) : []),
+    ...(self.w.has().due ? ([["read elsewhere", read]] as Move[]) : []),
+    ...(self.w.has().due ? ([["read elsewhere", read]] as Move[]) : []),
+    ["a turn the app sees", seen],
+    ["a rename", () => told(self.w.now({}))],
+    ["restart", restart],
+  ];
+
   const moves = (): Move[] => {
+    if (gaps) return gapMoves();
+
     const { status, due } = self.w.has();
     const turnMoves: Move[] =
       status === "idle"
@@ -1382,6 +1598,9 @@ async function world(place: Place, seed: number) {
 
   /** What the rule asks of the mark and the pushes once all is read and the agent rests. */
   const broken = () => {
+    const repeated = () => gaps && truth.again > 0;
+
+    if (repeated()) return "a quiet turn pushed again";
     if (truth.asked) {
       if (!self.w.waits()) return "a question the human has not read has no mark";
       return pushes() > truth.read ? "" : "a question the human has not read got no push";
@@ -1434,6 +1653,24 @@ for (const place of places) {
       const played = await world(place, seed);
       try {
         const why = await played.play(14);
+        if (why) failed.push(why);
+      } finally {
+        await played.close();
+      }
+    }
+    expect(failed).toEqual([]);
+  }, 200_000);
+}
+
+// Gaps one after another, with reads between (the review of 8bbd57ac).
+for (const place of places) {
+  test(`${place}: after gaps one after another a quiet turn pushes nothing again`, async () => {
+    const failed: string[] = [];
+
+    for (let seed = 1; seed <= 30 && failed.length < 1; seed++) {
+      const played = await world(place, seed, true);
+      try {
+        const why = await played.play(20);
         if (why) failed.push(why);
       } finally {
         await played.close();
