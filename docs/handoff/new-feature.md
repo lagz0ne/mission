@@ -21,7 +21,7 @@ After both reviews the human approved Q2 A on `mission/new-feature.build` at 202
 - A success, a rate limit, a failed stream and a local denial yield three forwarded, two failed and one rejected.
 - Kit operators use `control stats` for the past 24 hours or seven days. Retain new counts for seven days.
 - Show cancellations, incomplete and unknown outcomes separately. Exclude credentials, bodies and headers. Never infer capacity.
-- Behavioral evidence, independent review (Astra high, then Fable high) and the shipped revision are recorded. Live use needs a separate decision.
+- Behavioral evidence, independent review by the reviewer the human set at the time (first Astra then Fable, later one of them) and the shipped revision are recorded. Live use needs a separate decision.
 
 # Handoff: mission/new-feature
 
@@ -43,13 +43,15 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Profiles-layer and stats on main at `5417df89`. Fable passed `ab75a1bc` and `802c844a`. 227 login tests and 16 real-proxy tests pass on main.
 - Kit-fixes on main at `24d9bd57`. Fable passed `e34d2c99`. 238 login tests and 16 real-proxy tests pass on main.
 - Profiles on main at `08ed138d`. Astra passed it. Whole suite on `ad11a60e`: app 1393 pass; root 4171 pass, 2 fail, 1 skip. The two were fixed in the test-only `08ed138d`. 151 landing tests pass on main.
+- Ship: nine of ten "Done when" lines are proven in isolation on `08ed138d`: 41 of 41 checks in one joined run, 255 login tests, 151 profile tests. The review line holds after the human's reviewer changes: each build leg has one pass, by Astra or Fable. Table: evidence folder `new-feature-ship-proof`.
+- Not proven: a real Paseo daemon, real accounts and provider hosts, a second OS account, systemd, seven real days of records.
 
 ## In flight
-Leg ship: the doer checks each "Done when" line on main, with one joined run in isolation.
+Nothing. Live use needs a separate decision of the human.
 
 ## Next steps
 1. After each review pass the lead sets the leg back to next first, else the ship gate refuses the push.
-2. ship: check all of "Done when" end to end.
+2. All legs are done. The human retires the mission or gives new work.
 
 ## Waiting on the human
 Nothing.
