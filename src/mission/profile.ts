@@ -167,7 +167,7 @@ export const cmdProfile = operation({
     if (!(adds ? words.length === 3 && flags.launcher !== undefined : sub === "remove" && words.length === 1 && Object.keys(flags).length === 0)) throw new Die(PROFILE_USE);
     const [key, profile, model] = adds ? (words as [string, string, string]) : (["", words[0]!, ""] as const);
     if (!NAME.test(profile)) throw new Die(`${profile} is no profile name`);
-    const id = LAYER + profile, file = d.cfg.configFile, { exec, editConfig } = h;
+    const id = LAYER + profile, file = d.cfg.rowsFile, { exec, editConfig } = h;
     if (!file || !exec || !editConfig) throw new Die("this command line cannot change the config file");
     /** the config file: what it says, and it as a value */
     const config = (): { was: string; raw: Record<string, unknown> } => {
@@ -210,6 +210,8 @@ export const cmdProfile = operation({
       let entry: unknown;
       try { entry = obj(JSON.parse(printed.out))[id]; } catch { entry = undefined; }
       if (printed.code !== 0 || kitLauncher(id, entry) === "") throw new Die(`${id} is not added: the login kit's launcher printed no entry for it`);
+      // Paseo has no change that holds only while an entry is as it was read (a patch merges key by key, and a removal takes
+      // the id). So it is read right before the patch: one written in the moment between the two is not seen
       const P = await open(), had = await P.entries();
       if (Object.hasOwn(had, id) && !same(had[id], entry)) throw new Die(`Paseo has another profile ${id}: it stays. Take it out first`);
       if (!Object.hasOwn(had, id)) {
@@ -229,11 +231,13 @@ export const cmdProfile = operation({
       h.say(`${id}: ${Object.hasOwn(had, id) ? "already there" : "added"}. The doer of ${key} is assigned to it: model ${model}${effort !== undefined ? ", effort " + effort : ""}${was ? `, in place of ${was}` : ""}. The kit says now: ${said.state}`);
       return;
     }
-    const P = await open(), had = await P.entries(), there = Object.hasOwn(had, id);
+    const P = await open();
     const on = (await P.port.agents("all")).filter((x) => x.provider === id);
     if (on.length > 0) throw new Die(`${id} is not removed: agent ${on.map((x) => x.id.slice(0, 7)).join(", ")} is on it. Stop it or move it off first`);
-    if (there && kitLauncher(id, had[id]) === "") throw new Die(`Paseo's profile ${id} is not the builder entry of the login kit: it stays`);
     const rows = rowsNaming(config().raw, id).map((r) => r.says);
+    // read last, right before the removal: a change in the moment between the two is not seen (as at add)
+    const had = await P.entries(), there = Object.hasOwn(had, id);
+    if (there && kitLauncher(id, had[id]) === "") throw new Die(`Paseo's profile ${id} is not the builder entry of the login kit: it stays`);
     if (!there && rows.length === 0) throw new Die(`there is no profile ${id}: nothing to remove`);
     if (there) {
       if (!P.port.patchProviders) throw new Die("this command line cannot change Paseo's settings");
