@@ -30,6 +30,7 @@ import { modelOuts } from "./accounts.ts";
 import { canon } from "./claims.ts";
 import { actor, hostNote, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
+import { configAnswer } from "./answer.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { keyOf, wsFind } from "./agents.ts";
 import { HOST_KEY, lock, meta, ON_HOST, ws } from "./lead-cmds.ts";
@@ -697,6 +698,11 @@ export const doerStart = operation({
     const workspace = wants ? there?.id ?? d.wsFind.run({ input: { W: await P.workspaces("all").catch(() => []), m } }) : "";
     const choice = wants ? await d.rolePick.run({ input: { key, role: hand, port: P, workspace, dir: there?.dir ?? m.dir, now, given: f,
       ...(far ? { server: far.serverId, home: await d.paseo.get().open() } : {}) } }) : null;
+    // with no roleStarts row nothing has asked the daemon's config yet: a silent one stops the start before it takes a place
+    if (!choice?.row) {
+      const its = there?.id ?? d.wsFind.run({ input: { W: await P.workspaces("all").catch(() => []), m } });
+      await configAnswer(its !== "" && P.workspacePort ? await P.workspacePort(its).catch(() => P) : P);
+    }
     const selected = open?.selected ?? choice?.start;
     if (choice?.why) h.err("mission: " + roleSays(hand, choice.why) + "\n");
     if (reads && !selected && f.model === undefined && word === undefined) throw new Die(`the config names no model for a reviewer (${REVIEWER_WORD}): add it, or give --model <provider/model>`);

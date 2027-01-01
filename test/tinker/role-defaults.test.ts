@@ -452,6 +452,27 @@ test("a reviewer start whose config never answers is refused after 15 s", async 
   expect(Date.now() - from).toBeLessThan(25_000);
 }, 30_000);
 
+test("a doer or reviewer start that takes no roleStarts row asks the config within 15 s, before it takes a place", async () => {
+  // no roleStarts at all, and roleStarts passed over by a model given: the login is a profile, its mode is asked as auto
+  for (const [roles, hand, answer] of [
+    [{}, [], () => new Promise<never>(() => {})],
+    [scoped, ["--reviewer"], silent],
+  ] as const) {
+    const w = world({ ...roles, ...accounts("claude-b", "claude"), worktrees: { gamma: { setup: "" } } });
+    ok(await w.app(["start", "gamma/one"]));
+    const bases = w.home.providerBases;
+    w.home.providerBases = answer;
+    const ledger = () => { try { return readFileSync(join(w.led, "gamma", "one.jsonl"), "utf8"); } catch { return ""; } }, before = ledger();
+    const start = ["doer", "start", "gamma/one", "build", "--model", "codex-b/model", ...hand], from = Date.now();
+    const r = await w.app(start);
+    expect([r.code, r.err.endsWith("mission: " + SILENCE + "\n"), w.runs().length, ledger()]).toEqual([1, true, 1, before]);
+    expect(Date.now() - from).toBeLessThan(25_000);
+    w.home.providerBases = bases;
+    ok(await w.app(start));
+    expect(w.last()?.[0]).toBe("codex-b/model");
+  }
+}, 60_000);
+
 test("the role pick of a doer asks the config once: a later silence cannot pass the row's login over for the usual one", async () => {
   const w = world({ ...scoped, ...accounts("claude-b", "claude") });
   ok(await w.app(["start", "gamma/one"]));
