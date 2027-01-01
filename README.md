@@ -63,7 +63,6 @@ or later and npm.
      "lead": "claude/claude-opus-5-6",
      "mode": "auto",
      "thinking": "high",
-     "reporterThinking": "high",
      "ctxMax": 400000,
      "checkTimeout": 30,
      "checkTimeoutRun": 90
@@ -119,7 +118,9 @@ or later and npm.
    not changed. A `"doerMode"` that is not in `"doerModes"` is not used, and the start says so. The words are for the kind of
    account that they were written for: when a rotation, a `--model` or the lead's account on a linked host puts the start on
    the other kind, it goes by the lead's words as before, and says so; a fallback keeps its own defaults. The app edits these
-   words when the running controller names them in its state file (`roleDefaults`).
+   words when the running controller names them in its state file (`roleDefaults`). A `"reporterThinking"` that you write in the
+   file, or `MISSION_REPORTER_THINKING`, goes before the effort of the account's profile on the daemon, where the model
+   offers it; without it the profile's effort goes first. A lead's `"thinking"` yields to the profile's.
 
    Every start of a lead, a project chat, a doer and a reviewer is checked once, just before Paseo is asked, against what was
    asked for (the command, the environment, the config) and what the daemon that runs it says. It is refused when that daemon

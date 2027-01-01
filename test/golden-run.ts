@@ -54,7 +54,15 @@ export async function checkCase(c: Case, exec: (st: Step, now: number) => Promis
     if (v === null || typeof v !== "object") return v;
     return Object.fromEntries(Object.entries(v).map(([k, x]): [string, unknown] => [k, deep(x)]));
   };
-  expect(loadState(STATE).calls as unknown).toEqual(withLaunchLabels(deep(o.fix ? gold.paseo : managerSends(gold.paseo))));
+  expect(loadState(STATE).calls as unknown).toEqual(withNamedEffort(withLaunchLabels(deep(o.fix ? gold.paseo : managerSends(gold.paseo))), c));
+}
+
+// A project chat whose effort the environment names says so to Paseo's port (shared/role-defaults.ts effortHolds): the
+// bash CLI had no such word.
+export function withNamedEffort(calls: unknown, c: Case): unknown {
+  if (!Array.isArray(calls)) throw Error("expected a list of Paseo calls");
+  const named = c.steps.map(st => st.env?.MISSION_REPORTER_THINKING).filter(Boolean);
+  return calls.map(call => call.op === "run" && call.labels?.mission === "reporter" && named.includes(call.thinking) ? { ...call, namedEffort: true } : call);
 }
 
 // Home lead creation adds one per-attempt correlation label to the legacy request, and the same as the creation's key.
