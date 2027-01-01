@@ -769,7 +769,7 @@ export const doerStart = operation({
     let tree: Awaited<ReturnType<typeof d.secondTree.run>> | undefined, w = "", mode = "", once = false;
     try {
       if (reads || slot > 1) {
-        tree = await d.secondTree.run({ input: { on, m: mm, live, request, slot, branch: p.branch, making: open !== undefined && open.state !== "taken", note: () => { book.change(p.request, { state: "making" }); } } });
+        tree = await d.secondTree.run({ input: { on, m: mm, live, request, slot, branch: p.branch, making: open !== undefined && open.state !== "taken", note: () => { if (open?.state !== "starting") book.change(p.request, { state: "making" }); } } });
         // a request that may have reached the daemon keeps its state
         book.change(p.request, { workspaceId: tree.id, dir: tree.dir, ...(open?.state === "starting" ? {} : { state: "placed" as const }) });
       }
@@ -843,8 +843,10 @@ export const doerStart = operation({
     try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(session ? { session } : {}), ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
     catch (err) {
       h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
-      // did it surely make none? What the daemon says of the key, and then its list
-      const word = !once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then(wordOf, () => "runs" as const);
+      // did it surely make none? What the daemon says of the key, and then its list. An earlier try of this place may
+      // still make its doer: then that this try was refused before the create says nothing of it
+      const first = open?.state !== "starting";
+      const word = first && (!once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate)) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then(wordOf, () => "runs" as const);
       // a list that does not read is no list without it: the place stays
       const rows = word === "none" ? [] : await P.agents("all").catch(() => null);
       if (rows?.some((a) => a.id === p.agentId)) id = p.agentId;

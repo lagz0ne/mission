@@ -21,7 +21,7 @@ import { disk } from "../../server/disk.ts";
 import { farLeadIdOf, leadInfo, leadTokensFile, tokenStore } from "../../server/lead-tokens.ts";
 import { runTool, TOOLS } from "../../server/tools.ts";
 import { CHANGE, noChanges, observe } from "../../server/manager-updates.ts";
-import type { Creation } from "../../shared/home-launch.ts";
+import { BeforeCreate, type Creation } from "../../shared/home-launch.ts";
 import type { Place } from "../../shared/crew.ts";
 import { REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { hostOf } from "../../src/mission/deps.ts";
@@ -1372,4 +1372,25 @@ for (const via of ["human", "command", "plugin"]) test(via + ": a mission change
     expect(w.lines().slice(base.length).filter(l => l.review === "recheck").map(l => l.leg).sort()).toEqual(["one", "two"]);
     expect(await note(suffix)).not.toContain("Mission changed:");
   }
+});
+
+test("the reviewer's lost request keeps its place through retries that fail before the create, also when its worktree is made again", async () => {
+  const w = world(), run = w.port.run, once = w.port.startsOnce!;
+  w.port.run = async () => { throw new Error("the answer was lost"); };
+  expect((await w.start()).err).toContain("did not say whether the reviewer of proj/one started: its place is kept (");
+  const [p] = w.places();
+  // its worktree is gone, so the next try makes it again, and that try stops before the create
+  git(w.proj, "worktree", "remove", "--force", w.tree);
+  git(w.proj, "branch", "-q", "-D", p!.branch);
+  for (const x of w.spaces) if (x.dir === w.tree) x.gone = true;
+  w.port.startsOnce = async () => { throw new Error("the daemon went away"); };
+  await expect(w.start()).rejects.toThrow("the daemon went away");
+  w.port.startsOnce = once;
+  w.port.run = async () => { throw new BeforeCreate("Failed to create agent: workspace list unavailable"); };
+  const no = await w.start();
+  expect(no.err).toContain("did not say whether the reviewer of proj/one started: its place is kept (" + p!.agentId.slice(0, 7) + ")");
+  expect(w.places().map((x) => [x.request, x.agentId, x.state])).toEqual([[p!.request, p!.agentId, "starting"]]);
+  w.port.run = run;
+  expect((await w.start()).code).toBe(0);
+  expect(w.runs.at(-1).birth).toMatchObject({ key: p!.request, agentId: p!.agentId });
 });
