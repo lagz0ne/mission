@@ -745,11 +745,16 @@ test("a turn that begins after an install, or after all was told, and does not e
   // the same of a reviewer, when nothing else reads the agents
   const check = await taken(), other = { ...structuredClone(reader), status: "idle" as const }; delete other.activeTurnAt; check.f.rows.push(other); check.doer(leg("a", "now", "ready for check deadbeef"));
   expect((await run(check, other, 100)).slice(-2)).toEqual(["13:40 lead", "13:55 manager"]);
-  // one that worked for ten minutes and is gone then: its work was real before it ended
-  const gone = world(old); await gone.run(0, 90, (m) => { if (m >= 1 && m < 31) gone.works(gone.agents.doer); else if (m === 31) gone.f.rows = gone.f.rows.filter((a) => a.id !== DOER); });
-  expect(gone.words().length).toBeGreaterThan(0);
+  // while another one works nobody hears of it, and no ready mark goes again
+  const both = await taken(), third = { ...structuredClone(other), status: "idle" as const, labels: { ...other.labels, role: "reviewer" } }; delete third.activeTurnAt; both.f.rows.push(third); both.doer(leg("a", "now", "ready for check deadbeef"));
+  await both.run(0, 340, (m) => { if (m === 60) both.works(third); if (m >= 100 && m < 300) both.works(both.agents.two); else if (m === 300) both.rests(both.agents.two); });
+  expect(both.heard().slice(2)).toEqual(["15:01 lead", "15:16 manager"]);
+  // one that worked for some minutes and is gone then: its work was real before it ended
+  const gone = world(old); gone.f.rows.push({ ...structuredClone(reader), status: "idle" }); const his = gone.f.rows.at(-1)!; delete his.activeTurnAt;
+  await gone.run(0, 90, (m) => { if (m >= 3 && m < 12) gone.works(his); else if (m === 12) gone.f.rows = gone.f.rows.filter((a) => a !== his); });
+  expect(gone.heard()).toEqual(["10:25 lead", "10:40 manager"]);
   // a look in the middle of a short turn sees no real work
-  const short = world(old); for (let s = 0; s <= 3600; s += 10) { if (s === 880) short.works(short.agents.doer); else if (s === 920) short.rests(short.agents.doer); await short.look(s); }
+  const short = world(old); for (let s = 0; s <= 3600; s += 10) { if (s === 570) short.works(short.agents.doer); else if (s === 630) short.rests(short.agents.doer); await short.look(s); }
   expect(short.words()).toEqual([]);
 }, 30_000);
 
