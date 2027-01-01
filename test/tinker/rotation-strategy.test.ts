@@ -161,3 +161,19 @@ test("a named model changes to no other kind: a fallback of its own kind, else i
   expect(waits.provider.endsWith("/opus") && ["claude/opus", "work/opus"].includes(waits.provider)).toBe(true);
   expect(waits.why).toContain("not taken for claude/opus, as not known to be of its kind: gpt");
 });
+
+test("only the same kind, and the lead's login is not on the host: no start, by name", async () => {
+  const p = probe({ cfg: { ...base, rotation, rotationStrategy: { fallback: "same-family-only" } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const out = await live.run(p.pick, { input: { lead: "claude/opus", usage: use({ gpt: 5 }), now: NOW, bases: BASES, have: ["gpt"] } });
+  await live.close();
+  expect(out.no).toContain("no account of the same kind is here, and neither is claude: not started");
+});
+
+test("a fallback whose kind does not read waits behind one that does", async () => {
+  const p = probe({ cfg: { ...base, rotation: { accounts: ["claude"], switchAt: 95, fallback: ["lost", "codex"] } } });
+  const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
+  const out = await live.run(p.pick, { input: { lead: "claude/opus", usage: use({ claude: 99, lost: 5, codex: 5 }), now: NOW, bases: {} } });
+  await live.close();
+  expect([out.provider, out.fallback]).toEqual(["codex", true]);
+});

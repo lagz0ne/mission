@@ -227,6 +227,12 @@ test("a strategy that keeps to one harness keeps the chat's, not the lead's", as
   expect(w.last()).toEqual(["claude/lead-model", "auto", "high"]);
 });
 
+test("a Codex chat's mode that goes with it to Claude is said in Claude's words", async () => {
+  const w = world({ reporter: "codex/chat-model", reporterMode: "read-only", ...accounts("claude", "codex-b") }, { usage: [used("claude", 10), used("codex-b", 99)] });
+  ok(await w.app(["reporter", "gamma"]));
+  expect(w.last()).toEqual(["claude/lead-model", "plan", "medium"]);
+});
+
 test("a fallback keeps its own defaults, whatever the chat's words say", async () => {
   // a chat that may only plan takes no fallback of the other kind (it waits), and stays planning on its own
   for (const [words, fallback, got] of [

@@ -653,7 +653,7 @@ export const reviewerModel = operation({
     const own = await home.providerBases?.().catch(() => undefined), far = await there.providerBases?.().catch(() => undefined);
     const [account = "", ...name] = model.split("/"), kind = rootOf(account, own), have = await there.providers?.().catch(() => null);
     const takes = (id: string): boolean => (!have || have.includes(id)) && rootOf(id, far) === kind;
-    const login = rootOf(lead.provider, far) === kind ? lead.provider : [account, ...have ?? []].find(takes);
+    const login = [lead.provider, account, ...have ?? []].find(takes);
     if (login === undefined) throw new Die(`no login on the lead's host is known to take the reviewer's model ${model}, and it changes to no other kind: not started. Name one there with --model <login>/<model>`);
     return `${login}/${name.join("/")}`;
   },

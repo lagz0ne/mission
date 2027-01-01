@@ -29,6 +29,8 @@ test("the lead's account there when it is of the reviewer's kind, else the revie
 
 test("another login of the reviewer's kind there serves; a name that is another kind there does not", async () => {
   expect(await asked("claude/opus", "codex", {}, { work: "claude" }, ["codex", "work"])).toBe("work/opus");
+  // the lead's own login is off there now
+  expect(await asked("claude/opus", "old", {}, { old: "claude", work: "claude" }, ["work"])).toBe("work/opus");
   await expect(asked("mine/opus", "codex", { mine: "claude" }, { mine: "codex" }, ["codex", "mine"])).rejects.toThrow("changes to no other kind");
 });
 

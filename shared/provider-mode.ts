@@ -54,6 +54,9 @@ const ON_CODEX: Record<string, string> = { auto: "auto-review", "auto-review": "
 const ON_CLAUDE: Record<string, string> = { "auto-review": "auto", "read-only": "plan", "full-access": "bypassPermissions" };
 const BUILT_IN = ["claude", "codex", "opencode", "omp", "pi", "copilot", "acp"];
 export const onCodex = (mode: string): boolean => Object.hasOwn(ON_CODEX, mode);
+export const onClaude = (mode: string): string => ON_CLAUDE[mode] ?? mode;
+/** Is the account built on a harness that is known by name? Else what it is does not read. */
+export const knownHarness = (provider: string, bases?: Record<string, string>): boolean => BUILT_IN.includes(rootOf(provider, bases));
 /** The one of two mode words with fewer rights; a word that is not known counts as the fewest. */
 const RANK: Record<string, number> = { plan: 0, "read-only": 0, default: 1, acceptEdits: 2, auto: 3, "auto-review": 3, bypassPermissions: 4, "full-access": 4 };
 export const narrower = (a: string, b: string): string => ((RANK[b] ?? 0) < (RANK[a] ?? 0) ? b : a);
