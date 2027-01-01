@@ -54,7 +54,10 @@ const start = resource({
           provider: row.provider,
           model: patch.model ?? row.model,
           effort: patch.effort ?? row.effort,
+          mode: patch.mode ?? row.mode,
           lead: lead ? [lead.provider, lead.model].filter(Boolean).join("/") : row.provider,
+          leadMode: lead?.mode ?? row.mode,
+          leadNamed: chat.leadNamed,
           named: chat.named || !!patch.effort,
           own: chat.own || !!(patch.model || patch.mode),
         };
@@ -136,7 +139,12 @@ export const startAccounts = resource({
     ({ roleRotation }) =>
     (book: RoleBook, row: RoleRow) => {
       if (row.role === "doer") return [row.provider];
-      const { rolling } = roleRotation(book, row.provider);
+      // the project chat passes by a login that is switched off, as its start does
+      const here = (id: string) => !row.chat || !book.on || book.on.includes(id);
+      const { rolling } = roleRotation(
+        { ...book, rolling: book.rolling.filter(here) },
+        row.provider,
+      );
       return rolling.length ? rolling : [row.provider];
     },
 });
@@ -150,14 +158,16 @@ export const roleOptions = resource({
     (book: RoleBook, row: RoleRow, patch: Patch) => {
       const lock = book.strategy?.unknown?.length ? "Unknown token strategy" : "";
       const providers = startAccounts(book, row);
-      const starts = providers.map((id) =>
+      const on = (id: string) =>
         start(
           book,
           row,
           patch,
           book.profiles.find((p) => p.id === id),
-        ),
-      );
+        );
+      const rolled = providers.map(on);
+      // where the chat's start takes none of them, it goes to its own word's login
+      const starts = rolled.every((s) => s.effort.skip) ? [on(row.provider)] : rolled;
 
       // the accounts a start goes to; where it goes to none of them, all
       const values = (key: keyof (typeof starts)[number]): Value[] => {

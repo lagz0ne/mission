@@ -11,7 +11,7 @@ import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.
 import { accountWindow, AHEAD_MS, halfRead, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { afterLook, fullLimits, keptRead } from "../../shared/full-window.ts";
 import { knownHarness, narrower, onClaude, onCodex, providerFamily, unproven, unprovenSays } from "../../shared/provider-mode.ts";
-import { accountFit, chatElsewhere, leadStart, pickedEffort } from "../../shared/role-defaults.ts";
+import { accountFit, chatElsewhere, kindKept, leadStart, pickedEffort } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
 import { cfg, host } from "./deps.ts";
@@ -455,9 +455,8 @@ export const startAccount = operation({
     const c = d.cfg, own = leadStart(c, slug), narrow = narrower(c.mode, own.mode);
     // a lead keeps its kind when the environment names it, and when its mode has no equal on Codex
     const pick = (lead: string, mode: string) => {
-      const byMode = providerFamily(lead, look.bases) === "claude" && !onCodex(mode);
-      const named = c.leadNamed === true && lead === c.lead;
-      const got = d.pickAccount.run({ input: { ...look, lead, ...(byMode || named ? { keep: true as const } : {}) } });
+      const { byMode, named, keep } = kindKept(c, lead, mode, look.bases);
+      const got = d.pickAccount.run({ input: { ...look, lead, ...(keep ? { keep } : {}) } });
       // a lead that waits with accounts passed over hears how to start on one of them
       const model = "name its model too: MISSION_LEAD=<login>/<model>";
       const way = byMode ? `mode ${mode} has no equal on Codex: to start there, give a mode it has (MISSION_MODE, or "reporterMode" for a project chat)${named ? `, and ${model}` : ""}`

@@ -1,6 +1,6 @@
 // What a new project chat and a new doer run on where the config says so: four words beside the lead's. The app shows and
 // edits the same ones (app/src/paseo/roles.server.ts), each only when the running controller names it in its state file.
-import { DOER_MODES, providerFamily, rootOf, sameKind } from "./provider-mode.ts";
+import { DOER_MODES, narrower, onCodex, providerFamily, rootOf, sameKind } from "./provider-mode.ts";
 
 /** "reporter" and "reporterMode": provider/model and mode of a new project chat (none: the lead's). "doerThinking" and
  *  "doerMode": effort and first mode of a new doer (none: the lead's effort, the first of doerModes). */
@@ -63,6 +63,13 @@ export function leadWants(c: Roles & { leadNamed?: true; leadModeNamed?: true },
 export const chatElsewhere = (start: ReturnType<typeof leadStart>, got: string, bases: Bases): string =>
   (start.own.length === 0 || id(start.provider) === id(got) || sameKind(start.provider, bases, got, bases) ? "" : notFor(start.own, start.provider, got, "picked for this chat") + "it starts by the lead's words, on ");
 
+/** Does a start keep to its word's kind of account? byMode: a Claude mode with no equal on Codex. named: the environment
+ *  names the lead, and this is that word. */
+export function kindKept(c: { lead: string; leadNamed?: true }, lead: string, mode: string, bases: Bases): { byMode: boolean; named: boolean; keep?: true } {
+  const byMode = providerFamily(lead, bases) === "claude" && !onCodex(mode), named = c.leadNamed === true && lead === c.lead;
+  return { byMode, named, ...(byMode || named ? { keep: true as const } : {}) };
+}
+
 /** What an account does with a start's model word. "same": it takes it as it is. "other": it is of the other kind, and takes
  *  the start on its own model. "": the start does not go there. keep: this start changes to no other kind. */
 export function accountFit(lead: string, account: string, bases: Bases, keep?: boolean): "same" | "other" | "" {
@@ -92,13 +99,17 @@ export const modelOffers = (models: readonly ListedModel[] | undefined, want: st
   listedModel(models, want)?.thinkingOptions?.some((o) => o?.id === effort) === true;
 
 /** The effort a new project chat starts on, on one account of its rotation, by the rules of the start (account.start and the
- *  daemon port). chat: its provider, model and effort word, and the lead's word; named: the config or the environment names
- *  the effort; own: "reporter" or "reporterMode" is set. null: the start does not go to this account. effort "": none is
+ *  daemon port). chat: its provider, model, effort and mode word, and the lead's word and mode; named: the config or the
+ *  environment names the effort; own: "reporter" or "reporterMode" is set; leadNamed: the environment names the lead. null:
+ *  the start does not go to this account. effort "": none is
  *  asked, so the model's own. profiled: the account profile's effort stands, and no saved one changes it. */
-export function chatEffort(chat: { provider: string; model: string; effort: string; lead: string; named?: boolean; own?: boolean }, account: { id: string; model?: string; thinkingOptionId?: string; models: readonly ListedModel[] }, bases: Bases): { model?: string; effort: string; profiled: boolean } | null {
+export function chatEffort(chat: { provider: string; model: string; effort: string; mode: string; lead: string; leadMode: string; named?: boolean; own?: boolean; leadNamed?: true }, account: { id: string; model?: string; thinkingOptionId?: string; models: readonly ListedModel[] }, bases: Bases): { model?: string; effort: string; profiled: boolean } | null {
   const said = chat.model ? chat.provider + "/" + chat.model : chat.provider;
+  const takes = (words: string, mode: string) => accountFit(words, account.id, bases, kindKept(chat, words, mode, bases).keep);
+  if (!takes(said, chat.mode)) return null;
   const elsewhere = chatElsewhere({ provider: said, mode: "", thinking: chat.effort, own: chat.own ? ["reporter"] : [] }, account.id, bases) !== "";
-  const words = elsewhere ? chat.lead : said, fit = accountFit(words, account.id, bases);
+  const words = elsewhere ? chat.lead : said;
+  const fit = takes(words, elsewhere ? narrower(chat.leadMode, chat.mode) : chat.mode);
   if (!fit) return null;
   const other = fit === "other" ? { other: true as const } : {};
   const asked = pickedEffort(chat.effort, other, elsewhere), model = fit === "other" ? undefined : words.split("/").slice(1).join("/") || undefined;

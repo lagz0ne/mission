@@ -27,8 +27,9 @@ export type RoleRow = {
   effort: string;
   mode: string;
   automatic?: boolean;
-  /** The project chat only. named: the config or the environment names its effort; own: it has a model or mode word. */
-  chat?: { named?: boolean; own?: boolean };
+  /** The project chat only. named: the config or the environment names its effort; own: it has a model or mode word;
+   *  leadNamed: the environment names the lead. */
+  chat?: { named?: boolean; own?: boolean; leadNamed?: true };
   /** Missing entries a change of lead engine would make explicit. */
   keep?: ("reporter" | "doer")[];
   fixed: Partial<Record<keyof Patch, string>>;
@@ -37,7 +38,7 @@ export type RoleRow = {
 
 export type Profile = Pick<
   AccountEntry,
-  "id" | "base" | "label" | "models" | "modes" | "model" | "thinkingOptionId"
+  "id" | "base" | "label" | "models" | "modes" | "model" | "thinkingOptionId" | "status"
 >;
 
 export type RoleBook = {
@@ -45,6 +46,8 @@ export type RoleBook = {
   profiles: Profile[];
   cap: string[];
   rolling: string[];
+  /** The logins that are switched on, ready or not; a start picks no other. */
+  on?: string[];
   strategy?: RotationStrategy;
   fallback?: string[];
   /** The file names a provider that is for doers only for other work: which, in words. */

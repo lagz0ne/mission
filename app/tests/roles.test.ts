@@ -405,7 +405,8 @@ for (const fallback of [undefined, "configured", "same-family-first", "same-fami
         " on " +
         (accounts.join(",") || "empty"),
       async () => {
-        const w = await world();
+        // the daemon lists every login the config names: a start picks no other
+        const w = await world({}, [], [...catalogue, { ...catalogue[0], provider: "claude" }]);
         writeFileSync(
           w.file,
           JSON.stringify({ lead: "mia", rotation: { accounts }, rotationStrategy: { fallback } }),
@@ -545,13 +546,23 @@ const listed = (models: Models) =>
     thinkingOptions: levels.map((id) => ({ id })),
   }));
 
-async function chatStarts(file: string, daemon: { profiles: unknown[]; codex: Models }) {
-  const config = loadConfig({ HOME: "/fake" }, file);
+type Daemon = {
+  profiles: unknown[];
+  codex: Models;
+  env?: Record<string, string>;
+  /** The logins that are switched on; none said: all. */
+  have?: string[];
+};
+
+async function chatStarts(file: string, daemon: Daemon) {
+  const config = loadConfig({ HOME: "/fake", ...daemon.env }, file);
   const bases = { mia: "claude" };
   const starter = command({ cfg: { ...config, cacheDir: config.home } });
   const live = await createScope({ capsules: [starter] }).ready;
-  const usage = [{ id: "codex", status: "available", error: "", windows: [] }];
-  const input = { slug: "reporter", usage, now: 1000, bases };
+  // Codex has the most room: a pick that does not keep its kind goes there.
+  const windows = [{ id: "5h", usedPct: 5, resetsAt: "" }];
+  const usage = [{ id: "codex", status: "available", error: "", windows }];
+  const input = { slug: "reporter", usage, now: 1000, bases, have: daemon.have };
   const start = live.run(starter.startAccount, { input });
   await live.close();
 
@@ -637,6 +648,73 @@ for (const [what, words, profile, codex, effort] of starts) {
 
     const page = w.options((await w.read())!, await w.row("reporter"), {}).effort;
     const asked = await chatStarts(w.file, { profiles, codex });
+    expect({ page: page.value, start: asked }).toEqual({ page: effort, start: effort });
+  });
+}
+
+// The page picks as the start does: it keeps its kind where the start does, and passes by a login that is switched off.
+type Pick = {
+  words: object;
+  rotation: string[];
+  profile: { provider: string; model: string; thinkingOptionId?: string };
+  env?: Record<string, string>;
+  off?: "codex";
+  effort: string;
+};
+
+const picks: [string, Pick][] = [
+  [
+    "a Claude plan chat with only Codex rolling",
+    {
+      words: { reporter: "mia/opus", reporterMode: "plan" },
+      rotation: ["codex"],
+      profile: { provider: "codex", ...medium },
+      effort: "high",
+    },
+  ],
+  [
+    "both rolling and a lead named by the environment",
+    {
+      words: { reporterThinking: "medium" },
+      rotation: ["mia", "codex"],
+      profile: { provider: "codex", model: "astra" },
+      env: { MISSION_LEAD: "mia/opus" },
+      effort: "medium",
+    },
+  ],
+  [
+    "a switched-off Codex as the only rolling login",
+    {
+      words: { reporter: "mia/opus" },
+      rotation: ["codex"],
+      profile: { provider: "mia", model: "opus", thinkingOptionId: "medium" },
+      off: "codex",
+      effort: "medium",
+    },
+  ],
+];
+
+for (const [what, { words, rotation, profile, env, off, effort }] of picks) {
+  test("the page picks the chat's account as its start does: " + what, async () => {
+    const profiles = [{ id: "mission-" + profile.provider, ...profile }];
+    const claude = listed([{ id: "opus", levels: ["medium", "high"] }]);
+    const entries = (["mia", "codex"] as const).map((provider) => ({
+      provider,
+      status: "ready",
+      enabled: provider !== off,
+      modes: [{ id: "auto" }],
+      models: provider === "codex" ? listed([astra]) : claude,
+    }));
+    const w = await world(env, profiles, entries);
+    w.support(["reporter", "reporterMode"]);
+    writeFileSync(
+      w.file,
+      JSON.stringify({ lead: "codex/astra", rotation: { accounts: rotation }, ...words }),
+    );
+
+    const page = w.options((await w.read())!, await w.row("reporter"), {}).effort;
+    const have = entries.filter((one) => one.enabled).map((one) => one.provider);
+    const asked = await chatStarts(w.file, { profiles, codex: [astra], env, have });
     expect({ page: page.value, start: asked }).toEqual({ page: effort, start: effort });
   });
 }

@@ -66,9 +66,10 @@ const catalogue = operation({
     const entries = accountRows.run({ input: { snapshot, config: settings.config, leads: [] } });
     const bases = Object.fromEntries(entries.map((one) => [one.id, one.base]));
     return entries
-      .filter((one) => one.enabled && one.status === "ready")
-      .map(({ id, base, label, model, models, modes, thinkingOptionId }) => ({
+      .filter((one) => one.enabled)
+      .map(({ id, base, label, model, models, modes, thinkingOptionId, status }) => ({
         id,
+        status,
         base: providerFamily(id, bases) ?? base,
         label,
         models,
@@ -152,6 +153,7 @@ const settings = resource({
       const chatWords = () => ({
         named: !!(reporterEffort || word("reporterThinking", "")),
         own: !!(word("reporter", "") || word("reporterMode", "")),
+        ...(leadDefault ? { leadNamed: true as const } : {}),
       });
       const chats: Partial<Record<Role, RoleRow["chat"]>> = { reporter: chatWords() };
       const rows = roles.map((role): RoleRow => {
@@ -198,11 +200,11 @@ const roleBook = operation({
   ): RoleBook => {
     // one for doers only takes no role here: a doer runs on it when its start names it
     const only = doerOnlyOf(raw.doerOnly).doerOnly ?? {};
-    const those = profiles.filter((one) => !Object.hasOwn(only, one.id));
+    const those = profiles.filter((one) => one.status === "ready" && !Object.hasOwn(only, one.id));
     const book = settings(raw, those, roleSupport.run({ input: raw }));
 
     const wrong = doerOnlyWrong.run({ input: raw })?.wrong;
-    return { ...book, ...(wrong ? { wrong } : {}) };
+    return { ...book, on: profiles.map((one) => one.id), ...(wrong ? { wrong } : {}) };
   },
 });
 
