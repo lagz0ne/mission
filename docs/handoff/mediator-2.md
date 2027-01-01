@@ -1204,6 +1204,7 @@ Verify with `bun test test/project-chat.test.ts test/session.test.ts test/send-m
 
 ## How
 
+- The full round of a leg that touches `server/`, `shared/` or `src/` includes the app's server tests: `cd app && bun install --frozen-lockfile && bun --bun vp test run --project server`. The app reads that code, and the root tests do not run the app's.
 - Run `sh dist/mediator-2/check8.sh` from this worktree to verify the installed CLI and controller, both remote connections, the active shim files and an isolated queued-mail delivery. The script uses Mission's daemon for remote calls.
 - The release procedure is in `dist/mediator-2/golive-8.sh`. Its fallback `goback-7.sh` covers the local CLI, release and controller only. The Claude hook has a separate backup recorded in `dist/mediator-2/hook8.out`. Coordinate any app rollback with mission/app.
 
