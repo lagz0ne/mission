@@ -272,6 +272,7 @@ const facts: Record<string, () => Facts> = {
     out: ["work", "home", "elsewhere"],
   }),
   "an available fallback with no percentage is still unproven": () => ({
+    mode: "auto",
     used: { work: 95, home: 96, codex: null },
     account: "work",
     out: ["work", "home", "elsewhere"],
@@ -288,6 +289,7 @@ const facts: Record<string, () => Facts> = {
     out: ["work", "home", "elsewhere"],
   }),
   "yesterday's heartbeat no longer proves a fallback": () => ({
+    mode: "auto",
     used: { work: 95, home: 96 },
     files: {
       ".account-probes.json": {
@@ -300,6 +302,7 @@ const facts: Record<string, () => Facts> = {
     out: ["work", "home", "elsewhere"],
   }),
   "a refused fallback even with a percentage": () => ({
+    mode: "auto",
     used: { work: 95, home: 96, codex: 10 },
     files: memoryOf("codex", 1),
     account: "work",
