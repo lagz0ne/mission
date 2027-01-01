@@ -75,6 +75,18 @@ const UNWRITTEN: Record<string, string[]> = { "Paseo fails an archive": ["alpha/
  *  - a new lead takes the gen after the highest any lead of its mission had (the bash CLI wrote 1): after a closed lead
  *    (new beta/vogo-nohu) and after a retire (reporter alpha) that is gen 2, in the calls to Paseo and in mission status. */
 const GEN2: Record<string, string> = { new: "beta/vogo-nohu", reporter: "alpha/reporter" };
+/** That gen alone, in the calls to Paseo and in mission status: also for the tools start, new and reporter, which run on the app. */
+export const gen2 = (name: string, gold: Gold): Gold => {
+  const key = GEN2[name];
+  if (!key) return gold;
+  const [p = "", s = ""] = key.split("/");
+  // biome-ignore lint/suspicious/noExplicitAny: recorded JSON
+  const paseo = gold.paseo.map((c: any) => c.op === "run" && c.labels?.project === p && c.labels?.mission === s ? { ...c, labels: { ...c.labels, gen: "2" } }
+    : c.op === "agent-meta" && c.metadata?.mission?.key === key ? { ...c, metadata: { ...c.metadata, mission: { ...c.metadata.mission, gen: "2" } } } : c);
+  const row = new RegExp(`^(${p} +${s} +\\S+ +\\S+ +)1 `, "m");
+  const steps = gold.steps.map((st) => (st.argv[0] === "status" ? { ...st, stdout: st.stdout.replace(row, "$12 ") } : st));
+  return { ...gold, paseo, steps };
+};
 /** A verify result runs the check as written (asWritten, below): the bash CLI wrote the doubled command as "ran". */
 const asRun = (v: string): string => {
   const checks = new Map<string, string>();
@@ -114,16 +126,7 @@ export const lifecycleFix = (name: string, gold: Gold): Gold => {
   // a check "echo smoke; ..." is a proxy now (smokeWord, below): so are the ledger lines that keep its proof kind
   const proxied = (v: string): string => v.split("\n").map((l) => (/"(check|ran)":"echo (smoke|e2e)[; ]/.test(l) ? l.replace('"proof":"behavior"', '"proof":"proxy"') : l)).join("\n");
   const wrote = Object.fromEntries(Object.entries(gold.wrote).map(([f, v]) => [f, typeof v === "string" ? (f.endsWith(".jsonl") ? asRun(proxied(v)) : proxied(v)) : v]));
-  const marked = markSends(gold.paseo);
-  const key = GEN2[name];
-  if (!key) return { ...gold, wrote, paseo: marked };
-  const [p = "", s = ""] = key.split("/");
-  // biome-ignore lint/suspicious/noExplicitAny: recorded JSON
-  const paseo = marked.map((c: any) => c.op === "run" && c.labels?.project === p && c.labels?.mission === s ? { ...c, labels: { ...c.labels, gen: "2" } }
-    : c.op === "agent-meta" && c.metadata?.mission?.key === key ? { ...c, metadata: { ...c.metadata, mission: { ...c.metadata.mission, gen: "2" } } } : c);
-  const row = new RegExp(`^(${p} +${s} +\\S+ +\\S+ +)1 `, "m");
-  const steps = gold.steps.map((st) => (st.argv[0] === "status" ? { ...st, stdout: st.stdout.replace(row, "$12 ") } : st));
-  return { ...gold, wrote, paseo, steps };
+  return gen2(name, { ...gold, wrote, paseo: markSends(gold.paseo) });
 };
 
 /** A claim for a mission with no live lead is refused (the human's yes 12-25, docs/handoff/road-loop.md "Claims and locks"). The bash

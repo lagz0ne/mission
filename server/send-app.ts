@@ -1,5 +1,6 @@
 // mission_send of the plugin runs the send of the app (src/mission cmdSend), as the bin does: the sender mark, --fyi
-// and --now and the mediator's shadow lines are in one place (codex review 12-17). The plugin's other tools run the core.
+// and --now and the mediator's shadow lines are in one place (codex review 12-17). So do start, new and reporter (tool-start):
+// they get the leads on other hosts from their tokens file, with no link to a host. Most other tools run the core.
 import { join } from "node:path";
 
 import { createScope, resource, type Resource, tag } from "@tinkered/core";
@@ -11,7 +12,19 @@ import type { Config, Host, PaseoLink, PaseoPort } from "mission-core/types.ts";
 
 import type { Deps, Result } from "./core/cli.ts";
 import { disk } from "./disk.ts";
-import { leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
+import { activeRoster, leadInfo, leadTokensFile, tokenStore } from "./lead-tokens.ts";
+
+/** The commands that make a lead. */
+const STARTS = ["start", "new", "reporter"];
+/** The leads of a mission on other hosts, from their tokens file: with these a start refuses a second one. No link to a host is needed. */
+function farWords(ledgerDir: string): Pick<Host, "farLeadOf" | "parkedOf" | "heldOf"> {
+  const store = () => tokenStore(leadTokensFile(ledgerDir));
+  return {
+    farLeadOf: (k) => { const l = store().has((x) => x.mission === k); return l ? leadInfo(l) : null; },
+    parkedOf: (k) => store().parked((x) => x.mission === k).map(leadInfo),
+    heldOf: (k) => store().held((x) => x.mission === k).map(leadInfo),
+  };
+}
 
 /** Each call to Paseo that fails comes out as the app's PaseoFail: the app says it as "Error: ...", as the core does. */
 function failing(p: PaseoPort): PaseoPort {
@@ -30,7 +43,7 @@ export const linkOf = resource({ label: "plugin.paseoLink", config: { o: opener.
 /** tool: false for the command line (bin/run.ts), which runs it as the bin does: as its caller, at its terminal or not;
  *  sender: MISSION_FAR_SENDER, a sender-only process on another host (as cmds/mission.ts gives it). */
 export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; sender?: string; doer?: { mission: string; host: string; name: string; guard(): void; refresh(): Promise<void> } } = { tool: true }): Promise<Result> {
-  const said = { out: "", err: "" };
+  const said = { out: "", err: "" }, starts = STARTS.includes(argv[0] ?? ""), far = farWords(deps.cfg.ledgerDir);
   const host = resource({ label: "plugin.host", depends: { disk }, factory: ({ disk }): Host => ({ ...disk,
     ...(o.doer ? {
       refreshDoer: o.doer.refresh,
@@ -39,14 +52,16 @@ export async function runOnApp(argv: string[], deps: Deps, o: { tool: boolean; s
     } : {}),
     // a doer's start reads it again under the lock: the mission can move to another host after the core's look. send and inbox say
     // by it how a held note reaches the lead
-    ...(["doer", "send", "inbox"].includes(argv[0] ?? "") ? { farLeadOf: (k: string) => { const l = tokenStore(leadTokensFile(deps.cfg.ledgerDir)).has((x) => x.mission === k); return l ? leadInfo(l) : null; } } : {}),
+    ...(starts ? far : {}),
+    ...(["doer", "send", "inbox"].includes(argv[0] ?? "") ? { farLeadOf: far.farLeadOf } : {}),
     ...(deps.controllerVersion ? { controllerVersion: deps.controllerVersion } : {}),
     out: (t) => { said.out += t; deps.onOut?.(t); },
     say: (l) => { said.out += `${l}\n`; deps.onOut?.(`${l}\n`); },
     err: (t) => { said.err += t; deps.onErr?.(t); } }) });
   const link = resource({ label: "plugin.paseo", factory: (): PaseoLink => {
     let opened: Promise<PaseoPort> | null = null;
-    return { open: () => (opened ??= deps.paseo().then((p) => failing(p as unknown as PaseoPort), (e: unknown) => { throw new PaseoFail(e); })) };
+    // a lead that a retire left behind is not counted by a start, as the core's roster does
+    return { open: () => (opened ??= deps.paseo().then((p) => failing((starts ? activeRoster(deps.cfg.ledgerDir, p) : p) as unknown as PaseoPort), (e: unknown) => { throw new PaseoFail(e); })) };
   } });
   // the core's config has no cacheDir: the bin's default (cmds/mission.ts)
   const cfg = { cacheDir: join(process.env.XDG_CACHE_HOME || join(deps.cfg.home, ".cache"), "mission"), ...deps.cfg } as unknown as Config;

@@ -895,6 +895,10 @@ export const cmdStart = operation({
     const anyway = a.includes("--anyway"), rest = a.slice(1).filter((x) => x !== "--anyway"), at = rest.indexOf("--host"), given = at < 0 ? null : rest[at + 1] ?? "";
     if (given === "" || (at < 0 ? rest.length > 0 : rest.length !== 2)) throw new Die("start takes <project/slug> [--host <name>|here] [--anyway]");
     if (anyway) d.gate.run({ input: { m, a: { cmd: "start", flags: ["--anyway"] } } });
+    const handoff = async (): Promise<void> => { const no = await d.noHandoff.run({ input: m }); if (no !== "") throw new Die(no); };
+    // no links to other hosts: this start can only be here, so a missing handoff is said before the lock's file is made
+    const here = !d.host.get().hostLead;
+    if (here) await handoff();
     // startFresh reads the memoized lead list. Its first read must follow the lock.
     const free = await d.lock.run({ input: m });
     try {
@@ -904,6 +908,11 @@ export const cmdStart = operation({
       const fresh = pin === null && (await d.startFresh.run({ input: { m, isNew: false } }));
       const place = await d.placeHost.run({ input: { m, pin, fresh } });
       const onHost = place.name;
+      // with no links to other hosts (a manager's tool) the ledger's host stands: no lead is started at home against it
+      if (onHost !== "" && here) {
+        if (await d.taken.run({ input: { m, me: "" } })) return 1;
+        throw new Die(`not started: ${m.p}/${m.s} is for host ${onHost}, and no lead there starts from here. Next: in a terminal on this machine, with the installed mission command: mission start ${m.p}/${m.s}. If the human wants it on this machine instead: mission start ${m.p}/${m.s} --host here`);
+      }
       if (onHost !== "") {
         // a host that is named is looked at first, also while the lead before still runs: the human hears that it cannot
         // take the mission before that lead is retired for it (host-ready). The pick has looked at the one it chose
@@ -915,8 +924,7 @@ export const cmdStart = operation({
         const far = await d.placedLaunch.run({ input: { m, name: onHost, picked: place.picked } });
         if (far !== null) return far;
       }
-      const no = await d.noHandoff.run({ input: m });
-      if (no !== "") throw new Die(no);
+      if (!here) await handoff();
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       const asked = await d.firstAsk.run({ input: m });
       d.endOpenMoves.run({ input: { m, word: "start" } });

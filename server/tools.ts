@@ -94,7 +94,8 @@ export const TOOLS: ToolSpec[] = [
 export async function runTool(spec: ToolSpec, input: unknown, agentId: string, deps: Omit<Deps, "agentId">): Promise<{ text: string; isError: boolean }> {
   // send runs on the app, as the bin's send: its mark, flags and shadow lines (mission-mediator; codex review 12-17)
   // inbox and a leg --under are the app's alone (roles-build.3: every lead command has its tool)
-  const argv = spec.argv(input), run = spec.command === "note" || spec.command === "verdict" || spec.command === "send" || spec.command === "inbox" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
+  // start, new and reporter: the app's too, as the bin's, with the rotation's room and the daemon's answers
+  const argv = spec.argv(input), run = spec.command === "note" || spec.command === "verdict" || spec.command === "send" || spec.command === "inbox" || spec.command === "start" || spec.command === "new" || spec.command === "reporter" || (spec.command === "leg" && argv.includes("--under")) ? runOnApp : runCli;
   const r = await run([spec.command, ...argv], { ...deps, agentId });
   return { text: r.stdout + r.stderr, isError: r.code !== 0 };
 }
