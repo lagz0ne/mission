@@ -495,6 +495,32 @@ test("a lead first seen while its mission waits is the one that is looked for la
   expect(waits(w)).toEqual(["goal loop: p/s waits: x does not answer"]);
 });
 
+test("a host that one look does not know leaves the place of a builder as it is: the next look asks it again", async () => {
+  const w = await taken();
+  w.f.at = { [DOER]: "x" }; w.f.only = ["x"];
+  await w.run(0, 1);
+  // as after a restart, before Paseo lists a host that the config has by its label
+  w.f.only = []; w.f.unknown = ["x"]; w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
+  await w.run(2, 20);
+  w.f.unknown = []; w.f.silent = ["x"];
+  await w.run(21, 60);
+  expect([waits(w), w.heard().some((x) => x.endsWith("manager"))]).toEqual([["goal loop: p/s waits: x does not answer"], false]);
+});
+
+test("a copy that this machine goes on showing does not hide that its host is silent, of the builder or of the lead", async () => {
+  for (const who of [DOER, LEAD]) {
+    const w = await taken(), there = who === DOER ? w.agents.doer : w.agents.lead;
+    let lost = false;
+    const host = { agents: async () => { if (lost) throw new Error("the link is lost"); return [structuredClone(there)]; } } as unknown as PaseoPort;
+    w.f.through = (home) => manyPort(home, [{ name: "host x", port: host, strict: false, serverId: "x" }]);
+    await w.run(0, 1);
+    // the link is lost and the idle copy stays in this machine's list
+    lost = true;
+    await w.run(2, 60);
+    expect([who, waits(w), w.heard().filter((x) => !x.endsWith("recovery"))]).toEqual([who, ["goal loop: p/s waits: host x does not answer"], []]);
+  }
+});
+
 /** Ways in which a lead can not hear, what the manager reads of each, and whether the lead hears once that is over. */
 const WEEK = "You've hit your weekly limit · resets Jan 2, 9am (UTC)", SESSION = "You've hit your session limit · resets 1pm (UTC)";
 let held: Awaited<ReturnType<typeof tryFlock>> | undefined;

@@ -317,9 +317,14 @@ async function keepPlace(on: Record<string, string>, id: string, port: MailPort)
 /** The silent hosts that can hide this agent: none when it is listed. on keeps where it was listed, or that it is nowhere when
  *  the host where it was answered without it, whatever else is silent. */
 async function seek(on: Record<string, string>, id: string, rows: readonly PortAgent[], port: MailPort): Promise<string[]> {
-  if (rows.some((a) => a.id === id)) { await keepPlace(on, id, port); return []; }
-  const may = hides(on[id], await port.port.silent?.(id) ?? [], port);
-  if (!may.length) on[id] = NOWHERE;
+  if (rows.some((a) => a.id === id)) {
+    await keepPlace(on, id, port);
+    // the row of one whose linked host is silent is only the copy that this machine shows
+    return on[id] ? hides(on[id], await port.port.silent?.(id) ?? [], port) : [];
+  }
+  const was = on[id], may = hides(was, await port.port.silent?.(id) ?? [], port);
+  // a host that this look did not ask may only be not known yet: its place stays, and the next look asks it again
+  if (!may.length && (!was || port.hostOf?.(was))) on[id] = NOWHERE;
   return may;
 }
 /** Paseo closes the chat of an agent that rests for an hour, and opens it for a message: a closed lead or manager can hear. */
@@ -455,6 +460,7 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
         for (const h of await seek(on, head, roster, port)) silent.add(h);
         for (const h of await port.port.silent?.(head) ?? []) if (!port.isHost?.(h) || held.has(h)) silent.add(h);
       } else if (lead && !port.at(port.owner(lead.id) ?? "")) silent.add("the host of its lead");
+      else if (lead) for (const h of await seek(on, lead.id, roster, port)) silent.add(h);
       Object.assign(t, { on, ...(head ? { head } : {}) });
       if (silent.size) { once("away " + key, `${key} waits: ${[...silent].join(", ")} does not answer`); gone.delete(key); continue; }
       log.delete("away " + key);

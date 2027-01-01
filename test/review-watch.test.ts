@@ -238,6 +238,24 @@ test("where a builder is gets noted also while the lead can not be reached", asy
   expect(wakes()).toBe(1);
 });
 
+test("a copy that this machine goes on showing does not make a builder on a silent host one that rests", async () => {
+  const w = world(), wakes = () => w.words.filter((x) => x.startsWith("Mission recovery")).length;
+  w.f.at = { [DOER]: "x" };
+  await w.look();
+  w.lead(leg("a", "next")); w.doer(leg("a", "now", "build"));
+  w.f.rows[1]!.status = "running";
+  await w.look();
+  w.f.rows[1]!.status = "idle"; w.works(); w.box.now += MIN; w.lead(leg("a", "now", "half of it is good"));
+  // it worked after that line; its host is silent, and the list of this machine still has the copy, at rest
+  w.box.now += MIN; w.works();
+  w.f.at = {}; w.f.silent = ["x"];
+  for (const _ of Array(14)) await w.look();
+  expect(wakes()).toBe(0);
+  w.f.at = { [DOER]: "x" }; w.f.silent = [];
+  for (const _ of Array(14)) await w.look();
+  expect(wakes()).toBe(1);
+});
+
 test("a correction of the human that the lead wrote down is the lead's own line, though the leg's new line names the doer", async () => {
   for (const [by, n] of [[ME, 0], [HIS, 1]] as const) {
     const w = world();
