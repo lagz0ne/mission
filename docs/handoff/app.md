@@ -11,7 +11,7 @@ Doer: 8e5a09af-fa01-4b2b-b674-1a1074b9c10b (2026-12-29); second: bffe3114-c7e0-4
 Only use m-app on branch m-app. Older branch and worker instructions below are historical.
 Before each ship run git fetch then git rebase origin/main. Check the integrated candidate before shipping.
 Q83 A and Q84 B are approved. The earlier sign-in trial rolled back. The separate release decisions on command-52 and role-sweep-scope-52 are both spent.
-Reviewer: 68df389b-fddc-4ce4-868a-84c199f53be8 (2026-12-29), Fable 5.2 high on the designated login.
+Reviewer: 3a5c0670-8293-49fb-bc9f-d14a57748a88 (2027-01-01), Codex Astra high. The human's setup for now, 2027-01-01: lead Opus, project manager Astra, builders Sonnet, reviewer Astra.
 The human's 07:01 worktree rule is on the mission page. No file claims in assigned worktrees.
 The Send repair passed review and the full release check. The isolated wake run delivered once to the intended recipient in 15 wake cases and one visible control. Real device background behavior remains unverified.
 The first activation rolled back after the prompt check failed. The corrected verifier compares against the pinned command using the app's role settings and accounts for connection teardown separately in each case.

@@ -14,6 +14,7 @@ On 2026-12-23 Duke asked the lead to keep feeding his requests through Mission t
 Record each request on the road as it arrives. Keep the current request and the next one clear for the doer.
 The doer owns implementation and tests. The lead coordinates, reviews the evidence and reports back to Duke.
 On 2026-12-29 the Codex lead took over. DeepSeek builds and Fable 5.2 on dao reviews, all at high effort.
+Since 2027-01-01, the human, "for now": lead Opus, project manager Astra, builders Sonnet, reviewer Astra.
 Duke, 12-29 07:01 UTC via the reporter: "Work and test only in the worktrees of this mission: <worktree> on <branch>, and each further doer in its own. Files there need no claim."
 The first checkout is m-app on m-app. Keep each additional worker on its own assigned branch and worktree.
 Duke, 12-29 08:48 UTC via the reporter, on a second login: "No, that meant we need to finish work effieciently"
