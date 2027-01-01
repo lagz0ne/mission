@@ -2,7 +2,7 @@
 // output back, the same text the bash CLI prints.
 import { activeRoster, leftBehind } from "../lead-tokens.ts";
 import type { Config } from "./config.ts";
-import { type Ctx, Die } from "./ctx.ts";
+import { type Ctx, die, Die } from "./ctx.ts";
 import { cmdBoard } from "./board.ts";
 import { cmdClaim, cmdFree, cmdWho } from "./claims.ts";
 import { cmdDoctor } from "./doctor.ts";
@@ -49,6 +49,12 @@ export const COMMANDS: Record<string, Cmd> = {
   claim: cmdClaim, free: cmdFree, who: cmdWho,
   // these talk to Paseo
   adopt: cmdAdopt, doctor: cmdDoctor, start: cmdStart, new: cmdNew, send: cmdSend, status: cmdStatus, list: cmdList, retire: cmdRetire, board: cmdBoard, reporter: cmdReporter, worktree: cmdWorktree, doer: cmdDoer, lead: cmdLead,
+  // the operator's, and run by the app (src/mission/profile.ts): an agent and a caller with no terminal get their usage,
+  // which does not name it
+  profile: (c, a) => {
+    if (c.agentId !== "" || c.linkedMission !== undefined || c.boxed !== undefined) die(AGENT_USAGE);
+    return c.app && c.tty !== false ? c.app(["profile", ...a]) : die(USAGE);
+  },
 };
 
 export async function runCli(argv: string[], deps: Deps): Promise<Result> {

@@ -17,12 +17,14 @@ import { STAMP } from "./stamp.ts";
 
 /** Both ends say this first. Ends that differ do not talk: the bin then works alone. A new method is a new version: a
  *  plugin from before it answers "no such call". 7: creation. 8: silent. 9: startsOnce.
- *  10: providers, and providers and providerModels by the workspace that is said. */
-export const VERSION = 10;
+ *  10: providers, and providers and providerModels by the workspace that is said. 11: providerEntries and patchProviders. */
+export const VERSION = 11;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
 const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "providers", "providerModels", "run", "startsOnce", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
-  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent", "silent"];
+  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent", "silent",
+  // the profiles of the login layer (mission profile, and a start on one)
+  "providerEntries", "patchProviders"];
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */
 export interface RunRequest { argv: string[]; cfg: Config; agentId: string; taskActor: string }
