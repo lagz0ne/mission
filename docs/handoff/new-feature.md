@@ -44,16 +44,24 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Kit-fixes on main at `24d9bd57`. Fable passed `e34d2c99`. 238 login tests and 16 real-proxy tests pass on main.
 
 ## In flight
-Leg profiles: the Sonnet doer builds it since 2027-01-01 09:18 UTC, after the human's yes to Q3 A.
+Leg profiles: the Sonnet doer makes the profile check simpler since 2027-01-01 14:52 UTC, after the human's answer A to Q4. Round 3.
 
 ## Next steps
 1. After each review pass the lead sets the leg back to next first, else the ship gate refuses the push.
 2. profiles: strict starts in Mission. Q3 is answered: A.
-   First commit this page and rebase: main has moved on from `24d9bd57`.
+   Build Q4 A, then Astra's review, then one whole test run on the sha that ships.
 3. ship: check all of "Done when" end to end.
 
 ## Waiting on the human
 Nothing.
+
+## Q4 answered: the simpler profile check
+Brought by mission/reporter, 2027-01-01 14:52 UTC: "mission/new-feature.profiles-plan Q4: Go with A — Simplify. My weights: Simplicity 6, Account restrictions 1, Speed to ship 3."
+- There is no record of which agent may open a profile. A profile opens for a doer whose tag and mission match the live assignment.
+- A late refusal leaves its worktree and names it. Nothing is deleted.
+- Accepted: an agent with copied doer tags can use the assigned account. A doer moved off a profile can be moved back.
+- Not accepted: a fallback to another account, an old doer on a name that now belongs to another mission, agents that run `mission profile`.
+- Astra returned profiles at `98826df8` and `259042fb`. The reports are in the evidence folders named on the legs.
 
 ## Yes of the human for new CLI text
 Brought by mission/reporter, 2027-01-01 09:17 UTC: "mission/new-feature Q3: A. Approve mission profile add|remove and the new refusal texts."
