@@ -42,15 +42,14 @@ Astra's review files are in the evidence folder named on leg block-state.
 - Route on main at `9f4b74a8`. Fable passed `0f91a2d5` with the real CLIProxyAPI 8.1.40. 182 login tests and 11 real-proxy tests pass on main.
 - Profiles-layer and stats on main at `5417df89`. Fable passed `ab75a1bc` and `802c844a`. 227 login tests and 16 real-proxy tests pass on main.
 - Kit-fixes on main at `24d9bd57`. Fable passed `e34d2c99`. 238 login tests and 16 real-proxy tests pass on main.
+- Profiles on main at `08ed138d`. Astra passed it. Whole suite on `ad11a60e`: app 1393 pass; root 4171 pass, 2 fail, 1 skip. The two were fixed in the test-only `08ed138d`. 151 landing tests pass on main.
 
 ## In flight
-Leg profiles: Q5 is answered. The doer rebases `a86055cf` on main, Astra reviews only what the rebase changed, then one whole test run and the ship.
+Leg ship: the doer checks each "Done when" line on main, with one joined run in isolation.
 
 ## Next steps
 1. After each review pass the lead sets the leg back to next first, else the ship gate refuses the push.
-2. profiles: strict starts in Mission. Q3 is answered: A.
-   Rebase, a short review of the rebase, then one whole test run on the sha that ships.
-3. ship: check all of "Done when" end to end.
+2. ship: check all of "Done when" end to end.
 
 ## Waiting on the human
 Nothing.
