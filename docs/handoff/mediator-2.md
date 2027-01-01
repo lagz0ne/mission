@@ -1,5 +1,27 @@
 # Mission: mediator-2
 
+### Current, 2027-01-01 02:40 UTC. It replaces the staffing, model and order notes below
+
+The road and the notes on its legs hold the state: `mission road mission/mediator-2 --all`. The long page up to this day is kept whole outside the repo, in the evidence folder (handoff-mediator-2-full-20270101.md).
+
+**Words of the human in force**
+- Roles, 12-31 00:45: the manager owns progress toward the goal, leads handle scattered context, a doer does one job.
+- Models, 01-01 02:23: "Use this setup for now - lead opus - pm astra - doers sonnet - reviewer astra". 01-01 02:30: for all projects. Live in the settings since 02:31, for new agents.
+- Goal loop, 12-31 13:53: no stop hook; time and two-way messages; doers report; the lead is woken by itself. 15 minutes for leads, 30 for the manager. Quiet messages are fine.
+- 01-01 00:06 (Q157 A): the new role words ship and install with the goal loop, and running agents get the new text.
+- 01-01 02:20 (Q158 A): the guard line in the Claude settings, and a fresh chat for the manager of create once its handoff is up to date.
+- Pull, ping and the wake for an away worker: not decided. Nothing of it is built.
+
+**Order of work**
+1. goal-loop-build: last commit, a short review by a new Astra reviewer, then goal-loop-ship (main, install, role texts). No change under app/ on main before Release 53 of mission/app is live; that part is goal-loop-app.
+2. fresh-chats: the human retires the old chat, the new one is opened at once.
+3. codex-vibea, return-keeps-ready, login-model-pair, login-hooks (needs the human), paseo-report (the human reads the text first), role-text-compact, reset-undo.
+
+**Traps**
+- Never read an agent with Paseo's get_agent_activity, and reload no session over 20 MB: Paseo stands still for everybody.
+- A doer on the first place works in the lead's own folder, and its checks need that folder clean.
+- Return a leg with a text of its own, or its doer can not take it again.
+
 ### Resume 2026-12-29 07:19 UTC
 
 This update supersedes earlier staffing and batch instructions. The human approved this exact replacement at 07:01 UTC through the reporter on claim-text. Running-lead refresh is separate.
@@ -162,7 +184,7 @@ Accepted manager review in `0159182b` with the retry fix in `1f00ab3b`. After a 
 
 ### Earlier decisions
 Pilot (12-23): A requested doer is a Mission doer. Verify role, mission and live id. On failed dispatch leave new implementation unassigned and report the error. Preserve existing work. The approved noninteractive launcher fix is live. Only tool-max was reloaded and verified. Older providers still need a fresh launch at a safe checkpoint. Check with bun scripts/tool-path-probe.ts --need <lead-id> after a fresh provider launch.
-Doer: ea01d753-5273-4a3f-abee-019e86d43624 (2026-12-29)
+Doer: 862531bd-09b6-400c-b4cc-9a96496ffcec (2026-12-29) Core and account routing evidence in the existing d2 worktree.; second: 817f5171-c547-4218-a2b9-cb4f2ea898d9 (2026-12-30) Independently checks the Smith operator route and Cloudflare behavior in d3.; third: 4db49f5f-2633-4416-87e1-223a742c7ce7 (2026-12-30) Independently reviews preservation and linked rules in d4.; fourth: 8ffbabc3-8bb6-405e-82fd-abe80c8fdc95 (2026-12-31) The DeepSeek doers cannot run until OpenCode Go resets about Jan 3. The human chose one Opus builder, Q89 A.
 
 2b846a0a completed the idle handoff at ebaa71fe on 12-29. No tests were running when the slot was released. The lead wording passed 13 assertions. Both stream opens timed out. The binary builds and full suite still need proof.
 
