@@ -1,7 +1,7 @@
 // Work goes on by itself when a stated usage limit ends (mission/mediator-2, leg limit-resume, 12-31). On 12-31 a doer and its
 // reviewer stopped at 01:38 on a limit that said "resets 3:40am (UTC)". Paseo closed both after an idle hour, and nobody told
 // them to go on at 03:40. Until then their lead got the same recovery message three times, once for each leg.
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { capsule, createScope, operation } from "@tinkered/core";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +15,9 @@ import { keepAccounts } from "../server/rotation.ts";
 import { type Limit, planResumes, turnLimits } from "../src/mission/accounts.ts";
 import { cfg } from "../src/mission/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../src/mission/types.ts";
+
+// some of these tests make some hundred looks: on a busy box they come near the 5 s of bun
+setDefaultTimeout(30_000);
 
 const roots: string[] = [];
 afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });

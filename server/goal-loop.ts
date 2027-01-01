@@ -140,9 +140,10 @@ export type Deaf = { why: string; until?: number };
 /** What was told of one mission, kept over a restart. since: the start of the silence; lead, manager: when each heard of it, 0 for not yet. out: the last stated end of a limit.
  *  legs: in this silence, when the lead heard of each leg by a word that named only some; lead is then still 0.
  *  work: since when each agent works; did: when each stopped after real work.
+ *  hung: the start of the newest turn that did not end and was a silence of its own.
  *  ready, readyUp: of each ready mark ("<leg> <time>") when the lead and when the manager heard of it.
  *  began: when each doer began to work; mute: of each doer the start of the silence that the lead heard of; rest, asked: when each agent at rest stopped, and the last message to it then; given: how many reports are dealt with. */
-export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number }
+export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number; hung?: number }
 export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, legs: {}, began: {}, mute: {}, rest: {}, asked: {}, work: {}, did: {}, ready: {}, readyUp: {}, given });
 /** told: when the lead heard it, 0 for not; deaf: why not. mute: the doers that work and write nothing, each with the start of its silence. ready: the ready marks it tells of.
  *  check: it comes for them alone, not for a silence; only: somebody works on, so it says nothing of work that stands still. */
@@ -203,8 +204,9 @@ export function due(w: Work, t: Told, now: number, start: number, f: Facts): Wak
   t.began = Object.fromEntries((f.doers ?? []).map((d) => [d.id, t.began[d.id] ?? Math.max(start, Math.min(d.asked || now, now))]));
   silence(w, t, now, start);
   // the silence is older than this program, and one did real work after its start: what comes after that is new. A short turn that wrote nothing, as the answer to a role text, is none.
-  // A turn that does not end is a silence of its own when it began after the last word
-  if ((t.since < start && t.lead === start && t.manager === start && (f.did ?? 0) >= start) || (f.hung ?? 0) >= Math.max(t.lead, t.manager, ...Object.values(t.legs), 1)) Object.assign(t, { lead: 0, manager: 0, legs: {} });
+  if (t.since < start && t.lead === start && t.manager === start && (f.did ?? 0) >= start) Object.assign(t, { lead: 0, manager: 0, legs: {} });
+  // a turn that does not end, when nobody else works, is a silence of its own, whatever was told before: once for each such turn
+  if (!f.works && (f.hung ?? 0) > (t.hung ?? 0)) Object.assign(t, { lead: 0, manager: 0, legs: {}, ready: {}, readyUp: {}, hung: f.hung });
   const legs = ready(w);
   if (!legs.length || w.retired || onHold(w) || near(t.out, now) || near(f.deaf?.until, now, SETTLE_MS)) return null;
   const mute = (f.doers ?? []).map((d) => ({ ...d, from: silentFrom(w, t, d.id, now) })).filter((d) => now - d.touched < SETTLE_MS && now - d.from >= LEAD_MS && d.from > (t.mute[d.id] ?? 0));
@@ -287,7 +289,7 @@ type Saved = { version: 1; start: number; missions: Record<string, Told>; out: O
 function kept(raw: unknown): Saved | null {
   const s = raw as Saved | null, num = (...x: unknown[]): boolean => x.every((v) => typeof v === "number" && Number.isFinite(v)), all = (x: unknown): boolean => !!x && typeof x === "object" && !Array.isArray(x) && num(...Object.values(x));
   if (s?.version !== 1 || !num(s.start) || !Array.isArray(s.out) || !s.missions || typeof s.missions !== "object") return null;
-  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0) && [t.legs, t.began, t.mute, t.rest, t.asked, t.work, t.did, t.ready, t.readyUp].every(all))
+  const ok = Object.values(s.missions).every((t) => num(t?.since, t?.lead, t?.manager, t?.given, t?.out ?? 0, t?.hung ?? 0) && [t.legs, t.began, t.mute, t.rest, t.asked, t.work, t.did, t.ready, t.readyUp].every(all))
     && s.out.every((x) => [x?.id, x?.to, x?.key, x?.agent, x?.text].every((v) => typeof v === "string") && num(x.at) && Array.isArray(x.marks)
       && x.marks.every((m) => typeof m?.key === "string" && num(m.since) && (m.mute === undefined || all(m.mute)) && (m.given === undefined || (Array.isArray(m.given) && num(...m.given))) && (m.words === undefined || (Array.isArray(m.words) && m.words.every((v) => typeof v?.leg === "string" && typeof v.what === "string" && num(v.at)))) && (m.ready === undefined || (Array.isArray(m.ready) && m.ready.every((v) => typeof v === "string")))));
   return ok ? s : null;

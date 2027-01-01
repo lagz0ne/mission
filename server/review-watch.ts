@@ -361,7 +361,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
   const has = (key: string, m: Brought, row: WatchRow | undefined): "told" | "going" | "" => {
     const s = load(), slot = key + "/" + m.leg, k = s.legs[slot];
     if (m.what === "ready" ? row?.ready?.at === m.at && k?.ready === row.ready.id : m.at <= Number(k?.upto ?? 0)) return "told";
-    return s.out.some((o) => !o.cut && o.at >= m.at && o.legs.some(([x, line]) => x === slot && (m.what === "ready" ? !/^(left|far) /.test(line) && row?.review === "ready" && row.ready?.at === m.at : line.startsWith("left ")))) ? "going" : "";
+    return s.out.some((o) => !o.cut && o.at >= m.at && o.legs.some(([x, line]) => x === slot && !line.startsWith("far ") && (m.what === "left" || (!line.startsWith("left ") && row?.review === "ready" && row.ready?.at === m.at)))) ? "going" : "";
   };
   return { look, ends, brought, has };
 }
