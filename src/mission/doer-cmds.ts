@@ -777,8 +777,9 @@ export const doerStart = operation({
           // a name of this machine's config or command, for a start on another
           ...(far !== null ? { from: await d.paseo.get().open(), ...(reads ? {} : { leads: leadsOwn.split("/")[0] ?? "" }) } : {}) };
       const refused = await startGate({ role: hand, wanted: meant, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
-      if (refused !== "") throw new Die(refused);
+      // a binding that was withdrawn meanwhile says so, before what the gate read through it
       checkRegistration();
+      if (refused !== "") throw new Die(refused);
     } catch (e) {
       const s = book.read().find((y) => y.request === p.request)?.state;
       if (s === "taken" || s === "placed") back();

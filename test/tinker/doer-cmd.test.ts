@@ -55,7 +55,9 @@ const tagsOn: string[] = [], failOn = new Set<string>();
 const hostView = (sid: string): PaseoPort => {
   const base = fake();
   const no = (what: string): void => { if (failOn.has(what)) throw new Error(`${what}: the daemon of ${sid} erred`); };
-  return { ...base, providerBases: async () => ({ review: "claude", farCodex: "codex" }), agents: async () => { no("agents"); return (await base.agents("all")).filter((a) => onHost.get(a.id) === sid); }, workspaces: async () => (await base.workspaces("all")).filter((w) => w.metadata["mission.host"] === sid),
+  // what the host's daemon lists: a start there is judged by it
+  const providerModels = async () => ["claude-far-1", "gpt-5"].map((id) => ({ id, label: "" }));
+  return { ...base, providerModels, workspacePort: async (id) => ({ ...await base.workspacePort!(id), providerModels }), providerBases: async () => ({ review: "claude", farCodex: "codex" }), agents: async () => { no("agents"); return (await base.agents("all")).filter((a) => onHost.get(a.id) === sid); }, workspaces: async () => (await base.workspaces("all")).filter((w) => w.metadata["mission.host"] === sid),
     run: async (r) => { const id = await base.run(r); onHost.set(id, sid); return id; },
     setAgentMetadata: async (id, md) => { tagsOn.push(`${sid} ${id} ${JSON.stringify(md).match(/"role":"(\w+)"/)?.[1] ?? "?"}`); return base.setAgentMetadata(id, md); },
     setAgent: async (id, ch) => { no("setAgent"); return base.setAgent?.(id, ch); } };
