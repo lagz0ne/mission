@@ -31,6 +31,7 @@
     "smoke:ops": "bun scripts/ops-matrix.ts",
     "smoke:plugin": "bun scripts/ops-plugin.ts",
     "smoke:overlap": "bun scripts/ops-overlap.ts",
+    "smoke:quiet": "bun scripts/ops-quiet.ts",
     "build": "bun scripts/build.ts",
     "golden:record": "bun scripts/golden-record.ts",
     "golden:record-hooks": "bun scripts/golden-record-hooks.ts",

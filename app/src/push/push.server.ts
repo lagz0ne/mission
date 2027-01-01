@@ -210,7 +210,7 @@ export const seen = resource({
     const state: {
       asks: Set<string>;
       started: number;
-      leads: Map<string, { status: string; asks: number }>;
+      leads: Map<string, { status: string; asks: number; told: number }>;
       terms: Map<string, string>;
     } = { asks: new Set(), started: 0, leads: new Map(), terms: new Map() };
     const self = {
@@ -226,19 +226,20 @@ export const seen = resource({
           .filter((one) => !before.has(one.key) && Date.parse(one.since) >= state.started - 60_000)
           .map((one) => one.note);
       },
-      /** A lead as it is now; what to tell: its turn ended (or failed), or it waits on a new permission. */
+      /**
+       * A lead as it is now; what to tell: its turn ended (or failed), or it waits on a new permission. A turn that
+       * ended quiet is not in `told` (turn-end.server.ts).
+       */
       lead: (lead: Agent) => {
-        const before = state.leads.get(lead.id) ?? { status: "", asks: lead.asks.length };
-        state.leads.set(lead.id, { status: lead.status, asks: lead.asks.length });
+        const now = { status: lead.status, asks: lead.asks.length, told: lead.told ?? 0 };
+        const before = state.leads.get(lead.id) ?? { ...now, status: "" };
+        state.leads.set(lead.id, now);
 
         const where = `${lead.labels.project}/${lead.labels.mission}`;
-        const ended = before.status === "running" && lead.status !== "running";
+        const failed = before.status === "running" && lead.status === "error";
         const told = [
-          ended
-            ? lead.status === "error"
-              ? "The lead stopped on an error."
-              : "The lead finished its turn."
-            : "",
+          failed ? "The lead stopped on an error." : "",
+          now.told > before.told ? "The lead finished its turn." : "",
           lead.asks.length > before.asks ? "The lead waits on your permission." : "",
         ];
         return told

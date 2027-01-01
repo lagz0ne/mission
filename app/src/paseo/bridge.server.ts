@@ -40,12 +40,13 @@ import { daemonEnv, otherDaemon, ownDaemon, textOf } from "./own.server";
 import { peerOf } from "./peer";
 import { paseoApiModule } from "./paseo-api";
 import { sentFiles } from "./sent-files.server";
+import { turnEnds } from "./turn-end.server";
 
 // The server's one link to the Paseo daemon. It mirrors the daemon's agents into the live cells the
 // tabs read, and makes the calls the tabs ask for.
 
 /** An agent as the daemon lists it, with its project (none in a change that has none). */
-type Entry = {
+export type Entry = {
   agent: Awaited<ReturnType<DaemonClient["fetchAgents"]>>["entries"][number]["agent"];
   project: Awaited<ReturnType<DaemonClient["fetchAgents"]>>["entries"][number]["project"] | null;
 };
@@ -1519,14 +1520,29 @@ export const agentOf = operation({
 /** Keeps the live `agents` and `reach` as the daemon says, from the server's start to its close. */
 export const mirror = resource({
   label: "paseo.server.mirror",
-  depends: { link, agentOf, agents: agents.controller, reach: daemonReach.controller },
-  factory: async ({ link, agentOf, agents, reach }, { defer, closing }) => {
+  depends: { link, agentOf, turnEnds, agents: agents.controller, reach: daemonReach.controller },
+  factory: async ({ link, agentOf, turnEnds, agents, reach }, { defer, closing }) => {
     const self = {
+      /** One agent's row, with the mark its turns' ends leave. */
+      row: (entry: Entry) => {
+        const { id } = entry.agent;
+        const marks = turnEnds.take({
+          server: "",
+          entry,
+          read: (limit, before) => link.timeline(id, limit, undefined, before),
+          later: (marks) => {
+            const now = agents.of({ id }).get();
+            if (now) agents.set({ ...now, ...marks });
+          },
+        });
+        agents.set({ ...agentOf.run({ input: entry }), ...marks });
+      },
       /** Every agent: one the daemon no longer lists leaves. */
       all: (entries: readonly Entry[]) => {
         const kept = new Set(entries.map((entry) => entry.agent.id));
         for (const gone of agents.get()) if (!kept.has(gone.id)) agents.delete({ id: gone.id });
-        for (const entry of entries) agents.set(agentOf.run({ input: entry }));
+        turnEnds.only("", kept);
+        for (const entry of entries) self.row(entry);
       },
       told: (told: Told) => {
         // the scope closes: its cells refuse a write before the watch below is stopped
@@ -1535,8 +1551,9 @@ export const mirror = resource({
           case "all":
             return self.all(told.entries);
           case "upsert":
-            return agents.set(agentOf.run({ input: told.entry }));
+            return self.row(told.entry);
           case "remove":
+            turnEnds.forget("", told.id);
             return agents.delete({ id: told.id });
           case "reach":
             return reach.set(told.reach);
@@ -1581,13 +1598,14 @@ export const farMirror = resource({
   depends: {
     link,
     agentOf,
+    turnEnds,
     hostEntries,
     hostNames,
     leads: farLeads.controller,
     doers: farDoers.controller,
     reach: farReach.controller,
   },
-  factory: async ({ link, agentOf, hostEntries, hostNames, leads, doers, reach }, { defer, closing, clock }) => {
+  factory: async ({ link, agentOf, turnEnds, hostEntries, hostNames, leads, doers, reach }, { defer, closing, clock }) => {
     // the two cells of a host's rows: what one does to a host's rows, it does to both
     const cells = [leads, doers];
     const byRole = new Map([
@@ -1608,8 +1626,9 @@ export const farMirror = resource({
           case "all":
             return self.all(server, host, told.entries);
           case "upsert":
-            return self.one(server, host, agentOf.run({ input: told.entry }));
+            return self.one(server, host, told.entry);
           case "remove":
+            turnEnds.forget(server, told.id);
             return self.forget(told.id);
           case "reach":
             return told.reach === "out" ? self.out(server) : undefined;
@@ -1622,7 +1641,8 @@ export const farMirror = resource({
         const listed = new Set(entries.map((entry) => entry.agent.id));
         self.sweep((one) => one.server === server && !listed.has(one.agent.id));
 
-        for (const entry of entries) self.one(server, host, agentOf.run({ input: entry }));
+        turnEnds.only(server, listed);
+        for (const entry of entries) self.one(server, host, entry);
         // its whole list is in: its leads are known now
         self.reached(server, "on");
       },
@@ -1635,11 +1655,28 @@ export const farMirror = resource({
       },
       /** One agent that changed: kept while it is a mission's lead or doer, as `mission start --host` labels it there; in
        *  the cell of its role, and out of the other (a role changed). */
-      one: (server: string, host: string, agent: Agent) => {
+      one: (server: string, host: string, entry: Entry) => {
+        const agent = agentOf.run({ input: entry });
         const { role, project, mission } = agent.labels;
         const kept = project && mission ? byRole.get(role ?? "") : undefined;
         for (const cell of cells) if (cell !== kept) cell.delete({ id: agent.id });
-        kept?.set({ agent, server, host, stale: false });
+        if (!kept) return;
+        kept.set({ agent: { ...agent, ...self.marks(server, entry) }, server, host, stale: false });
+      },
+      /** The mark a host's agent has by its turns' ends; what a later read says changes its row, stale or not. */
+      marks: (server: string, entry: Entry) => {
+        const { id } = entry.agent;
+        return turnEnds.take({
+          server,
+          entry,
+          read: (limit, before) => link.timeline(id, limit, undefined, before, server),
+          later: (marks) => {
+            for (const cell of cells) {
+              const now = cell.of({ id }).get();
+              if (now?.server === server) cell.set({ ...now, agent: { ...now.agent, ...marks } });
+            }
+          },
+        });
       },
       /** One agent out of both cells. */
       forget: (id: string) => {

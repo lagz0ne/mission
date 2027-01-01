@@ -198,8 +198,16 @@ const mission = (state: "now" | "ask", since: string): Mission => ({
   focus: { leg: "push", text: "Which key?", more: 0 },
 });
 
-/** The lead of mission/app, in `status`, waiting on `asks` permissions (and on the human in `terminal`). */
-const lead = (status: string, asks: number, terminal: Agent["terminal"] = null): Agent => ({
+/**
+ * The lead of mission/app, in `status`, waiting on `asks` permissions (and on the human in `terminal`). `told`: how many
+ * of its turns ended for the human, as the mirrors count them (turn-end.server.ts).
+ */
+const lead = (
+  status: string,
+  asks: number,
+  terminal: Agent["terminal"] = null,
+  told = 0,
+): Agent => ({
   id: "a1",
   title: "m: mission/app",
   status,
@@ -218,6 +226,7 @@ const lead = (status: string, asks: number, terminal: Agent["terminal"] = null):
   labels: { role: "lead", project: "mission", mission: "app" },
   asks: Array.from({ length: asks }, () => JSON.parse("{}")),
   terminal,
+  told,
 });
 
 test("a new ask and a lead's ended turn or new permission tell each device; what waited at the start does not", async () => {
@@ -239,21 +248,21 @@ test("a new ask and a lead's ended turn or new permission tell each device; what
   await expect.poll(() => said().length).toBe(1);
 
   // The lead's turn ends, then it waits on a permission, then it stops on an error: a note each.
-  live.controller(agents).set(lead("idle", 0));
+  live.controller(agents).set(lead("idle", 0, null, 1));
   await expect.poll(() => said().length).toBe(2);
-  live.controller(agents).set(lead("idle", 1));
+  live.controller(agents).set(lead("idle", 1, null, 1));
   await expect.poll(() => said().length).toBe(3);
-  live.controller(agents).set(lead("running", 1));
+  live.controller(agents).set(lead("running", 1, null, 1));
   await Bun.sleep(50);
-  live.controller(agents).set(lead("error", 1));
+  live.controller(agents).set(lead("error", 1, null, 1));
   await expect.poll(() => said().length).toBe(4);
 
   // It waits on the human in a terminal (mission term): a note; the same terminal again, or none, says nothing.
   const term = { id: "t1", workspace: "w1", name: "For you: sudo apt update" };
-  live.controller(agents).set(lead("error", 1, term));
+  live.controller(agents).set(lead("error", 1, term, 1));
   await expect.poll(() => said().length).toBe(5);
-  live.controller(agents).set(lead("error", 1, { ...term }));
-  live.controller(agents).set(lead("error", 1, null));
+  live.controller(agents).set(lead("error", 1, { ...term }, 1));
+  live.controller(agents).set(lead("error", 1, null, 1));
   await Bun.sleep(50);
   expect(said().length).toBe(5);
   await tab.close();
@@ -265,16 +274,16 @@ test("a lead on a linked host tells the same: its ended turn, a new permission, 
   const { live, tab } = await server({ APP_PUSH_DIR: dir });
   await tab.run(push.api["push.subscribe"], { input: device("/far") });
   const said = () => posts.filter((one) => one.path === "/far").length;
-  const far = (status: string, asks: number) =>
+  const far = (status: string, asks: number, told = 1) =>
     live.controller(farLeads).set({
-      agent: { ...lead(status, asks), id: "f1" },
+      agent: { ...lead(status, asks, null, told), id: "f1" },
       server: "srv_b",
       host: "b",
       stale: false,
     });
 
   posts.length = 0;
-  far("running", 0);
+  far("running", 0, 0);
   await Bun.sleep(50);
   expect(said()).toBe(0);
 

@@ -46,10 +46,9 @@ import {
   type GithubUses,
 } from "./github-contract";
 import { moveRequest, type MoveReply } from "./move-contract";
+import type { RolePromptsRead } from "./role-prompts-contract";
 import { roleChange, type RoleBook } from "./roles-contract";
 import { updates } from "./updates";
-
-import type { RolePromptsRead } from "./role-prompts-contract";
 
 export type MissionUses = {
   project: string;
@@ -128,7 +127,10 @@ export type Agent = {
   features?: readonly Feature[];
   createdAt: string;
   updatedAt: string;
+  /** It waits on the human: its last turn ended or failed, and nobody read it. One that ended quiet does not. */
   attention: boolean;
+  /** Goes up each time a turn of its ended for the human, from the server's start; not for one that ended quiet, or failed. */
+  told?: number;
   /** Its labels: a mission's lead has `role: lead`, `project` and `mission`. */
   labels: Readonly<Record<string, string>>;
   /** The permissions it waits on, oldest first. */
