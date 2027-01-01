@@ -368,7 +368,7 @@ export const accountRooms = operation({
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true }>): { provider: string; why: string; fallback?: true } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true }>): { provider: string; why: string; fallback?: true; other?: true } => {
     const model = input.model ?? input.lead.split("/").slice(1).join("/");
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
@@ -414,8 +414,11 @@ export const pickAccount = operation({
     if (!best) return { provider: input.lead, why: "" };
 
     const slash = input.lead.indexOf("/");
-    const provider = best.r.id + (slash === -1 ? "" : input.lead.slice(slash));
-    if (!best.r.out) return { provider, why: "" };
+    // a model is its own kind's: an account of the other kind takes the lead on its own model
+    const a = providerFamily(input.lead, input.bases), b = providerFamily(best.r.id, input.bases);
+    const other = slash !== -1 && a !== null && b !== null && a !== b ? { other: true as const } : {};
+    const provider = best.r.id + (slash === -1 || "other" in other ? "" : input.lead.slice(slash));
+    if (!best.r.out) return { provider, why: "", ...other };
 
     // every account out: a fallback
     const one = spare();
@@ -423,6 +426,7 @@ export const pickAccount = operation({
 
     return {
       provider,
+      ...other,
       why: (best.r.back
         ? `every account is out; ${best.r.id} is back first, at ${best.r.back}: the lead waits until then`
         : `every account is out; ${best.r.id} waits on a sign-in (${best.r.why})`) + (passed.length > 0 ? "; " + noStart() : ""),
@@ -436,10 +440,13 @@ export const pickAccount = operation({
 export const startAccount = operation({
   label: "account.start",
   depends: { pickAccount, cfg },
-  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; lead: string; mode: string; thinking?: string; said: string } => {
+  run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; other?: true; lead: string; mode: string; thinking?: string; said: string } => {
     const c = d.cfg, own = leadStart(c, slug), pick = (lead: string) => ({ ...d.pickAccount.run({ input: { ...look, lead } }), lead });
     const first = pick(own.provider), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead);
-    return { ...got, said: not && not + (got.provider.split("/")[0] ?? ""), mode: not !== "" || got.fallback ? c.mode : own.mode, ...(got.fallback ? {} : { thinking: own.thinking }) };
+    const mode = not !== "" || got.fallback ? c.mode : own.mode, defaults = got.fallback || got.other;
+    const said = [not && not + (got.provider.split("/")[0] ?? ""), got.other ? `${got.lead} has no account with room: ${got.provider} starts on its own model` : ""].filter((x) => x !== "").join("\nmission: ");
+    // "auto-review" is Codex's word for "auto": on the other kind it is asked for as "auto", and startMode names it there
+    return { ...got, said, mode: got.other && mode === "auto-review" ? "auto" : mode, ...(defaults ? {} : { thinking: own.thinking }) };
   },
 });
 

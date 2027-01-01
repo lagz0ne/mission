@@ -114,6 +114,14 @@ test("a refused login that the controller's memory still holds takes no new lead
   for (const [i, m] of [kept("srv-b"), { version: 1, refused: [], worked: [["home\nreserve", { at: NOW, asked: 0, here: NOW }]] }, kept("home", { here: NOW + 3_600_000 }), { version: 1, refused: [null, ["home\nreserve"], ["home", {}]] }].entries()) expect(await go("free" + i, m)).toEqual(["free" + i, 0, "reserve"]);
 });
 
+test("a start never pairs a login with the other kind's model", async () => {
+  const two = { accounts: ["claude", "codex"], switchAt: 95 };
+  const a = await start(two, [used("claude", 99, at(1)), used("codex", 10, at(2))], "kind1");
+  const b = await start(two, [used("claude", 10, at(1)), used("codex", 99, at(2))], "kind2", undefined, "codex/gpt-6.3-astra");
+  expect([a.code, a.provider, a.mode, b.code, b.provider, b.mode]).toEqual([0, "codex", "auto-review", 0, "claude", "auto"]);
+  expect(a.err).toContain("mission: claude/claude-opus-5-5 has no account with room: codex starts on its own model\n");
+});
+
 test("mission new starts the lead on the account with the most room; the model stays", async () => {
   const r = await start(rotation, [used("claude", 80, at(1)), used("claude-b", 10, at(2))], "rot1");
   expect(r.code).toBe(0);

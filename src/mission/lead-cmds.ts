@@ -300,11 +300,11 @@ export const spawnLead = operation({
     const probed = rotate && P.workspaceHost ? await P.workspaceHost(w).catch(() => "") : "home";
     const usage = rotate && h.tokenRoom ? await h.tokenRoom(T, rotate, reported, now) : reported;
     const limits = rotate ? [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: probed, now } }), ...d.modelOuts.run({ input: { host: probed, now } }), ...d.refusalOuts.run({ input: { host: probed, now } }), ...d.fullOuts.run({ input: { host: probed, now, usage } })] : [];
-    // a strategy that asks for the same harness, a fallback and a chat with words of its own read what each profile is built on
-    const bases = rotate && (c.rotationStrategy?.fallback || rotate.fallback?.length || leadStart(c, m.s).own.length > 0) ? await T.providerBases?.().catch(() => undefined) : undefined;
+    // what each profile is built on: a model goes only to an account of its own kind
+    const bases = rotate ? await T.providerBases?.().catch(() => undefined) : undefined;
     const account = choice?.start ? { ...choice.start, lead: choice.start.provider, said: "", why: "", fallback: undefined } : d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: probed, now } }) } });
     // the harness the lead runs on: a fallback's own (an account named for a profile is not known to take one: the rules stay)
-    const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback ? account.provider : account.lead).split("/")[0] ?? "");
+    const takesSystem = ["claude", "codex", "opencode", "omp", "pi"].includes((account.fallback || account.other ? account.provider : account.lead).split("/")[0] ?? "");
     const first = session && takesSystem && prompt.endsWith(rulesText) ? `${prompt.slice(0, prompt.length - rulesText.length)}Your lead rules are in your system prompt; the mission tools are on the MCP server "mission".` : prompt;
     for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
@@ -739,7 +739,7 @@ export const hostStart = operation({
           // and the accounts the controller's heartbeats found out there (by its serverId)
           const usage = h.tokenRoom ? await h.tokenRoom(T, c.rotation, reported, now) : reported;
           const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: { host: plan.serverId, now } }), ...d.modelOuts.run({ input: { host: plan.serverId, now } }), ...d.refusalOuts.run({ input: { host: plan.serverId, now } }), ...d.fullOuts.run({ input: { host: plan.serverId, now, usage } })];
-          const bases = c.rotationStrategy?.fallback || c.rotation.fallback?.length || own.own.length > 0 ? await T.providerBases?.().catch(() => undefined) : undefined;
+          const bases = await T.providerBases?.().catch(() => undefined);
           const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: plan.serverId, now } }) } });
           for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
           if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);

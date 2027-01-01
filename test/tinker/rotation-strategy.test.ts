@@ -48,8 +48,18 @@ test("only the same kind: it waits when that kind is out, and when its kind is n
   expect(await picked("same-family-only", "claude/opus", use({ claude: 99, work: 10 }))).toEqual({ provider: "work/opus", why: "" });
 });
 
+test("a model stays with its kind: an account of the other kind takes the lead on its own model", async () => {
+  const usage = use({ claude: 99, work: 99, gpt: 5, "gpt-2": 99, spare: 99 });
+  for (const strategy of [undefined, "configured", "same-family-first"] as const)
+    expect([strategy, await picked(strategy, "claude/opus", usage)]).toEqual([strategy, { provider: "gpt", why: "", other: true }]);
+  expect(await picked(undefined, "gpt/astra", use({ claude: 5, work: 60, gpt: 99 }))).toEqual({ provider: "claude", why: "", other: true });
+  // every account out, the other kind back first: the same rule
+  const out = await picked(undefined, "gpt/astra", use({ claude: 99, work: 99, gpt: 99, "gpt-2": 99, spare: 99 }));
+  expect([out.provider, "other" in out]).toEqual(["claude", true]);
+});
+
 test("no strategy, and configured: the pick of before, also when the bases do not read", async () => {
-  for (const usage of [use({ claude: 99, work: 60, gpt: 5 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 5 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 99, spare: 99 })]) {
+  for (const usage of [use({ claude: 99, work: 5, gpt: 60 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 5 }), use({ claude: 99, work: 99, gpt: 99, "gpt-2": 99, spare: 99 })]) {
     const before = await picked(undefined, "claude/opus", usage, null);
     expect(await picked("configured", "claude/opus", usage)).toEqual(before);
     expect(await picked("configured", "claude/opus", usage, null)).toEqual(before);
