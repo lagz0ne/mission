@@ -78,7 +78,7 @@ test("nobody works: the lead hears it at 15 minutes and the manager at 30, each 
     await w.run(0, 200, () => { if (again) w.restart(); });
     expect(w.heard()).toEqual([at(15) + " lead", at(30) + " manager"]);
     expect(w.sent[0]!.text).toStartWith("Mission goal check for p/s. No report and no move since 10:00 UTC (15 minutes). Ready or taken: a. a: it is taken and nobody works on it. Goal line: 2. No report yet. ");
-    expect(w.sent[1]!.text).toStartWith("Project coordination only. Work stands still. p/s: no report and no move since 10:00 UTC (30 minutes). Ready or taken: a. a: it is taken and nobody works on it; no move since 10:00 UTC; its lead was told at 10:15 UTC. Act in this turn: ");
+    expect(w.sent[1]!.text).toStartWith("Project coordination only. Work stands still. p/s: no report and no move since 10:00 UTC (30 minutes). Ready or taken: a. a: it is taken and nobody works on it; last note or change at 10:00 UTC; its lead was told at 10:15 UTC. Act in this turn: ");
   }
 });
 
@@ -361,7 +361,7 @@ test("a lead that can not hear: nothing counts as told, the manager hears the tr
     // a restart each 7 minutes: a lead that is gone must be missed for 5 minutes
     await w.run(0, 75, (m) => { if (again && m % 7 === 3) w.restart(); });
     expect([what, again, w.heard()]).toEqual([what, again, [at(30) + " manager"]]);
-    expect(w.sent[0]!.text).toContain("p/s: no report and no move since 10:00 UTC (30 minutes). Ready or taken: a. a: it is taken and nobody works on it; no move since 10:00 UTC; its lead could not be told. Why: " + reason + ". Act in this turn: ");
+    expect(w.sent[0]!.text).toContain("p/s: no report and no move since 10:00 UTC (30 minutes). Ready or taken: a. a: it is taken and nobody works on it; last note or change at 10:00 UTC. Its lead can not be reached now: " + reason + ". Act in this turn: ");
     await off(w);
     await w.run(75, 200);
     expect([what, again, w.heard().slice(1).map((x) => x.slice(6))]).toEqual([what, again, ["lead"]]);
@@ -376,7 +376,7 @@ test("the stop of 12-30 with a lead on the same account: lead and both doers sta
   for (const a of [w.agents.lead, w.agents.doer, w.agents.two]) Object.assign(a, { status: "error", lastError: WEEK, lastUserMessageAt: new Date(T0 - MIN).toISOString(), updatedAt: new Date(T0).toISOString() });
   await w.run(0, 240);
   expect(w.heard()).toEqual([at(30) + " manager"]);
-  expect(w.sent[0]!.text).toContain("a: its builder stopped on a usage limit until 01-02 09:00 UTC; no move since 10:00 UTC; its lead could not be told. Why: it stopped on a usage limit until 01-02 09:00 UTC. ");
+  expect(w.sent[0]!.text).toContain("a: its builder stopped on a usage limit until 01-02 09:00 UTC; last note or change at 10:00 UTC. Its lead can not be reached now: it stopped on a usage limit until 01-02 09:00 UTC. ");
 });
 
 test("a lead on a limit that ends within 5 hours: silent until 5 minutes after that end, then the manager hears it", async () => {
@@ -384,7 +384,7 @@ test("a lead on a limit that ends within 5 hours: silent until 5 minutes after t
   Object.assign(w.agents.lead, { status: "error", lastError: SESSION, lastUserMessageAt: new Date(T0 - MIN).toISOString(), updatedAt: new Date(T0).toISOString() });
   await w.run(0, 300);
   expect(w.heard()).toEqual([at(185) + " manager"]);
-  expect(w.words()[0]).toContain("Why: it stopped on a usage limit until 13:00 UTC. ");
+  expect(w.words()[0]).toContain("Its lead can not be reached now: it stopped on a usage limit until 13:00 UTC. ");
   // it goes on by itself after that end
   const x = await taken();
   Object.assign(x.agents.lead, { status: "error", lastError: SESSION, lastUserMessageAt: new Date(T0 - MIN).toISOString(), updatedAt: new Date(T0).toISOString() });
@@ -430,7 +430,7 @@ test("a word of the review watch counts as told when Paseo took it or the chat h
   expect(w.heard()).toEqual([]);
   await w.run(30, 31);
   expect(w.heard()).toEqual([at(30) + " manager"]);
-  expect(w.words()[0]).toContain("Why: Paseo did not take the message to it. ");
+  expect(w.words()[0]).toContain("Its lead can not be reached now: Paseo did not take the message to it. ");
 });
 
 test("a send whose answer is lost for more than 10 minutes, and that the chat has, counts as told; one that tells of a silence that is over does not go again", async () => {
@@ -482,7 +482,7 @@ test("only a background job, no turn and no report for 2 hours: it is no work an
     w.agents[who].busy = true; w.agents[who].updatedAt = new Date(T0 + 5 * MIN).toISOString();
     await w.run(0, 200);
     expect(w.heard()).toEqual([at(125) + " lead", at(140) + " manager"]);
-    for (const x of w.words()) expect(x).toContain("a: agent " + w.agents[who].id.slice(0, 7) + " has only a background job, with no turn and no report since 10:05 UTC. ");
+    for (const x of w.words()) expect(x).toContain("a: agent " + w.agents[who].id.slice(0, 7) + " has only a background job, with no turn and no report since 10:05 UTC");
   }
 });
 
@@ -665,7 +665,7 @@ test("a lead that can not hear: the manager hears at 30 minutes that ready work 
   const w = await night((_, x) => { Object.assign(x.agents.lead, { status: "error", busy: false, lastError: "broken" }); }, 79 * 60);
   expect(w.heard()).toEqual(["11:17 manager"]);
   expect(w.words()[0]).toContain("ready work waits for a check since 10:47 UTC (30 minutes). ");
-  expect(w.words()[0]).toContain("Why: it stopped on an error");
+  expect(w.words()[0]).toContain("Its lead can not be reached now: it stopped on an error");
 });
 
 test("after an install each agent answers one role text in a turn of a minute: nobody hears of the old silences", async () => {
@@ -698,7 +698,7 @@ test("a turn that never ends, with no change and no line for 2 hours, is no work
     const w = await run(who), name = { doer: "bbbbbbb", reviewer: "eeeeeee", lead: "aaaaaaa" }[who];
     expect([who, w.heard()]).toEqual([who, who === "lead" ? ["12:01 manager"] : ["12:01 lead", "12:16 manager"]]);
     for (const x of w.words()) expect(x).toContain(`agent ${name} has a turn that does not end, and wrote nothing since 10:01 UTC`);
-    if (who === "lead") expect(w.words()[0]).toContain("Why: its turn does not end, and it wrote nothing since 10:01 UTC");
+    if (who === "lead") expect(w.words()[0]).toContain("Its lead can not be reached now: its turn does not end, and it wrote nothing since 10:01 UTC");
   }
   // a change, or a line of it, says that it lives
   expect((await run("reviewer", (w, a, m) => { if (m % 60 === 0) w.works(a); })).heard()).toEqual([]);
@@ -772,47 +772,56 @@ test("a word of the review watch on one leg counts for that leg alone: the other
   const w = await run(true), words = w.words();
   expect(w.heard().slice(0, 4)).toEqual(["10:01 lead report", "10:12 lead recovery", "10:15 lead", "10:30 manager"]);
   expect(words[0]).toContain("Ready work waits for a check since 10:00 UTC (15 minutes). Ready or taken: a, b. a: it waits for the lead's check. ");
-  expect(words[1]).toContain("a: it waits for the lead's check; no move since 10:00 UTC; its lead was told at 10:15 UTC. b: no move since 10:00 UTC; its lead was told at 10:12 UTC. Act");
+  expect(words[1]).toContain("a: it waits for the lead's check; last note or change at 10:00 UTC; its lead was told at 10:15 UTC. b: last note or change at 10:00 UTC; its lead was told at 10:12 UTC. Act");
   // the lead can not hear from 10:13 on: none on a reached it, and the line says so
   const deaf = await run(true, (x, m) => { if (m === 13) Object.assign(x.agents.lead, { status: "error", lastError: "broken" }); });
   expect(deaf.heard()[2]).toBe("10:30 manager");
-  expect(deaf.words()[0]).toContain("a: it waits for the lead's check; no move since 10:00 UTC; its lead could not be told. b: no move since 10:00 UTC; its lead was told at 10:12 UTC. Why: it stopped on an error. ");
+  expect(deaf.words()[0]).toContain("a: it waits for the lead's check; last note or change at 10:00 UTC. b: last note or change at 10:00 UTC; its lead was told at 10:12 UTC. Its lead can not be reached now: it stopped on an error. ");
   // work that nobody took is no ready mark, but it is not b either
   const free = await run(false);
   expect(free.heard()).toEqual(["10:12 lead recovery", "10:27 lead", "10:42 manager"]);
   expect(free.words()[0]).toContain("Ready or taken: a, b. a: it is ready and has no builder. ");
   expect(free.words()[1]).toContain("its lead was told at 10:27 UTC");
   const alone = await run(false, (x, m) => { if (m === 13) Object.assign(x.agents.lead, { status: "error", lastError: "broken" }); });
-  expect(alone.words()[0]).toContain("a: it is ready and has no builder; no move since 10:00 UTC; its lead could not be told. b: no move since 10:00 UTC; its lead was told at 10:12 UTC. Why: it stopped on an error. ");
+  expect(alone.words()[0]).toContain("a: it is ready and has no builder; last note or change at 10:00 UTC. b: last note or change at 10:00 UTC; its lead was told at 10:12 UTC. Its lead can not be reached now: it stopped on an error. ");
 });
 
-test("the word to the manager gives each leg that it names its own last move, and its own time at which the lead heard of it, or none", async () => {
-  const run = async (deaf: boolean, stop = 12): Promise<string[]> => {
+test("the word to the manager says of each leg only its last note or change, and when its lead was told when that is known", async () => {
+  const run = async (deaf: boolean, stop = 12, mark = 8): Promise<string[]> => {
     const w = world(); await w.run(-10, -9);
     w.box.now = T0; for (const x of ["a", "b", "c"]) w.lead(leg(x, "next"));
     w.two(leg("b", "now")); w.doer(leg("a", "now")); w.doer(leg("a", "now", "ready for check deadbeef"));
-    // the doer of a and c has a turn all the time; the one of b writes at 10:04, and the lead after it, stops at 10:12, and the review watch says so
+    // the doer of a and c has a turn all the time; the one of b writes at 10:04, and the lead at 10:05; it stops at 10:12, and the review watch says so
     await w.run(0, 45, (m) => {
       w.works(w.agents.doer);
       if (m < stop) w.works(w.agents.two); else if (m === stop) w.rests(w.agents.two);
       if (m === 4) w.two(note("b", "half done"));
       if (m === 5) w.lead(leg("b", "now", "go on"));
-      if (m === 8) { w.doer(leg("c", "now")); w.doer(leg("c", "now", "ready for check cafebabe")); }
+      if (m === 6 && stop === 99) w.lead(note("b", "look at the log too"));
+      if (m === mark) { w.doer(leg("c", "now")); w.doer(leg("c", "now", "ready for check cafebabe")); }
       if (deaf && m === 16) Object.assign(w.agents.lead, { status: "error", lastError: "broken" });
     });
     return w.sent.filter((x) => x.text.includes("Work stands still")).map((x) => x.at + x.text.slice(x.text.indexOf(" Ready or taken"), x.text.indexOf(" Act in")));
   };
   expect(await run(false)).toEqual([
-    "10:30 Ready or taken: a, c, b. a: it waits for the lead's check; no move since 10:00 UTC; its lead was told at 10:15 UTC. c: no move since 10:08 UTC; its lead was told at 10:23 UTC. b: no move since 10:04 UTC; its lead was told at 10:12 UTC.",
-    "10:38 Ready or taken: c, a, b. c: it waits for the lead's check; no move since 10:08 UTC; its lead was told at 10:23 UTC. a: no move since 10:00 UTC; its lead was told at 10:15 UTC. b: no move since 10:04 UTC; its lead was told at 10:12 UTC.",
+    "10:30 Ready or taken: a, c, b. a: it waits for the lead's check; last note or change at 10:00 UTC; its lead was told at 10:15 UTC. c: last note or change at 10:08 UTC; its lead was told at 10:23 UTC. b: last note or change at 10:05 UTC; its lead was told at 10:12 UTC.",
+    "10:38 Ready or taken: c, a, b. c: it waits for the lead's check; last note or change at 10:08 UTC; its lead was told at 10:23 UTC. a: last note or change at 10:00 UTC; its lead was told at 10:15 UTC. b: last note or change at 10:05 UTC; its lead was told at 10:12 UTC.",
   ]);
-  const none = (x: string): string => x.replace("08 UTC; its lead was told at 10:23 UTC", "08 UTC; its lead could not be told") + " Why: it stopped on an error.";
+  const none = (x: string): string => x.replace("08 UTC; its lead was told at 10:23 UTC", "08 UTC") + " Its lead can not be reached now: it stopped on an error.";
   expect(await run(true)).toEqual((await run(false)).map(none));
-  // its doer works on: no word says that b stands still
+  // its doer works on: nothing of the lead on b
   expect((await run(false, 99)).map((x) => x.slice(x.indexOf(" b: ")))).toEqual([
-    " b: no move since 10:04 UTC; its lead got no word that it stands still. c: no move since 10:08 UTC; its lead was told at 10:23 UTC.",
-    " b: no move since 10:04 UTC; its lead got no word that it stands still. a: no move since 10:00 UTC; its lead was told at 10:15 UTC.",
+    " b: last note or change at 10:06 UTC. c: last note or change at 10:08 UTC; its lead was told at 10:23 UTC.",
+    " b: last note or change at 10:06 UTC. a: last note or change at 10:00 UTC; its lead was told at 10:15 UTC.",
   ]);
+  // the lead heard of b at 10:12; the mark of c at 10:14 starts a new silence, which does not know it any more: the word does not say that the lead was not told
+  expect((await run(false, 12, 14))[0]).toEqual("10:30 Ready or taken: a, b, c. a: it waits for the lead's check; last note or change at 10:00 UTC; its lead was told at 10:15 UTC. b: last note or change at 10:05 UTC. c: last note or change at 10:14 UTC; its lead was told at 10:29 UTC.");
+  // a close moves the mission, not the leg: what it says of the leg stays true
+  const w = await taken();
+  await w.run(0, 45, (m) => { if (m === 10) w.doer({ kind: "result", when: "close", stream: "x", res: "ok" }); });
+  expect(w.words().at(-1)).toContain("no report and no move since 10:10 UTC (30 minutes). Ready or taken: a. a: it is taken and nobody works on it; last note or change at 10:00 UTC; its lead was told at 10:25 UTC. Act");
+  // what it must never say
+  for (const text of [...(await run(false)), ...(await run(true)), ...(await run(false, 99)), ...(await run(true, 12, 14))]) expect(text).not.toMatch(/not told|no word|could not be told/);
 });
 
 test("a commit that came back, or a blocker, reaches the lead once, whoever says it: a new turn, a lost answer and a restart make no second word, and a word that did not arrive goes again with the same id", async () => {
