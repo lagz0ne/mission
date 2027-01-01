@@ -248,6 +248,14 @@ each case with what is known, so a mended fault shows as a difference: change it
   about a fault of `board.api`, which is always no.
 - A plugin's watch ends at a restart and is not opened again by the relay.
 
+**Does a quiet turn stay quiet.** `bun run smoke:quiet` at the root, after the same builds and with the same `MISSION_DAEMON_SERVER`. A scripted
+lead on a real scratch Paseo ends its turns quiet, plain, asking, failing and with a permission. It counts the push notes and reads the Agents page.
+- The server decides when a run ends (`app/src/paseo/turn-end.server.ts`): it reads that run's lines and asks `quietRules`. A quiet end sends no
+  push and raises no "waits on you". A run it cannot read, or reads for more than 10 s or 540 lines, is told.
+- The marks it keeps are in `turn-ends.json`, so a restart does not raise them again. A turn that ends while the app is down shows as waiting.
+- Nothing in this app marks an agent as read. An older mark stays until another Paseo client or the next turn a person starts clears it.
+- The workspace dots keep Paseo's own sum: a quiet end can still show there.
+
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset. Never use `--direct` or exercise a live write.
 `EXPECTED_BUILD="$build" flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-49.ts`
 Set `build` to the expected stamp. If no bench file names the address, set `SWEEP_URL` from the port that the MainPID of `mission-app` listens on. Never print it. Both widths check Accounts and pick a linked server for a subscription, then close before adding. Keep pictures private.
