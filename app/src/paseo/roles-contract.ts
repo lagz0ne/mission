@@ -27,6 +27,8 @@ export type RoleRow = {
   effort: string;
   mode: string;
   automatic?: boolean;
+  /** The project chat only. named: the config or the environment names its effort; own: it has a model or mode word. */
+  chat?: { named?: boolean; own?: boolean };
   /** Missing entries a change of lead engine would make explicit. */
   keep?: ("reporter" | "doer")[];
   fixed: Partial<Record<keyof Patch, string>>;

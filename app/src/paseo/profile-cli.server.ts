@@ -150,6 +150,8 @@ export const snapshotSaid = z.object({
           z.object({
             id: z.string(),
             label: z.optional(z.string()),
+            aliases: z.optional(z.array(z.string())),
+            isSelectable: z.optional(z.boolean()),
             thinkingOptions: z.catch(z.array(z.object({ id: z.string() })), []),
           }),
         ),

@@ -13,7 +13,13 @@ export type AccountEntry = Defaults & {
   enabled: boolean;
   status: string;
   leads: { id: string; name: string; background: boolean }[];
-  models: { id: string; label?: string; thinkingOptions?: { id: string }[] }[];
+  models: {
+    id: string;
+    label?: string;
+    aliases?: string[];
+    isSelectable?: boolean;
+    thinkingOptions?: { id: string }[];
+  }[];
   /** the modes its agents can run in (Paseo's word: plan, auto, ...) */
   defaultModeId?: string | null;
   modes?: { id: string; label?: string; isUnattended?: boolean }[];

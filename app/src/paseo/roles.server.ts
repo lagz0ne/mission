@@ -149,6 +149,11 @@ const settings = resource({
         (role) => !fixedFor(role).model && !raw[keys[role].model],
       );
       const codex = new Set(profiles.filter((p) => p.base === "codex").map((p) => p.id));
+      const chatWords = () => ({
+        named: !!(reporterEffort || word("reporterThinking", "")),
+        own: !!(word("reporter", "") || word("reporterMode", "")),
+      });
+      const chats: Partial<Record<Role, RoleRow["chat"]>> = { reporter: chatWords() };
       const rows = roles.map((role): RoleRow => {
         const [engine, effort, permission] = values[role];
         const provider = engine.split("/").at(0) ?? "";
@@ -164,6 +169,7 @@ const settings = resource({
           automatic: permission === "auto",
           keep: role === "lead" ? keep : undefined,
           fixed: fixedFor(role),
+          chat: chats[role],
         };
         const saved = Object.values(keys[role]).map((key) => word(key, ""));
         const was = JSON.stringify([

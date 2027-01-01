@@ -1,4 +1,5 @@
 import { providerFamily } from "@repo/shared/provider-mode.ts";
+import { chatEffort, listedModel } from "@repo/shared/role-defaults.ts";
 import { resource } from "@tinkered/core";
 
 import { permissions } from "./permission-rule";
@@ -17,7 +18,14 @@ export type Field = {
 
 export const names = { reporter: "Project manager", lead: "Mission lead", doer: "Doer" };
 
-type Value = { value: string; options: readonly Option[]; valid: boolean; pinned?: boolean };
+type Value = {
+  value: string;
+  options: readonly Option[];
+  valid: boolean;
+  pinned?: boolean;
+  /** The start does not go to this account. */
+  skip?: boolean;
+};
 
 /** Resolve on the account that actually starts the role. Only leads and project chats use daemon defaults. */
 const start = resource({
@@ -33,15 +41,41 @@ const start = resource({
       const profileEffort = () =>
         !doer && (!wanted || wanted === profile?.model) && profile?.thinkingOptionId;
 
-      const effort = () => {
-        const levels = models.find((m) => m.id === model)?.thinkingOptions ?? [];
+      // What a start on this account would ask for, and the model it would ask it of.
+      const roleStart = () => {
         const pinned = profileEffort();
-        const value = pinned || patch.effort || row.effort;
+        const on = models.find((m) => m.id === model);
+        return { value: pinned || patch.effort || row.effort, on, pinned: !!pinned, skip: false };
+      };
+      // The project chat: by the rules of its start. A saved pick names the chat's words.
+      const chatStart = (chat: NonNullable<RoleRow["chat"]>, account: Profile) => {
+        const lead = book.rows.find((r) => r.role === "lead");
+        const words = {
+          provider: row.provider,
+          model: patch.model ?? row.model,
+          effort: patch.effort ?? row.effort,
+          lead: lead ? [lead.provider, lead.model].filter(Boolean).join("/") : row.provider,
+          named: chat.named || !!patch.effort,
+          own: chat.own || !!(patch.model || patch.mode),
+        };
+
+        const bases = Object.fromEntries(book.profiles.map((p) => [p.id, p.base]));
+        const got = chatEffort(words, account, bases);
+        if (!got) return { ...roleStart(), skip: true };
+
+        const on = listedModel(models, got.model);
+        return { value: got.effort, on, pinned: got.profiled, skip: false };
+      };
+      const effort = (): Value => {
+        const start = row.chat && profile ? chatStart(row.chat, profile) : roleStart();
+        const levels = start.on?.thinkingOptions ?? [];
+        const valid = !start.value || !levels.length || levels.some((o) => o.id === start.value);
         return {
-          value,
+          value: start.value,
           options: levels,
-          valid: !levels.length || levels.some((o) => o.id === value),
-          pinned: !!pinned,
+          valid,
+          pinned: start.pinned,
+          skip: start.skip,
         };
       };
       const selectedMode = () => {
@@ -125,8 +159,14 @@ export const roleOptions = resource({
         ),
       );
 
+      // the accounts a start goes to; where it goes to none of them, all
+      const values = (key: keyof (typeof starts)[number]): Value[] => {
+        const every: Value[] = starts.map((s) => s[key]);
+        const picked = every.filter((v) => !v.skip);
+        return picked.length ? picked : every;
+      };
       const field = (key: keyof (typeof starts)[number]): Field => {
-        const all: Value[] = starts.map((s) => s[key]);
+        const all = values(key);
         const first = all[0];
         if (!first) throw Error("Missing account");
 

@@ -6,7 +6,8 @@ import { loadConfig } from "@repo/server/core/config.ts";
 import { tryFlock } from "@repo/server/core/lock.ts";
 import { disk } from "@repo/server/disk.ts";
 import { configLock } from "@repo/shared/config-lock.ts";
-import { pickAccount } from "@repo/src/mission/accounts.ts";
+import { effortHolds } from "@repo/shared/role-defaults.ts";
+import { pickAccount, startAccount } from "@repo/src/mission/accounts.ts";
 import { cfg, hostOf } from "@repo/src/mission/deps.ts";
 import { exits } from "@tinkered/cli/test";
 import { capsule, createScope } from "@tinkered/core";
@@ -20,6 +21,7 @@ import type { Patch, RoleRow, Role } from "@/paseo/roles-contract";
 import { rolesRead, rolesSet } from "@/paseo/roles.server";
 
 import { fakeLink } from "./browser/paseo-side";
+import { portOn } from "./start-port.mjs";
 
 const fileText =
   '{"lead":"mia/opus","doer":"codex/gpt","other":{"count":9007199254740993,"ratio":1.234567890123456789e-8},"thinking":"high","doerModes":["auto-review"]}';
@@ -34,7 +36,11 @@ const catalogue = ["mia", "codex"].map((provider) => ({
   })),
 }));
 
-async function world(env: Record<string, string> = {}, agentProfiles: unknown[] = []) {
+async function world(
+  env: Record<string, string> = {},
+  agentProfiles: unknown[] = [],
+  entries: unknown[] = catalogue,
+) {
   const root = mkdtempSync(tmpdir() + "/role-");
   const file = root + "/settings";
   writeFileSync(file, fileText, { mode: 0o600 });
@@ -44,8 +50,7 @@ async function world(env: Record<string, string> = {}, agentProfiles: unknown[] 
     writeFileSync(dir + "/.lead-mcp.json", JSON.stringify({ roleDefaults }));
   const config = { providers: { mia: { extends: "claude" } }, agentProfiles };
   const fake = fakeLink([], false, {
-    call: async (method) =>
-      method === "getProvidersSnapshot" ? { entries: catalogue } : { config },
+    call: async (method) => (method === "getProvidersSnapshot" ? { entries } : { config }),
   });
   const scope = await createScope({
     capsules: [
@@ -361,7 +366,11 @@ test("a rolling pin on just one account still prevents saving shared effort", as
   expect(w.text()).toBe(before);
 });
 
-const command = capsule({ label: "role-picker", config: { cfg }, exports: { pickAccount } });
+const command = capsule({
+  label: "role-picker",
+  config: { cfg },
+  exports: { pickAccount, startAccount },
+});
 
 // Give each account the most room once. All are available, so the union is the
 // set that can start with this role's settings. Fallback starts use their own.
@@ -526,3 +535,108 @@ test("a provider for doers only is offered for no role; a file that names it say
   });
   expect(w.text()).toBe(wrong);
 });
+
+// The chat's own start on one fake daemon: account.start, effortHolds and the daemon port, as the command runs them.
+type Models = { id: string; aliases?: string[]; isSelectable?: boolean; levels: string[] }[];
+
+const listed = (models: Models) =>
+  models.map(({ levels, ...model }) => ({
+    ...model,
+    thinkingOptions: levels.map((id) => ({ id })),
+  }));
+
+async function chatStarts(file: string, daemon: { profiles: unknown[]; codex: Models }) {
+  const config = loadConfig({ HOME: "/fake" }, file);
+  const bases = { mia: "claude" };
+  const starter = command({ cfg: { ...config, cacheDir: config.home } });
+  const live = await createScope({ capsules: [starter] }).ready;
+  const usage = [{ id: "codex", status: "available", error: "", windows: [] }];
+  const input = { slug: "reporter", usage, now: 1000, bases };
+  const start = live.run(starter.startAccount, { input });
+  await live.close();
+
+  const asked: { thinkingOptionId?: string }[] = [];
+  const port = portOn({
+    fetchWorkspaces: async () => ({ entries: [{ id: "w", workspaceDirectory: "/project" }] }),
+    createAgent: async (request: { thinkingOptionId?: string }) => {
+      asked.push(request);
+      return { id: "chat" };
+    },
+    getDaemonConfig: async () => ({ config: { providers: {}, agentProfiles: daemon.profiles } }),
+    listProviderModels: async () => ({ models: listed(daemon.codex) }),
+  });
+  await port.run({
+    ...effortHolds(config, "reporter", start, false),
+    workspace: "w",
+    title: "chat",
+    labels: { role: "lead" },
+    mode: "auto",
+    prompt: "start",
+    provider: start.provider,
+    thinking: start.thinking,
+  });
+  return asked[0]?.thinkingOptionId ?? "";
+}
+
+const astra = { id: "astra", levels: ["medium", "high", "xhigh"] };
+const named = { reporter: "codex/astra", reporterThinking: "high" };
+const medium = { model: "astra", thinkingOptionId: "medium" };
+
+const starts: [string, object, { model: string; thinkingOptionId?: string }, Models, string][] = [
+  ["a named effort over the profile's", named, medium, [astra], "high"],
+  [
+    "another kind picked for the chat's words",
+    { reporter: "mia/opus", reporterThinking: "xhigh" },
+    medium,
+    [astra],
+    "medium",
+  ],
+  ["another kind picked for the lead's words", { lead: "mia/opus" }, medium, [astra], "medium"],
+  [
+    "the chat's words picked elsewhere keep a level that every kind knows",
+    { reporter: "mia/opus", reporterThinking: "high" },
+    medium,
+    [astra],
+    "high",
+  ],
+  [
+    "a profile that names the model by an alias",
+    { reporter: "codex", reporterThinking: "high" },
+    { model: "best", thinkingOptionId: "medium" },
+    [{ ...astra, aliases: ["best"] }],
+    "high",
+  ],
+  [
+    "a profile model that may not be picked",
+    { reporterThinking: "high" },
+    medium,
+    [{ ...astra, isSelectable: false }],
+    "medium",
+  ],
+  ["a profile with no effort", named, { model: "astra" }, [astra], "high"],
+  ["no effort in the profile, another kind", { lead: "mia/opus" }, { model: "astra" }, [astra], ""],
+];
+
+for (const [what, words, profile, codex, effort] of starts) {
+  test("the page shows the effort a new project chat starts on: " + what, async () => {
+    const profiles = [{ provider: "codex", id: "mission-codex", ...profile }];
+    const opus = {
+      provider: "mia",
+      status: "ready",
+      models: listed([{ id: "opus", levels: ["high"] }]),
+    };
+    const entries = [opus, { provider: "codex", status: "ready", models: listed(codex) }];
+    const w = await world(
+      {},
+      profiles,
+      entries.map((one) => ({ ...one, modes: [{ id: "auto" }] })),
+    );
+    w.support(["reporter", "reporterMode"]);
+    const config = { lead: "codex/astra", rotation: { accounts: ["codex"] }, ...words };
+    writeFileSync(w.file, JSON.stringify(config));
+
+    const page = w.options((await w.read())!, await w.row("reporter"), {}).effort;
+    const asked = await chatStarts(w.file, { profiles, codex });
+    expect({ page: page.value, start: asked }).toEqual({ page: effort, start: effort });
+  });
+}

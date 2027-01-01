@@ -91,6 +91,23 @@ export const profileThinking = (profile: { model?: string; thinkingOptionId?: st
 export const modelOffers = (models: readonly ListedModel[] | undefined, want: string | undefined, effort: string | undefined): boolean =>
   listedModel(models, want)?.thinkingOptions?.some((o) => o?.id === effort) === true;
 
+/** The effort a new project chat starts on, on one account of its rotation, by the rules of the start (account.start and the
+ *  daemon port). chat: its provider, model and effort word, and the lead's word; named: the config or the environment names
+ *  the effort; own: "reporter" or "reporterMode" is set. null: the start does not go to this account. effort "": none is
+ *  asked, so the model's own. profiled: the account profile's effort stands, and no saved one changes it. */
+export function chatEffort(chat: { provider: string; model: string; effort: string; lead: string; named?: boolean; own?: boolean }, account: { id: string; model?: string; thinkingOptionId?: string; models: readonly ListedModel[] }, bases: Bases): { model?: string; effort: string; profiled: boolean } | null {
+  const said = chat.model ? chat.provider + "/" + chat.model : chat.provider;
+  const elsewhere = chatElsewhere({ provider: said, mode: "", thinking: chat.effort, own: chat.own ? ["reporter"] : [] }, account.id, bases) !== "";
+  const words = elsewhere ? chat.lead : said, fit = accountFit(words, account.id, bases);
+  if (!fit) return null;
+  const other = fit === "other" ? { other: true as const } : {};
+  const asked = pickedEffort(chat.effort, other, elsewhere), model = fit === "other" ? undefined : words.split("/").slice(1).join("/") || undefined;
+  const { namedEffort } = effortHolds({ reporterThinking: chat.effort, ...(chat.named ? { reporterThinkingNamed: true as const } : {}) }, "reporter", { thinking: asked, ...other }, false);
+  let profiled = profileThinking(account, model);
+  if (profiled && namedEffort && modelOffers(account.models, model ?? account.model, asked)) profiled = undefined;
+  return { model: model ?? account.model, effort: profiled ?? asked ?? "", profiled: profiled !== undefined };
+}
+
 /** Effort and first mode of a new doer on got; a value given with the command goes before both. port: the daemon it
  *  starts on; home: Mission's own, when that is another one. Each is asked what its account is built on, only when a word is
  *  there; on one daemon an account is of its own kind. said: the words of the config that are not used, and why. The cap
