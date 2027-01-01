@@ -117,6 +117,33 @@ describe("whole commands through the socket, as the bin sends them", () => {
     expect(list).toEqual(await bin(["list"], binEnv("off")));
     d.close();
   }, 60_000);
+  // an install puts the new command and the new plugin in place at two moments (socket protocol 9 to 10)
+  test("a command and a plugin of two versions, each way: the command runs it itself, reads go on, a start does not hang", async () => {
+    buildWorld();
+    const key = "alpha/" + fixtures().missions.alpha[0];
+    // a new command, an older plugin: one that answers its hello with its own number and would take calls
+    const old = join(dir, "older.sock"), heard: string[] = [];
+    const o = createServer((sock) => { sock.setEncoding("utf8"); sock.on("error", () => {}); sock.on("data", (t: string) => { heard.push(t.trim()); sock.write(JSON.stringify({ hello: VERSION - 1, core: "older" }) + "\n"); }); });
+    await new Promise<void>((ok) => o.listen(old, ok));
+    for (const argv of [["road", key], ["ledger", key], ["inbox", key], ["new", "alpha/skew", "a goal"]]) {
+      // each on a world of its own: a start that fails may have written
+      buildWorld();
+      const t = Date.now(), got = await bin(argv, binEnv(old));
+      expect(Date.now() - t, argv[0]).toBeLessThan(15_000);
+      buildWorld();
+      expect(got, argv[0]).toEqual(await bin(argv, binEnv("off")));
+    }
+    // nothing but the hello ever went to it
+    expect(new Set(heard)).toEqual(new Set([JSON.stringify({ hello: VERSION })]));
+    o.close();
+    // an older command, a new plugin: the plugin answers with its own number, which ends the talk on the command's side
+    // (socketPort: another number, no call), and it then runs by itself as above
+    const path = join(dir, "newer.sock"); let asked = 0;
+    const stop = await serveSocket(path, async () => { asked++; return fakePort(STATE, NOW); }, () => {}, async () => { asked++; return 0; });
+    const said = await new Promise<string>((ok) => { const c = connect(path); c.setEncoding("utf8"); c.once("data", (d: string) => { c.destroy(); ok(d); }); c.once("connect", () => c.write(JSON.stringify({ hello: VERSION - 1 }) + "\n")); });
+    expect([JSON.parse(said).hello, asked]).toEqual([VERSION, 0]);
+    stop();
+  }, 60_000);
 });
 
 describe("the socket", () => {
