@@ -1,4 +1,10 @@
-import { coordination, managerUpdate } from "@repo/shared/manager-send.ts";
+import {
+  coordination,
+  goalCheck,
+  goalReports,
+  managerUpdate,
+  standsStill,
+} from "@repo/shared/manager-send.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { expect, test } from "vite-plus/test";
@@ -37,6 +43,71 @@ test("the coordinator's wake shows from Project coordinator, its project beside 
     notes: [{ from: "Project coordinator", meta: "alpha", text }],
   });
   expect((await read(managerUpdate("my.proj-2")))?.from).toBe("Project coordinator");
+});
+
+const T0 = Date.parse("2026-12-31T10:00:00Z");
+const still = { since: T0, legs: ["build", "ship"], why: "it is taken and nobody works on it" };
+const soon = T0 + 15 * 60_000;
+const last = { by: "abc1234", at: T0, text: "proven a\n\nThis comes once." };
+
+/** The words of the goal loop (server/goal-loop.ts), each in its forms. */
+const loop = [
+  {
+    text: goalCheck("alpha/app", still, [], undefined, soon),
+    kind: "goal check",
+    meta: "alpha/app",
+  },
+  {
+    text: goalCheck(
+      "alpha/app",
+      { ...still, mute: ["abc1234", "def5678"] },
+      [{ n: 2, text: "It runs" }],
+      last,
+      soon,
+    ),
+    kind: "goal check",
+    meta: "alpha/app",
+  },
+  {
+    text: goalCheck("alpha/app", { ...still, check: true }, [], last, soon),
+    kind: "goal check",
+    meta: "alpha/app",
+  },
+  {
+    text: goalReports("alpha/app", [
+      { ...last, leg: "build", goals: [{ n: 1 }] },
+      { ...last, leg: "ship", goals: [] },
+    ]),
+    kind: "report",
+    meta: "alpha/app",
+  },
+];
+
+test("the words of the goal loop show from Mission, those to Project chat from Project coordinator", async () => {
+  for (const { text, kind, meta } of loop) {
+    expect(await read(text)).toEqual({
+      kind,
+      from: "Mission",
+      notes: [{ from: "Mission", meta, text }],
+    });
+  }
+  const row = {
+    ...still,
+    key: "my.proj-2/app",
+    each: { build: { said: T0, told: soon }, ship: { said: T0, told: 0 } },
+  };
+  const check = { ...row, check: true as const };
+  for (const first of [row, check]) {
+    const text = standsStill(
+      [first, { ...row, key: "my.proj-2/web", deaf: "it is not listed" }],
+      T0 + 30 * 60_000,
+    );
+    expect(await read(text)).toEqual({
+      kind: "coordination",
+      from: "Project coordinator",
+      notes: [{ from: "Project coordinator", meta: "my.proj-2", text }],
+    });
+  }
 });
 
 test("a lead's coordination shows from that lead, its text without the head line, its flags beside it", async () => {
@@ -103,6 +174,13 @@ test("the human's own text that only looks like them stays theirs", async () => 
     note.replace("for alpha/levuh-r", "for beta/levuh-r"),
     "Coordination from the lead of alpha/muke-zamur is late; please check.\nthanks",
     "Fix the login error.",
+    ...loop.flatMap(({ text: one }) => [
+      "Look: " + one,
+      one + " And fix the login.",
+      one.replace("UTC", "UTC\n"),
+    ]),
+    "Mission goal check for alpha/app. Why did it come?",
+    "Project coordination only. Work stands still.",
   ];
   for (const text of mine) {
     expect({ text, peer: await read(text) }).toEqual({ text, peer: undefined });

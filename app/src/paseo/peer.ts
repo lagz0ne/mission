@@ -94,6 +94,31 @@ const sends: readonly Send[] = [
     said: 1,
     meta: [2],
   },
+  // the three words of the goal loop (server/goal-loop.ts): all of each is its text, its mission or project beside it
+  {
+    shape:
+      /^(Mission goal check for (\S+)\. (?:Doer [\w-]+(?:, [\w-]+)* works and wrote no report|No report and no move|Ready work waits for a check) since [^\n]* When it is fine, answer with a quiet turn\. This comes once for each silence\.)\s*$/,
+    kind: "goal check",
+    from: "Mission",
+    said: 1,
+    meta: [2],
+  },
+  {
+    shape:
+      /^(Mission report for (\S+)\. \d\d:\d\d UTC, doer [^\n]* When it is fine, answer with a quiet turn\.)\s*$/,
+    kind: "report",
+    from: "Mission",
+    said: 1,
+    meta: [2],
+  },
+  {
+    shape:
+      /^(Project coordination only\. Work stands still\. ([^\s/]+)\/\S+: (?:no report and no move|ready work waits for a check) since [^\n]* This comes once for each silence\.)\s*$/,
+    kind: "coordination",
+    from: "Project coordinator",
+    said: 1,
+    meta: [2],
+  },
 ];
 
 /** A peer's call: its sender as Paseo names it; a finished agent's answer, not the note around it. */
