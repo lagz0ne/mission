@@ -1,7 +1,7 @@
 import { checkedRun, keptText, reviewTarget, shippingCount, transition } from "../../shared/review.ts";
 // open, log, close, ledger, leg, road: the commands that read and write one mission's ledger.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { actor, type Ctx, die, lfile, type Mission, scope, split } from "./ctx.ts";
 import { clen, cut, cutChars, groupBy, iso, last, lastLine, mdhm, pad, S, sl, sortBy } from "./jq.ts";
 import { git, notLanded, notLandedLine } from "./landed.ts";
@@ -20,6 +20,8 @@ import { countLine, shortRoad } from "../../shared/road-short.ts";
 import { keepPrint } from "./road-print.ts";
 import { gate, recordOf, whoCalls } from "./who.ts";
 
+/** The real path of a folder, or null where it cannot be told (shared/doer-on.ts). */
+const realPath = (path: string): string | null => { try { return realpathSync(path); } catch { return null; } };
 const resOf = (rc: number): string => (rc === 0 ? "ok" : rc === 124 ? "timeout" : "fail");
 /** One ledger line, with the bytes jq writes (it writes the sign 127 as \u007f). */
 export const jline = (obj: Record<string, unknown>): string => JSON.stringify(obj).replace(/\x7f/g, "\\u007f") + "\n";
@@ -43,7 +45,7 @@ async function runCheck(c: Ctx, m: Mission, stream: string, cmd: string, pk: Pro
     catch (e) { if (x.caller !== "") return { rc: 127, out: "", notRun: `${e instanceof Error ? e.message : String(e)}: so nobody knows whether this check belongs in a box, not run` }; }
   }
   const at = checkAt(m, lines, stream, opening, () => whoCalls(c, m).role === "doer" ? c.agentId : "",
-    id => checkTree(launchStore, c.cfg.ledgerDir, m, id, lines, () => recordOf(c, id), () => pageText(m)),
+    id => checkTree(launchStore, c.cfg.ledgerDir, m, id, lines, () => recordOf(c, id), () => pageText(m), realPath),
     dir => { try { return statSync(dir).isDirectory(); } catch { return false; } }, closedDw);
   if (at.gone) {
     if (!at.fallback) return { rc: 127, out: "", notRun: at.gone };
@@ -117,7 +119,7 @@ async function ladd(c: Ctx, m: Mission, kind: Kind, st: string | undefined, text
   };
   let cur = look(), pk: Proof | "" = "", base = "";
   const opening = kind === "open" ? {
-    checkDir: checkTree(launchStore, c.cfg.ledgerDir, m, checkDoer, readLedger(f), () => recordOf(c, checkDoer), () => pageText(m)),
+    checkDir: checkTree(launchStore, c.cfg.ledgerDir, m, checkDoer, readLedger(f), () => recordOf(c, checkDoer), () => pageText(m), realPath),
     ...(checkDoer ? { checkDoer } : {}),
   } : undefined;
   if (stream !== "-" && chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {

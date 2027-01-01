@@ -1,7 +1,6 @@
 // Which provider for doers only (config "doerOnly", such as Pi) Mission started a doer on, by what it wrote before it asked Paseo for the agent:
 // the place of the doer (shared/crew.ts), or the request of a first doer (shared/first-doer.ts). So it holds from the agent's first
 // breath, before the ledger has the line of its start. The guard of such a provider opens for nobody else (server/pi-guard.ts).
-import { realpathSync } from "node:fs";
 import { pageIds } from "./doer-slots.ts";
 import { crewBook } from "./crew.ts";
 import { firstDoer } from "./first-doer.ts";
@@ -24,9 +23,14 @@ export type CheckFolder = { checkDir: string; checkDoer?: string };
 const cwdOf = (record: unknown): string =>
   (record && typeof record === "object" && "cwd" in record && typeof record.cwd === "string" ? record.cwd : "");
 
-/** One folder on this disk, by its real path. One that does not resolve is not known to be it. */
-function sameFolder(a: string, b: string): boolean {
-  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+/** The real path of a folder on this disk; null where it cannot be told. This file takes no node module: the plugin's
+ *  shared code may not, so each caller gives its own. */
+export type RealPath = (path: string) => string | null;
+
+/** One folder, by its real path. One that does not resolve is not known to be it. */
+function sameFolder(real: RealPath, a: string, b: string): boolean {
+  const at = real(a);
+  return at !== null && at === real(b);
 }
 
 /** Before crew files the page named the first doer, and the ledger named the
@@ -54,7 +58,7 @@ function earlier(m: CheckMission, id: string, lines: readonly Line[], record: un
 /** Resolve a local doer's tree only from its own placement. An empty result
  *  allows a check in the mission folder but cannot attest to a revision. */
 export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: string, lines: readonly Line[],
-  record: () => unknown, page: () => string): string {
+  record: () => unknown, page: () => string, real: RealPath): string {
   if (!id) return m.dir;
   try {
     const places = crewBook(store, dir, m, line => { throw new Error(line); }).read();
@@ -67,7 +71,7 @@ export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: 
     // folder in the record only a first start, with no reason, is taken to. An
     // adoption records no directory even when the agent has its own worktree.
     const said = record(), cwd = cwdOf(said);
-    if (place?.how === "start" && !place.branch && (cwd ? sameFolder(cwd, m.dir) : !place.reason)) return m.dir;
+    if (place?.how === "start" && !place.branch && (cwd ? sameFolder(real, cwd, m.dir) : !place.reason)) return m.dir;
     if (place?.how === "start" && !place.branch && !cwd) return "";
     return earlier(m, id, lines, said, page());
   } catch { return ""; }

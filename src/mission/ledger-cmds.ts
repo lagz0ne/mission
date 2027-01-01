@@ -90,7 +90,7 @@ export const runCheck = operation({
     const r = d.checkRoute.run({ input: { m: input.m, stream: input.stream, cmd: input.cmd, mine: input.mine === true } });
     const m = input.m, lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const at = checkAt(m, lines, input.stream, input.opening, () => d.whoCalls.run({ input: m }).role === "doer" ? d.caller.agentId : "",
-      id => checkTree(h.launchStore, d.cfg.ledgerDir, m, id, lines, () => d.recordOf.run({ input: id }), () => d.pageText.run({ input: m })),
+      id => checkTree(h.launchStore, d.cfg.ledgerDir, m, id, lines, () => d.recordOf.run({ input: id }), () => d.pageText.run({ input: m }), h.realpath),
       dir => (r.kind !== "local" && r.kind !== "box") || h.isDir(dir), input.closedDw);
     if (at.gone) {
       if (!at.fallback) return { rc: 127, out: "", notRun: at.gone, refused: true };
@@ -201,7 +201,7 @@ export const ladd = operation({
     let cur = look(), pk: Proof | "" = "", base = "", offline = "";
     const opening = kind === "open" && !refresh ? {
       checkDir: checkTree(d.host.get().launchStore, d.cfg.ledgerDir, m, checkDoer, d.readLedger.run({ input: f }),
-        () => d.recordOf.run({ input: checkDoer }), () => d.pageText.run({ input: m })),
+        () => d.recordOf.run({ input: checkDoer }), () => d.pageText.run({ input: m }), d.host.get().realpath),
       ...(checkDoer ? { checkDoer } : {}),
     } : undefined;
     if (stream !== "-" && chk !== "" && kind !== "close" && (kind === "open" || chk !== cur)) {
