@@ -646,6 +646,42 @@ for (const place of places) {
     }
   });
 
+  test(`${place}: an end that waited too long for its place raises the mark again, also when it read quiet`, async () => {
+    const w = await lab(place);
+    try {
+      w.daemon.answers = "never";
+      for (let at = 1; at <= 4; at++) await w.turn(`t${at}`, peer, quiet);
+      await w.rest();
+      w.clock.advance(10_000);
+      await expect.poll(w.waits).toBe(true);
+
+      // the human reads it; the four reads have no answer, so no place is free for the next end
+      await w.now({ status: "idle", due: "", at: "" });
+      expect(w.waits()).toBe(false);
+      await w.turn("t5", peer, quiet);
+      await w.rest();
+      w.clock.advance(60_000);
+
+      await expect.poll(w.waits).toBe(true);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: a report that is not Mission's own is told, also when the answer is quiet`, async () => {
+    const w = await lab(place);
+    try {
+      const word =
+        '<paseo-message kind="agent-report" source-agent-title="Design">Done.</paseo-message>';
+      await w.turn("t1", { type: "user_message", text: word }, quiet);
+
+      await expect.poll(w.pushes).toBe(1);
+      expect(w.waits()).toBe(true);
+    } finally {
+      await w.close();
+    }
+  });
+
   test(`${place}: a read that took too long asks for no further page`, async () => {
     const w = await lab(place);
     try {
