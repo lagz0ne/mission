@@ -31,8 +31,12 @@ const run = z.object({ first: z.string(), last: z.string() });
 
 type Run = z.infer<typeof run>;
 
-/** What one read judges: a run, and the last turn that was judged before it, if one was. */
-type Turns = Run & { after?: string };
+/** What one read judges: the run, if a row told of one, and the last turn that was judged before it, if one was. */
+type Turns = Partial<Run> & { after?: string };
+
+/** What a read saw of the chat: its newest turn that does not run now. It is judged with the read, so a read with no
+ *  run to name leaves it as the turn judged last. */
+type Saw = { turn?: string };
 
 const kept = z.object({
   server: z.string(),
@@ -93,7 +97,9 @@ export const quietRun = operation({
   run: ({ rules }, { input }: { input: Read }): "quiet" | "told" | "more" => {
     const { all, turns, whole } = input;
     const last = all.at(-1);
-    if (!last || !all.some((line) => line.turn === turns.last)) return "told";
+    /** Are the run's lines in the chat? With no run to name, there is nothing to look for. */
+    const there = () => !turns.last || all.some((line) => line.turn === turns.last);
+    if (!last || !there()) return "told";
 
     // Every line after the run's last one is judged with it: one that has no turn can still ask, and a turn
     // that began since is not surely quiet. One push too many is fine, one too few is not.
@@ -109,27 +115,30 @@ export const quietRun = operation({
     };
     if (open()) return "told";
 
-    /** Where the run's first line is, its prompt with it: a prompt can come without its turn's id. */
-    const first = () => {
-      const at = lines.findIndex((line) => line.turn === turns.first);
+    /** Where a turn's first line is, its prompt with it: a prompt can come without its turn's id. */
+    const first = (turn?: string) => {
+      const at = lines.findIndex((line) => line.turn === turn);
       const prompt = lines[at - 1];
       return prompt && !prompt.turn && isTimelineTurnTrigger(prompt.item) ? at - 1 : at;
     };
-    /** From the end of the turn judged before, or else of the turn before this run: a line between has no turn of
-     *  its own, and can ask. */
+    /** After the human's last own message: what came before it they had in front of them as they wrote. */
+    const mine = () => {
+      const at = lines.findLastIndex(rules.own);
+      if (at >= 0) return at + 1;
+      return whole ? 0 : -1;
+    };
+    /** From the end of the turn judged before: a line between has no turn of its own, and can ask. While no turn is
+     *  judged, nothing else says where the unread part starts. */
     const start = () => {
-      if (!turns.after) {
-        const own = first();
-        const other = lines.slice(0, Math.max(own, 0)).findLastIndex((line) => !!line.turn);
-        return own < 0 ? own : other + 1;
-      }
+      if (!turns.after) return mine();
 
       const done = lines.findLastIndex((line) => line.turn === turns.after);
       if (done < 0) return -1;
 
       // the run judged before is judged again, unless the chat shows a newer turn that no row told of
       const newer = lines.slice(done + 1).some((line) => !!line.turn);
-      return turns.after === turns.last && !newer ? first() : done + 1;
+      const same = !turns.last || turns.after === turns.last;
+      return same && !newer ? first(turns.first ?? turns.after) : done + 1;
     };
     const from = start();
 
@@ -143,7 +152,9 @@ export const quietRun = operation({
       return turn !== undefined && lines.slice(0, from).some((line) => line.turn !== turn);
     };
     if (!whole && !enough()) return "more";
-    if (from < 0) return "told";
+    // not found, or a message with nothing after it, which says nothing of the run that ended
+    const unknown = () => from < 0 || from === lines.length;
+    if (unknown()) return "told";
 
     const folds = rules.turns(lines);
     const folded = ({ at }: Line) => folds.some(([a, b]) => a <= at && at <= b);
@@ -154,7 +165,7 @@ export const quietRun = operation({
 /** What a row says of its agent. `was`: the mark before it; none: the agent is new here. */
 const rowStep = operation({
   label: "paseo.turnEnds.step",
-  run: (_, { input }: { input: { was?: Pick<Mark, "busy" | "run" | "done">; entry: Entry } }) => {
+  run: (_, { input }: { input: { was?: Pick<Mark, "busy" | "run">; entry: Entry } }) => {
     const { agent } = input.entry;
     const raw: Raw = {
       busy: agent.status === "running",
@@ -167,8 +178,8 @@ const rowStep = operation({
     const was = input.was ?? { busy };
     const starts = busy && !was.busy;
 
-    /** The turns to be judged with this run. While no turn was judged yet, the runs before it are still to be. */
-    const before = () => (starts && input.was?.done ? undefined : input.was?.run);
+    /** The turns to be judged with this run. */
+    const before = () => (starts ? undefined : input.was?.run);
     /** The run's turns with the one that is now; a run that starts has one. */
     const now = (): Run | undefined => {
       const sofar = before();
@@ -309,7 +320,7 @@ export const turnEnds = resource({
           mark.again = false;
           mark.looks += 1;
           // what the human read is judged
-          mark.done = mark.run?.last;
+          mark.done = mark.run?.last ?? mark.done;
         };
         if (was && !now.raw.due) gone();
 
@@ -326,8 +337,7 @@ export const turnEnds = resource({
 
         const how = judged.run({ input: { mark, entry: came.entry, ended } });
         if (how === "none") return;
-        // one push too many is fine: a run nobody saw is told
-        if (how === "told" || !mark.run) return self.tell(mark, mark.looks);
+        if (how === "told") return self.tell(mark, mark.looks);
 
         mark.asked = `${raw.updated} ${raw.at}`;
         mark.reads += 1;
@@ -349,8 +359,10 @@ export const turnEnds = resource({
       /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. */
       look: async (mark: Mark, came: Came, turns: Turns, raw: Raw) => {
         const { ends, lists, looks } = mark;
-        const quiet = await self.timed(came, turns).catch(() => false);
-        if (closing.aborted) return;
+        const saw: Saw = {};
+        const quiet = await self.timed(came, turns, saw).catch(() => false);
+        // an agent that left the list says nothing any more, also when one of its id is listed again
+        if (closing.aborted || marks.get(`${mark.server} ${mark.agent}`) !== mark) return;
 
         mark.reads -= 1;
         if (!mark.reads) mark.owed = false;
@@ -359,15 +371,16 @@ export const turnEnds = resource({
 
         /** What the last run's read leaves: the turn is judged, and a quiet one takes its mark's time. */
         const judgedRun = () => {
+          const judged = turns.last ?? saw.turn ?? mark.done;
           if (!quiet) {
-            mark.done = turns.last;
+            mark.done = judged;
             return;
           }
           mark.quiet = raw.at;
           if (mark.busy || mark.raw?.updated !== raw.updated) return;
 
           mark.seen = raw.updated;
-          mark.done = turns.last;
+          mark.done = judged;
         };
         if (latest) judgedRun();
 
@@ -392,7 +405,7 @@ export const turnEnds = resource({
       },
 
       /** One end's read, in its server's line: its time runs from its start. One that waited too long is told. */
-      timed: async (came: Came, turns: Turns) => {
+      timed: async (came: Came, turns: Turns, saw: Saw) => {
         const { server } = came;
         if (!(await self.place(server))) return false;
 
@@ -400,7 +413,7 @@ export const turnEnds = resource({
         // no further page is asked for once the end was told
         const read: ReadPage = (limit, before) =>
           stop.over ? Promise.reject(new Error("Too late")) : came.read(limit, before);
-        const reading = self.read({ ...came, read }, turns).catch(() => false);
+        const reading = self.read({ ...came, read }, turns, saw).catch(() => false);
         // the place is free once the page asked for is answered, so no more than AT_ONCE are ever out
         const free = () => self.free(server);
         void Promise.race([reading, clock.sleep(stuckFor, closing)]).then(free, free);
@@ -441,14 +454,23 @@ export const turnEnds = resource({
       },
 
       /** The run's lines, from its end back, until they say how it reads. */
-      read: async ({ entry, read }: Came, turns: Turns) => {
+      read: async ({ entry, read }: Came, turns: Turns, saw: Saw) => {
         const lines: Line[] = [];
         const at: { before?: TimelineCursor; epoch?: string } = {};
+        /** Keeps, of the first page, the newest turn that has ended, as the page's own agent says. */
+        const see = ({ agent, entries }: TimelinePage) => {
+          if ("turn" in saw) return;
+
+          const live = agent?.status === "running" ? agent.activeTurn?.turnId : "";
+          const ended = entries.findLast((one) => one.turnId && one.turnId !== live);
+          saw.turn = agent && live !== undefined ? ended?.turnId : undefined;
+        };
         for (let pages = 0; pages < PAGES; pages++) {
           const page = await read(pages ? PAGE : FIRST, at.before);
           at.epoch ??= page.epoch;
           // a rewind between two pages: they are not of one chat any more
           if (page.epoch !== at.epoch) return false;
+          see(page);
 
           lines.unshift(
             ...page.entries.map((one): Line => ({

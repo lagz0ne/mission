@@ -88,9 +88,11 @@ async function lab(
   const now = { status: "idle", due: at && "finished", at, turn: "", asks: 0, minute };
   Object.assign(now, state);
   // how the daemon answers a page: as it has it, not at all, or with an error; `gate`: one wait for each page
+  // `before`: what happens at the daemon before it answers a page
   const daemon: {
     answers: "well" | "never" | "badly";
     reads: number;
+    before?: () => void;
     hold?: Promise<void>;
     gate?: () => Promise<void>;
   } = { answers: "well", reads: 0 };
@@ -117,6 +119,7 @@ async function lab(
       }),
     );
   const page = (limit: number, before = Infinity) => {
+    daemon.before?.();
     const older = chat.filter((line) => line.at < before);
     const shown = older.slice(-limit);
     const cursor = (line?: { at: number }) => (line ? { epoch: "e1", seq: line.at } : null);
@@ -207,6 +210,13 @@ async function lab(
     /** The row as the daemon has it now, told again. */
     retell: async () => {
       const told: Told = { kind: "upsert", entry: entry() };
+      if (far) tell.far(told);
+      else fake.tell(told);
+      await Bun.sleep(5);
+    },
+    /** The agent leaves the list. */
+    leave: async () => {
+      const told: Told = { kind: "remove", id: "lead" };
       if (far) tell.far(told);
       else fake.tell(told);
       await Bun.sleep(5);
@@ -1016,6 +1026,171 @@ for (const place of places) {
   }, 60_000);
 }
 
+/** A turn the daemon runs and ends with no row of it told. */
+function unheard(w: Awaited<ReturnType<typeof lab>>, turn: string, ...items: object[]) {
+  for (const item of items) w.chat.push({ at: w.chat.length + 1, item, turn });
+  w.unsaid({ status: "running", turn, due: "", at: "" });
+  w.unsaid({ status: "idle", turn: "", due: "finished", at: "2027-01-01T01:00:00.000Z" });
+}
+
+/** A turn the agent starts on its own, told as it starts and as it ends; it says nothing new. */
+async function aside(w: Awaited<ReturnType<typeof lab>>, turn: string) {
+  await w.start(turn, [{ ...tool(0), name: "heartbeat", callId: `beat-${turn}` }], true);
+  w.chat.push({ at: w.chat.length + 1, item: quiet, turn });
+  await w.end();
+}
+
+// The cases of the review of 35c3790b, kept by name, and the rule for an agent with no turn judged yet.
+for (const place of places) {
+  test(`${place}: no turn judged yet, a question while no row came is told after the next quiet turn`, async () => {
+    const w = await lab(place);
+    unheard(w, "t1", peer, say("Which key should I use?"));
+
+    await aside(w, "t2");
+    await w.rest();
+
+    expect(w.waits()).toBe(true);
+    await expect.poll(w.pushes).toBe(1);
+
+    // it is judged now: the next quiet turn tells nothing again
+    await aside(w, "t3");
+    await w.rest();
+    expect(w.waits()).toBe(true);
+    expect(w.pushes()).toBe(1);
+    await w.close();
+  });
+
+  test(`${place}: a quiet turn the app never saw working is read, and is not told`, async () => {
+    const w = await lab(place);
+    unheard(w, "t1", { ...tool(0), name: "heartbeat", callId: "beat-t1" }, quiet);
+
+    await w.retell();
+    await w.rest();
+
+    expect(w.daemon.reads).toBeGreaterThan(0);
+    expect(w.waits()).toBeFalsy();
+    expect(w.pushes()).toBe(0);
+    await w.close();
+  });
+
+  test(`${place}: with no turn judged yet, what came before the human's last message is not told`, async () => {
+    const w = await lab(place);
+    unheard(w, "t1", peer, say("Which key should I use?"), human);
+
+    await aside(w, "t2");
+    await w.rest();
+
+    expect(w.waits()).toBeFalsy();
+    expect(w.pushes()).toBe(0);
+    await w.close();
+  });
+
+  test(`${place}: with no turn judged yet, a message of the human with no reply is told`, async () => {
+    const w = await lab(place);
+    unheard(w, "t1", human);
+
+    await w.retell();
+    await w.rest();
+
+    expect(w.waits()).toBe(true);
+    await expect.poll(w.pushes).toBe(1);
+    await w.close();
+  });
+
+  test(`${place}: a turn no row told of stays judged: read by the human, or marked again, it is not told`, async () => {
+    const w = await lab(place);
+    const beat = { ...tool(0), name: "heartbeat", callId: "beat-t1" };
+    unheard(w, "t1", beat, quiet);
+    await w.retell();
+    await w.rest();
+    await w.raise("2027-01-01T01:30:00.000Z");
+    await w.rest();
+    expect([w.waits(), w.pushes()]).toEqual([false, 0]);
+
+    unheard(w, "t2", peer, say("Which key should I use?"));
+    await w.retell();
+    await w.rest();
+    await expect.poll(w.pushes).toBe(1);
+    await w.read();
+    await aside(w, "t3");
+    await w.rest();
+
+    expect([w.waits(), w.pushes()]).toEqual([false, 1]);
+    await w.close();
+  });
+
+  test(`${place}: a question with no turn, after the human read as the agent worked, is told again`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, say("Which key should I use?"));
+    await w.rest();
+    await expect.poll(w.pushes).toBe(1);
+
+    // the row of the next turn comes with the mark off: the human may have read the question
+    await aside(w, "t0");
+    await w.start("t2", [peer]);
+    w.chat.push({ at: w.chat.length + 1, item: quiet, turn: "t2" });
+    await w.end();
+    await w.rest();
+    w.chat.push({ at: w.chat.length + 1, item: say("Which port should I use?") });
+    await w.now({});
+    await w.rest();
+
+    await expect.poll(w.pushes).toBe(2);
+    await w.close();
+  });
+
+  test(`${place}: a turn that runs as the first read is answered is not taken as judged`, async () => {
+    const w = await lab(place);
+    unheard(w, "t1", { ...tool(0), name: "heartbeat", callId: "beat-t1" }, quiet);
+    w.daemon.before = () => {
+      w.daemon.before = undefined;
+      w.chat.push({ at: w.chat.length + 1, item: peer, turn: "t2" });
+      w.unsaid({ status: "running", turn: "t2" });
+    };
+
+    await w.retell();
+    await w.rest();
+    await expect.poll(w.pushes).toBe(1);
+    // its question comes, and its end has no row either
+    w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
+    w.unsaid({ status: "idle", turn: "" });
+    await aside(w, "t3");
+    await w.rest();
+
+    await expect.poll(w.pushes).toBe(2);
+    await w.close();
+  });
+
+  test(`${place}: the first start after a release reads and tells nothing of an agent at rest`, async () => {
+    const chat = [{ at: 1, item: say("Which key should I use?"), turn: "t1" }];
+    const dir = mkdtempSync(tmpdir() + "/quiet-push-");
+    const w = await lab(place, { chat, dir, at: "2027-01-01T00:30:00.000Z" });
+
+    await w.now({});
+    await w.retell();
+    await w.rest();
+
+    expect([w.daemon.reads, w.pushes(), w.waits()]).toEqual([0, 0, true]);
+    await w.close();
+  });
+
+  test(`${place}: a read of an agent that left the list says nothing of the one listed again`, async () => {
+    const w = await lab(place);
+    const held = Promise.withResolvers<void>();
+    w.daemon.hold = held.promise;
+    await w.turn("t1", peer, quiet);
+
+    await w.leave();
+    await w.now({ due: "finished", at: "2027-01-01T01:30:00.000Z" });
+    expect(w.waits()).toBe(true);
+    held.resolve();
+    await w.rest();
+
+    expect(w.waits()).toBe(true);
+    await w.close();
+  });
+}
+
 // One lead, played in many seeded orders (quiet-push): turns that start and end quiet or with a question, a question
 // that comes with no turn, rows that never come, a rename, a read elsewhere, a restart, a list that begins again, and
 // page reads that are slow, fail or come back out of order. Once all reads are in, a question the human has not read
@@ -1064,11 +1239,8 @@ async function world(place: Place, seed: number) {
   /** `asked`: a question the human has not read. `read`: the pushes when they last read. `calm`: only quiet turns
    *  since then. `hidden`: a change whose row has not come. */
   // `loose`: a question with no turn, or a whole turn no row told of, with no turn seen to end since. The app cannot
-  // tell where in the chat the human read, so the next end is judged with it and may be told: one push too many. `worked`: a row of a turn at
-  // work has reached the app. Before that it does not know which run is the last, and tells an end.
-  // `early`: a question with no turn, asked before the app judged any turn. `unheard`: the last start was not
-  // told. `lost`: a whole turn went by unheard after an early question. The app has no turn to judge from then, and
-  // starts at the turn before the run it saw: the question is older (the limit written on the leg).
+  // tell where in the chat the human read, so the next end is judged with it and may be told: one push too many.
+  // `unheard`: the last start was not told.
   const truth = {
     pushed: 0,
     asked: false,
@@ -1077,12 +1249,8 @@ async function world(place: Place, seed: number) {
     turns: 0,
     hidden: false,
     loose: false,
-    worked: false,
   };
-  const old = { judged: false, early: false, unheard: false, lost: false };
-  const saw = () => {
-    truth.worked ||= self.w.has().status === "running";
-  };
+  const old = { unheard: false };
   const pushes = () => truth.pushed + self.w.pushes();
 
   const line = (item: object, turn?: string) =>
@@ -1097,7 +1265,6 @@ async function world(place: Place, seed: number) {
     if (pick(3)) {
       truth.hidden = false;
       await self.w.now(what);
-      saw();
       return true;
     }
     truth.hidden = true;
@@ -1107,7 +1274,6 @@ async function world(place: Place, seed: number) {
   const told = async (row: Promise<unknown>) => {
     truth.hidden = false;
     await row;
-    saw();
   };
   const raised = () => {
     const { due, at } = self.w.has();
@@ -1125,18 +1291,15 @@ async function world(place: Place, seed: number) {
     const { turn } = self.w.has();
 
     line(reply, turn);
-    if (!truth.worked) truth.calm = false;
     if (asks_) question();
 
-    const heard = await change({ status: "idle", turn: "", ...raised() });
+    await change({ status: "idle", turn: "", ...raised() });
     truth.loose = old.unheard;
-    old.lost ||= !heard && old.unheard && old.early;
   };
   const bare = async () => {
     line(asks);
     question();
     truth.loose = true;
-    old.early ||= !old.judged;
     await change(raised());
   };
   const read = async () => {
@@ -1148,7 +1311,6 @@ async function world(place: Place, seed: number) {
 
     const calm = !behind && !truth.loose && self.w.has().status === "idle";
     Object.assign(truth, { asked: false, read: pushes(), calm, hidden: false });
-    Object.assign(old, { early: false, lost: false });
   };
   const restart = async () => {
     const state = self.w.has();
@@ -1160,13 +1322,11 @@ async function world(place: Place, seed: number) {
 
     self.w = await open(state);
     truth.hidden = false;
-    saw();
   };
   const answer = (how: "release" | "fail") => async () => {
     const [held] = gates.splice(pick(gates.length), 1);
     if (how === "fail") truth.calm = false;
     held?.[how]();
-    old.judged = true;
     await Bun.sleep(5);
   };
 
@@ -1212,7 +1372,6 @@ async function world(place: Place, seed: number) {
     for (let turns = 0; turns < 20; turns++) {
       for (const held of gates.splice(0)) {
         held.release();
-        old.judged = true;
       }
 
       await Bun.sleep(15);
@@ -1223,7 +1382,7 @@ async function world(place: Place, seed: number) {
 
   /** What the rule asks of the mark and the pushes once all is read and the agent rests. */
   const broken = () => {
-    if (truth.asked && !old.lost) {
+    if (truth.asked) {
       if (!self.w.waits()) return "a question the human has not read has no mark";
       return pushes() > truth.read ? "" : "a question the human has not read got no push";
     }
@@ -1282,4 +1441,19 @@ for (const place of places) {
     }
     expect(failed).toEqual([]);
   }, 200_000);
+}
+
+// The two orders of the review of 35c3790b: a question of a turn no row told of, with no turn judged before it.
+for (const [place, seed] of [
+  ["home", 6076585],
+  ["a linked host", 2765150],
+] as const) {
+  test(`${place}: the review's order ${seed} keeps the question's mark and push`, async () => {
+    const played = await world(place, seed);
+    try {
+      expect(await played.play(14)).toBe("");
+    } finally {
+      await played.close();
+    }
+  }, 30_000);
 }

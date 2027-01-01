@@ -188,6 +188,8 @@ export const quietRules = resource({
         if (item.type === "user_message" && !item.images?.length) return self.peer(item);
         return { automatic: false, safe: item.type === "reasoning" };
       },
+      /** The human's own prompt, as the chat draws it: "me". */
+      own: ({ item }: Line) => item.type === "user_message" && !peers.of(item),
       fact: (line: Line) => {
         if (line.unsafe || line.phase !== "complete") return { automatic: false, safe: false };
         const fact = known.get(line) ?? self.read(line.item);

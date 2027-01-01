@@ -252,6 +252,8 @@ each case with what is known, so a mended fault shows as a difference: change it
 lead on a real scratch Paseo ends its turns quiet, plain, asking, failing and with a permission. It counts the push notes and reads the Agents page.
 - The server decides when a run ends (`app/src/paseo/turn-end.server.ts`): it reads that run's lines and asks `quietRules`. A quiet end sends no
   push and raises no "waits on you". A run it cannot read, or reads for more than 10 s or 540 lines, is told.
+- While no turn of an agent is judged, the read goes back to the human's last message. Such an agent can be told once for what the human has
+  already read; after that only its new turns are judged.
 - The marks it keeps are in `turn-ends.json`, so a restart does not raise them again. A turn that ends while the app is down shows as waiting.
 - Nothing in this app marks an agent as read. An older mark stays until another Paseo client or the next turn a person starts clears it.
 - The workspace dots keep Paseo's own sum: a quiet end can still show there.
