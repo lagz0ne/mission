@@ -1,5 +1,5 @@
 import { isTimelineTurnTrigger } from "@getpaseo/protocol/timeline-turn";
-import { resource } from "@tinkered/core";
+import { operation, resource } from "@tinkered/core";
 import { z } from "zod/mini";
 
 import type { Entry } from "./bridge.server";
@@ -62,73 +62,91 @@ export const readFor = 10_000;
 /** The file the marks are kept in, so a restart of the app raises none that a quiet end left down. */
 const FILE = "turn-ends.json";
 
+/** What the lines read so far say of a run, up to its end. `whole`: the chat has no older ones. */
+type Read = { all: readonly Line[]; turns: Run; whole: boolean };
+
 /** Does a run read as quiet? `more`: the lines so far do not say. */
-export const quietRun = resource({
+export const quietRun = operation({
   label: "paseo.turnEnds.run",
   depends: { rules: quietRules },
-  factory: ({ rules }) => {
-    const self = {
-      line: (agent: string, entry: TimelinePage["entries"][number]): Line => ({
-        agent,
-        id: String(entry.seqStart),
-        at: entry.seqStart,
-        item: entry.item,
-        phase: "complete",
-        time: entry.timestamp,
-        turn: entry.turnId,
-      }),
+  run: ({ rules }, { input }: { input: Read }): "quiet" | "told" | "more" => {
+    const { all, turns, whole } = input;
+    const end = all.findLastIndex((line) => line.turn === turns.last);
+    const last = all[end];
+    if (!last) return "told";
 
-      /** Where the run's first line is, its prompt with it: a prompt can come without its turn's id. */
-      start: (all: readonly Line[], first: string) => {
-        const at = all.findIndex((line) => line.turn === first);
-        const prompt = all[at - 1];
-        return prompt && !prompt.turn && isTimelineTurnTrigger(prompt.item) ? at - 1 : at;
-      },
+    const lines = [...all.slice(0, end), { ...last, ended: true }];
 
-      /** Is the turn before the run here from its start? A wait that stands is told from a new one by that turn. */
-      prior: (all: readonly Line[], from: number) => {
-        const turn = all[from - 1]?.turn;
-        return turn !== undefined && all.slice(0, from).some((line) => line.turn !== turn);
-      },
+    /** Is the last reply alone for the human? Most ends are, and nothing older has to be read then. */
+    const open = () => {
+      const said = lines.findLast((line) => line.item.type === "assistant_message");
+      if (!said) return false;
 
-      /** The chat up to the run's end; empty: the end is not in it. */
-      upTo: (all: readonly Line[], last: string): Line[] => {
-        const at = all.findLastIndex((line) => line.turn === last);
-        const end = all[at];
-        return end ? [...all.slice(0, at), { ...end, ended: true }] : [];
-      },
-
-      /** Is the last reply alone for the human? Most ends are, and nothing older has to be read then. */
-      open: (lines: readonly Line[]) => {
-        const said = lines.findLast((line) => line.item.type === "assistant_message");
-        if (!said) return false;
-
-        const fact = rules.fact(said);
-        return !fact.safe && !fact.soft;
-      },
-
-      /** Do the lines go back far enough? With a wait in the run, the turn before it too. */
-      enough: (lines: readonly Line[], from: number) => {
-        if (from < 1) return false;
-        const waits = lines.slice(from).some((line) => rules.fact(line).waits?.length);
-        return !waits || self.prior(lines, from);
-      },
-
-      /** What the lines up to the run's end say. `whole`: the chat has no older ones. */
-      read: (all: readonly Line[], run: Run, whole: boolean): "quiet" | "told" | "more" => {
-        const lines = self.upTo(all, run.last);
-        if (lines.length === 0 || self.open(lines)) return "told";
-
-        const from = self.start(lines, run.first);
-        if (!whole && !self.enough(lines, from)) return "more";
-        if (from < 0) return "told";
-
-        const folds = rules.turns(lines);
-        const folded = ({ at }: Line) => folds.some(([a, b]) => a <= at && at <= b);
-        return lines.slice(from).every(folded) ? "quiet" : "told";
-      },
+      const fact = rules.fact(said);
+      return !fact.safe && !fact.soft;
     };
-    return self;
+    if (open()) return "told";
+
+    /** Where the run's first line is, its prompt with it: a prompt can come without its turn's id. */
+    const start = () => {
+      const at = lines.findIndex((line) => line.turn === turns.first);
+      const prompt = lines[at - 1];
+      return prompt && !prompt.turn && isTimelineTurnTrigger(prompt.item) ? at - 1 : at;
+    };
+    const from = start();
+
+    /** Do the lines go back far enough? A wait that stands is told from a new one by the whole turn before it. */
+    const enough = () => {
+      if (from < 1) return false;
+      const waits = lines.slice(from).some((line) => rules.fact(line).waits?.length);
+      if (!waits) return true;
+
+      const turn = lines[from - 1]?.turn;
+      return turn !== undefined && lines.slice(0, from).some((line) => line.turn !== turn);
+    };
+    if (!whole && !enough()) return "more";
+    if (from < 0) return "told";
+
+    const folds = rules.turns(lines);
+    const folded = ({ at }: Line) => folds.some(([a, b]) => a <= at && at <= b);
+    return lines.slice(from).every(folded) ? "quiet" : "told";
+  },
+});
+
+/** What a row changes of its agent's mark. `was`: the mark before it; none: the agent is new here. */
+const rowStep = operation({
+  label: "paseo.turnEnds.step",
+  run: (_, { input }: { input: { was?: Mark; entry: Entry } }) => {
+    const { agent } = input.entry;
+    const raw: Raw = {
+      busy: agent.status === "running",
+      due: agent.requiresAttention ?? false,
+      finished: agent.attentionReason === "finished",
+      at: agent.attentionTimestamp ?? "",
+    };
+    const { busy, due } = raw;
+    const was: Pick<Mark, "busy" | "shown" | "before" | "raw" | "run"> = input.was ?? {
+      busy,
+      shown: due,
+      before: due,
+    };
+    const starts = busy && !was.busy;
+
+    /** The mark before the run. Read elsewhere, at rest or in the middle of a run, it is gone. */
+    const before = () => {
+      // a run that starts clears the mark too, and that is not a read
+      if (starts) return was.shown;
+      const cleared = !due && was.busy === busy && (!busy || was.raw?.due === true);
+      return !cleared && was.before;
+    };
+
+    /** The run's turns with the one that is now; a run that starts has one. */
+    const run = (): Run | undefined => {
+      const sofar = starts ? undefined : was.run;
+      const now = busy ? agent.activeTurn?.turnId : undefined;
+      return now ? { first: sofar?.first ?? now, last: now } : sofar;
+    };
+    return { raw, busy, before: before(), run: run() };
   },
 });
 
@@ -138,8 +156,8 @@ export const quietRun = resource({
  */
 export const turnEnds = resource({
   label: "paseo.turnEnds",
-  depends: { run: quietRun, stateFile, stateWrite, textOf, jsonOf },
-  factory: async ({ run, stateFile, stateWrite, textOf, jsonOf }, { closing, clock }) => {
+  depends: { run: quietRun, step: rowStep, stateFile, stateWrite, textOf, jsonOf },
+  factory: async ({ run, step, stateFile, stateWrite, textOf, jsonOf }, { closing, clock }) => {
     const marks = new Map<string, Mark>();
     const disk = { text: "", writes: Promise.resolve() };
     // one count for all agents: one that left and came back never counts down
@@ -172,73 +190,42 @@ export const turnEnds = resource({
           .catch(() => undefined);
       },
 
-      raw: ({ agent }: Entry): Raw => ({
-        busy: agent.status === "running",
-        due: agent.requiresAttention ?? false,
-        finished: agent.attentionReason === "finished",
-        at: agent.attentionTimestamp ?? "",
-      }),
-
-      /** The mark to show: what Paseo says, but for an end that is quiet or still read. */
-      shown: (mark: Mark, raw: Raw) => {
-        if (!raw.due || !raw.finished) return raw.due;
-        const held = mark.reads > 0 || (raw.at !== "" && raw.at === mark.quiet);
-        return held ? mark.before : true;
-      },
-
-      /** The run's turns with the one that is now; a run that starts has one. */
-      grown: (run: Run | undefined, { agent }: Entry): Run | undefined => {
-        const now = agent.activeTurn?.turnId;
-        return now ? { first: run?.first ?? now, last: now } : run;
-      },
-
       /** A row came: its marks now. The end of a run is read, and `later` gets what it says. */
       take: (came: Came): Marks => {
         const { server, entry } = came;
-        const { agent } = entry;
-        const key = `${server} ${agent.id}`;
-        const raw = self.raw(entry);
-        const fresh = { server, agent: agent.id, quiet: "", reads: 0, told: 0, text: "" };
-        const mark: Mark = marks.get(key) ?? {
-          ...fresh,
-          busy: raw.busy,
-          shown: raw.due,
-          before: raw.due,
-        };
+        const agent = entry.agent.id;
+        const key = `${server} ${agent}`;
+        const was = marks.get(key);
+        const now = step.run({ input: { was, entry } });
+        const fresh = { server, agent, shown: now.raw.due, quiet: "", reads: 0, told: 0, text: "" };
+        const mark: Mark = was ?? { ...fresh, ...now };
         marks.set(key, mark);
 
-        const was = { ...mark };
-        if (raw.busy && !was.busy) Object.assign(mark, { before: mark.shown, run: undefined });
-        if (self.cleared(was, raw)) mark.before = false;
-        if (raw.busy) mark.run = self.grown(mark.run, entry);
-        Object.assign(mark, { busy: raw.busy, raw });
-        if (was.busy && !raw.busy) self.ended(came, mark, raw, was.raw !== undefined);
-
-        self.settle(mark);
-        return self.marks(mark);
+        const ended = mark.busy && !now.busy;
+        const live = mark.raw !== undefined;
+        Object.assign(mark, now);
+        if (ended) self.ended(came, mark, now.raw, live);
+        return self.settle(mark);
       },
 
-      /** Did the human read it elsewhere, at rest or in the middle of a run? A run that starts clears the mark too. */
-      cleared: (was: Mark, raw: Raw) => {
-        if (raw.due || was.busy !== raw.busy) return false;
-        return !raw.busy || was.raw?.due === true;
+      /** The mark as the row shows it from now on: what Paseo says, but for an end that is quiet or still read. */
+      settle: (mark: Mark): Marks => {
+        const { raw, quiet, reads } = mark;
+        if (raw) {
+          const held = raw.finished && (reads > 0 || (raw.at !== "" && raw.at === quiet));
+          mark.shown = raw.due && (held ? mark.before : true);
+        }
+        self.keep(mark);
+        return { attention: mark.shown, ...(mark.told ? { told: mark.told } : {}) };
       },
 
-      /** The mark as the row shows it from now on, kept in the file. */
-      settle: (mark: Mark) => {
-        if (mark.raw) mark.shown = self.shown(mark, mark.raw);
-
-        // an agent at work tells its row many times a second, and its mark stays the same
+      /** An agent at work tells its row many times a second, and its mark stays the same: no write then. */
+      keep: (mark: Mark) => {
         const text = JSON.stringify(kept.parse(mark));
         if (text === mark.text) return;
         mark.text = text;
         self.save();
       },
-
-      marks: (mark: Mark): Marks => ({
-        attention: mark.shown,
-        ...(mark.told ? { told: mark.told } : {}),
-      }),
 
       /** A run ended. One that failed, closed, or waits on a permission is for the human as it is: nothing to read. */
       ended: (came: Came, mark: Mark, raw: Raw, live: boolean) => {
@@ -274,8 +261,7 @@ export const turnEnds = resource({
         else if (mark.told === told) mark.quiet = at;
         // the next run began meanwhile: this end is what stood before it
         if (!quiet && mark.busy && at) mark.before = true;
-        self.settle(mark);
-        came.later(self.marks(mark));
+        came.later(self.settle(mark));
       },
 
       /** The run's lines, from its end back, until they say how it reads. */
@@ -288,9 +274,19 @@ export const turnEnds = resource({
           // a rewind between two pages: they are not of one chat any more
           if (page.epoch !== at.epoch) return false;
 
-          lines.unshift(...page.entries.map((one) => run.line(entry.agent.id, one)));
+          lines.unshift(
+            ...page.entries.map((one): Line => ({
+              agent: entry.agent.id,
+              id: String(one.seqStart),
+              at: one.seqStart,
+              item: one.item,
+              phase: "complete",
+              time: one.timestamp,
+              turn: one.turnId,
+            })),
+          );
           const whole = !page.hasOlder || !page.startCursor;
-          const how = run.read(lines, turns, whole);
+          const how = run.run({ input: { all: lines, turns, whole } });
           if (how !== "more") return how === "quiet";
           at.before = page.startCursor ?? undefined;
         }
