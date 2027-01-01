@@ -8,7 +8,7 @@ import { z } from "zod/mini";
 
 import { configBusy, configOf, configPut, doerOnlyWrong, env } from "@/board/page.server";
 
-import type { EnginesSaved } from "./account-contract";
+import type { AccountEntry, EnginesSaved } from "./account-contract";
 import { accountRows } from "./accounts.server";
 import { link } from "./bridge.server";
 import { paseoApi } from "./contract";
@@ -25,6 +25,8 @@ import {
 } from "./roles-contract";
 
 type Raw = Record<string, unknown>;
+/** A login as the daemon lists it: switched on, ready or not. A role's choices come from the ready ones. */
+type Listed = Profile & Pick<AccountEntry, "status">;
 
 const keys = {
   lead: { model: "lead", effort: "thinking", mode: "mode" },
@@ -50,7 +52,7 @@ export const roleSupport = operation({
 const catalogue = operation({
   label: "roles.catalogue",
   depends: { link, accountRows },
-  run: async ({ link, accountRows }): Promise<Profile[] | null> => {
+  run: async ({ link, accountRows }): Promise<Listed[] | null> => {
     const [snapshot, settings] = await Promise.all([
       link
         .call("getProvidersSnapshot", [{}])
@@ -196,7 +198,7 @@ const roleBook = operation({
   depends: { settings, roleSupport, doerOnlyWrong },
   run: (
     { settings, roleSupport, doerOnlyWrong },
-    { input: { raw, profiles } }: { input: { raw: Raw; profiles: Profile[] } },
+    { input: { raw, profiles } }: { input: { raw: Raw; profiles: Listed[] } },
   ): RoleBook => {
     // one for doers only takes no role here: a doer runs on it when its start names it
     const only = doerOnlyOf(raw.doerOnly).doerOnly ?? {};
@@ -297,7 +299,7 @@ const roleWrite = operation({
   depends: { configOf, configPut, roleBook, updatesFor, roleText, roleImpact, preserve },
   run: async (
     { configOf, configPut, roleBook, updatesFor, roleText, roleImpact, preserve },
-    { input: { profiles, change } }: { input: { profiles: Profile[]; change: RoleChange } },
+    { input: { profiles, change } }: { input: { profiles: Listed[]; change: RoleChange } },
   ) => {
     const { file, text, raw } = configOf.run();
     if (!raw || !text) return failed;

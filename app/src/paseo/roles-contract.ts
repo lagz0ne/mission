@@ -38,7 +38,7 @@ export type RoleRow = {
 
 export type Profile = Pick<
   AccountEntry,
-  "id" | "base" | "label" | "models" | "modes" | "model" | "thinkingOptionId" | "status"
+  "id" | "base" | "label" | "models" | "modes" | "model" | "thinkingOptionId"
 >;
 
 export type RoleBook = {
