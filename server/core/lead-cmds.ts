@@ -1,6 +1,6 @@
 import { selectRole } from "../start-role.ts";
-import { startSays } from "../../shared/role-starts.ts";
-import { ownHome, toolSession } from "../../shared/tool-session.ts";
+import { rowModel, startSays } from "../../shared/role-starts.ts";
+import { isLayer, onlyAssigned, providerOf } from "../../shared/profile.ts";import { ownHome, toolSession } from "../../shared/tool-session.ts";
 import { listedContexts } from "../../shared/agent-context.ts";
 import { BRANCH_SYNC, branchNow, branchSays, notOurs, ownerOf } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE, notedHost } from "../../shared/far-lead.ts";
@@ -143,6 +143,9 @@ async function mtag(c: Ctx, P: PaseoPort, m: Mission, id: string, gen: string, p
 }
 /** Starts a lead as the human and prints its id. */
 async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string, prompt: string, chat = false, placed?: (at: Placed) => void): Promise<void> {
+  // a row that puts the lead on a profile is refused before a workspace is made, as src/mission/lead-cmds.ts does
+  const named = m.s === "reporter" || c.cfg.roleLocks?.model ? "" : rowModel(c.cfg, `${m.p}/${m.s}`, "lead");
+  if (isLayer(named)) die(onlyAssigned(providerOf(named), "lead"));
   const w = await ws(c, P, m);
   const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
   if (prev !== "") labels.prev = prev.slice(0, 7);
@@ -152,7 +155,8 @@ async function spawn(c: Ctx, P: PaseoPort, m: Mission, gen: string, prev: string
   const start = choice?.start ?? leadStart(c.cfg, m.s), mode = choice?.start?.mode ?? await startMode(P, w, start.provider, start.mode);
   if (choice) {
     labels.startLogin = start.provider.split("/")[0] ?? "";
-    c.e("mission: " + startSays("lead", choice.why, start.provider));
+    // a profile takes no lead: the refusal below is all that is said
+    if (!isLayer(start.provider)) c.e("mission: " + startSays("lead", choice.why, start.provider));
   }
   const refused = await startGate({ role: m.s === "reporter" ? "project chat" : "lead", wanted: leadWants(c.cfg, m.s, choice?.row), run: { provider: start.provider, mode },
     on: P.workspacePort ? await P.workspacePort(w).catch(() => P) : P, workspace: w, dir: m.dir });

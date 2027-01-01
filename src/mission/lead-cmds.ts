@@ -1,5 +1,7 @@
 import { rolePick } from "./role-pick.ts";
-import { roleStart, startSays } from "../../shared/role-starts.ts";
+import { roleStart, rowModel, startSays } from "../../shared/role-starts.ts";
+import { isLayer, onlyAssigned, providerOf } from "../../shared/profile.ts";
+import { rowsNow } from "./profile.ts";
 import { ownHome, toolSession } from "../../shared/tool-session.ts";
 import { BRANCH_SYNC, branchNow, type BranchNow, branchSays, notOurs, ONLY_THERE, onlyThere, ownerOf, unseen } from "../../shared/branch.ts";
 import { cameHome, farLines, farSpace, farTrees, HERE } from "../../shared/far-lead.ts";
@@ -275,6 +277,10 @@ export const spawnLead = operation({
   depends: { cfg, host: host.required, paseo: paseo.required, ws, mtag, leadSession, rules, rolePick, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts, first, noteHome },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
+    // a row that puts the lead on a profile is refused before a workspace is made, with that line only (shared/start-gate.ts
+    // refuses whatever else would put one there)
+    const named = m.s === "reporter" || c.roleLocks?.model ? "" : rowModel(rowsNow(c, (path) => h.read(path, true)) ?? c, `${m.p}/${m.s}`, "lead");
+    if (isLayer(named)) throw new Die(onlyAssigned(providerOf(named), "lead"));
     const w = await d.ws.run({ input: m });
     const P = await d.paseo.get().open();
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: "lead", gen };
@@ -315,7 +321,8 @@ export const spawnLead = operation({
     if (account.fallback) h.err(`mission: ${account.why === "" ? "every account is out; " : ""}the lead starts on the fallback ${account.provider}\n`);
     if (choice) {
       labels.startLogin = account.provider.split("/")[0] ?? "";
-      h.err("mission: " + startSays("lead", choice.why, account.provider) + "\n");
+      // a profile takes no lead: the refusal below is all that is said
+      if (!isLayer(account.provider)) h.err("mission: " + startSays("lead", choice.why, account.provider) + "\n");
     }
     const mode = choice?.start?.mode ?? await startMode(T, w, account.provider, account.mode, account.fallback, account.other).catch(noStart);
     const refused = await startGate({ role: m.s === "reporter" ? "project chat" : "lead", wanted: leadWants(c, m.s, choice?.row), run: { provider: account.provider, mode },
@@ -755,7 +762,7 @@ export const hostStart = operation({
       }
       if (choice) {
         labels.startLogin = start.provider.split("/")[0] ?? "";
-        h.err("mission: " + startSays("lead", choice.why, start.provider) + "\n");
+        if (!isLayer(start.provider)) h.err("mission: " + startSays("lead", choice.why, start.provider) + "\n");
       }
       const { provider, thinking, fallback, other } = start, mode = choice?.start?.mode ?? await startMode(T ?? P, w, provider, start.mode, fallback, other).catch(noStart);
       const refused = await startGate({ role: m.s === "reporter" ? "project chat" : "lead", wanted: { ...leadWants(c, m.s, choice?.row), from: P }, run: { provider, mode },
