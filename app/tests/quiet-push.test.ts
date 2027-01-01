@@ -241,7 +241,16 @@ async function lab(
       await self.start(turn, items);
       await self.end();
     },
-    read: () => self.now({ due: "", at: "" }),
+    /** Read elsewhere. Paseo 0.22.3 takes the mark off and leaves the agent's change time (smoke:quiet). */
+    read: async () => {
+      Object.assign(now, { due: "", at: "" });
+      await self.retell();
+    },
+    /** The unread mark raised again at another time, the change time as it was. */
+    raise: async (at: string) => {
+      Object.assign(now, { due: "finished", at });
+      await self.retell();
+    },
     /** What was to come came: no push is on its way. */
     rest: () => Bun.sleep(60),
     close: async () => {
@@ -969,6 +978,19 @@ for (const place of places) {
     });
   }
 
+  test(`${place}: a mark raised again at another time is read again, also with the same change time`, async () => {
+    const w = await lab(place);
+    const slow = Promise.withResolvers<void>();
+    w.daemon.hold = slow.promise;
+    await w.turn("t1", peer, quiet);
+    w.daemon.hold = undefined;
+
+    w.chat.push({ at: w.chat.length + 1, item: asking });
+    await w.raise("2027-01-01T01:30:00.000Z");
+    slow.resolve();
+    await held(w);
+  });
+
   test(`${place}: each need is told wherever it stands, and the agent's own sign-in is not`, async () => {
     const w = await lab(place);
     const count = { turns: 0, pushes: 0 };
@@ -1121,7 +1143,7 @@ async function world(place: Place, seed: number) {
     // read while the app was behind (a row or a read still out), it can show once more: one too many is fine
     const behind = truth.hidden || gates.length > 0;
 
-    await self.w.now({ due: "", at: "" });
+    await self.w.read();
     await self.w.rest();
 
     const calm = !behind && !truth.loose && self.w.has().status === "idle";

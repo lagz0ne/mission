@@ -60,8 +60,8 @@ const keptAll = z.array(kept);
 
 /** What a mark counts while the app runs. `reads`: the reads that are out or wait. `told`: as its row has it; 0:
  *  none. `text`: as last kept. `ends`: how many runs ended. `lists`: how many whole lists came, each with rows
- *  missed before it maybe. `looks`: how often the human read the mark. `asked`: the change of the row that the
- *  last read began with. */
+ *  missed before it maybe. `looks`: how often the human read the mark. `asked`: the change and mark times of the
+ *  row that the last read began with. */
 const counts = { reads: 0, told: 0, text: "", ends: 0, lists: 0, looks: 0, asked: "" };
 
 type Mark = z.infer<typeof kept> & typeof counts & { raw?: Raw; came?: Came; shown?: boolean };
@@ -200,7 +200,8 @@ const rowJudge = operation({
     // A row at rest that no read has called quiet, with no end of it seen: a question may have come with it.
     const open = () => {
       const proven = mark.quiet === raw.at && mark.seen === raw.updated;
-      return raw.due && (!mark.up || mark.again) && !proven && mark.asked !== raw.updated;
+      const asked = mark.asked === `${raw.updated} ${raw.at}`;
+      return raw.due && (!mark.up || mark.again) && !proven && !asked;
     };
     return open() ? "read" : "none";
   },
@@ -328,7 +329,7 @@ export const turnEnds = resource({
         // one push too many is fine: a run nobody saw is told
         if (how === "told" || !mark.run) return self.tell(mark, mark.looks);
 
-        mark.asked = raw.updated;
+        mark.asked = `${raw.updated} ${raw.at}`;
         mark.reads += 1;
         mark.owed = true;
         void self.look(mark, came, { ...mark.run, after: mark.done }, raw);
