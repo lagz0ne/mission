@@ -17,7 +17,9 @@ export interface MissionPort { port: PaseoPort; hosts: Member[]; offline: string
   /** the serverIds of offline: what is on them is not known, also when such a host answers later in the same command */
   missed: string[]; owner: (id: string) => string | undefined; at: (daemon: string) => PaseoPort | undefined;
   /** a host with a lead's token now (server/host-start.ts hostsWithLeads): one with none has no lead of Mission's */
-  tokened: (serverId: string) => boolean; close: () => Promise<void> }
+  tokened: (serverId: string) => boolean; close: () => Promise<void>;
+  /** the name that port.silent gives for the host with this serverId; undefined: that host is not one of this port's */
+  hostOf: (serverId: string) => string | undefined }
 
 /** argv: the command (a start opens the host it goes to). say: the line when the other daemon runs but does not answer.
  *  refused: why the command may not go on with what answered, and nothing more is opened: a command that makes or ends a
@@ -39,9 +41,13 @@ export async function missionPort(cfg: Cfg, otherHome: string, env: Record<strin
     if (daemon === "beside") return d.daemons.beside && hm.active(d.daemons.beside);
     return hm.members.find((m) => m.serverId === daemon)?.port;
   };
-  if (hm.members.length === 0) return { port: withUnopened(hm.active(d.port), hm.offline), hosts: [], offline: hm.offline, missed: hm.missed, owner: d.daemons.owner, at, tokened, close: d.close };
+  const hostOf = (serverId: string): string | undefined => {
+    const i = hm.missed.indexOf(serverId);
+    return hm.members.find((m) => m.serverId === serverId)?.name ?? (i < 0 ? undefined : `host ${hm.offline[i]}`);
+  };
+  if (hm.members.length === 0) return { port: withUnopened(hm.active(d.port), hm.offline), hosts: [], offline: hm.offline, missed: hm.missed, owner: d.daemons.owner, at, tokened, hostOf, close: d.close };
   // a host's agent by its serverId; one of this machine by its daemon
   const many = manyPort(hm.active(d.port), hm.members);
-  return { port: withUnopened(many.port, hm.offline), hosts: hm.members, offline: hm.offline, missed: hm.missed, owner: (id) => { const o = many.owner(id); return o === "home" ? d.daemons.owner(id) : o; }, at, tokened,
+  return { port: withUnopened(many.port, hm.offline), hosts: hm.members, offline: hm.offline, missed: hm.missed, owner: (id) => { const o = many.owner(id); return o === "home" ? d.daemons.owner(id) : o; }, at, tokened, hostOf,
     close: async () => { await hm.close(); await d.close(); } };
 }

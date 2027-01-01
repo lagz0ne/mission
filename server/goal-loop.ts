@@ -143,8 +143,9 @@ export type Deaf = { why: string; until?: number };
  *  hung: the start of the newest turn that did not end and was a silence of its own.
  *  ready, readyUp: of each ready mark ("<leg> <time>") when the lead and when the manager heard of it.
  *  began: when each doer began to work; mute: of each doer the start of the silence that the lead heard of; rest, asked: when each agent at rest stopped, and the last message to it then; given: how many reports are dealt with.
- *  list: when its agents are read again at the latest, to find a turn that does not end. */
-export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number; hung?: number; list?: number }
+ *  list: when its agents are read again at the latest, to find a turn that does not end.
+ *  on: where each builder and lead of it was last listed: "" this machine, a host's serverId, NOWHERE: on no host when all answered. head: its lead as last seen. */
+export interface Told { since: number; lead: number; manager: number; legs: Record<string, number>; out?: number; began: Record<string, number>; mute: Record<string, number>; rest: Record<string, number>; asked: Record<string, number>; work: Record<string, number>; did: Record<string, number>; ready: Record<string, number>; readyUp: Record<string, number>; given: number; hung?: number; list?: number; on?: Record<string, string>; head?: string }
 export const untold = (given = 0): Told => ({ since: 0, lead: 0, manager: 0, legs: {}, began: {}, mute: {}, rest: {}, asked: {}, work: {}, did: {}, ready: {}, readyUp: {}, given });
 /** each: of every leg its last note or change, and when the lead was told of it, 0 for no receipt in this silence; deaf: why the lead can not be reached now. mute: the doers that work and write nothing, each with the start of its silence. ready: the ready marks it tells of.
  *  check: it comes for them alone, not for a silence; only: somebody works on, so it says nothing of work that stands still. */
@@ -294,6 +295,16 @@ function kept(raw: unknown): Saved | null {
       && x.marks.every((m) => typeof m?.key === "string" && num(m.since) && (m.mute === undefined || all(m.mute)) && (m.given === undefined || (Array.isArray(m.given) && num(...m.given))) && (m.words === undefined || (Array.isArray(m.words) && m.words.every((v) => typeof v?.leg === "string" && typeof v.what === "string" && num(v.at)))) && (m.ready === undefined || (Array.isArray(m.ready) && m.ready.every((v) => typeof v === "string")))));
   return ok ? s : null;
 }
+/** An agent that no host had at a look when every host answered. */
+const NOWHERE = "-";
+/** Which silent hosts can hide this agent. was: where it was last listed; never listed: it may be on any of them. A host that is
+ *  not in the port is not named, so nothing waits for it. */
+export function hides(was: string | undefined, silent: readonly string[], hostOf: (serverId: string) => string | undefined): string[] {
+  if (was === undefined) return [...silent];
+  if (was === NOWHERE) return [];
+  if (was === "") return silent.filter((h) => !h.startsWith("host "));
+  return silent.filter((h) => h === hostOf(was));
+}
 /** Paseo closes the chat of an agent that rests for an hour, and opens it for a message: a closed lead or manager can hear. */
 const HEARS = ["idle", "running", "closed"], THERE = [...HEARS, "error", "initializing"];
 
@@ -409,11 +420,24 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
       // kept as the retry of a minute until the agents of this mission were seen: a restart must not wait two hours for a host that was silent
       wait(now + EACH_MS); t.list = now + EACH_MS;
       const doers = rows.filter((a) => a.labels?.role === "doer" && !w.stopped.has(short(a.id))), building = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "");
-      // a host that does not answer: nothing is known of its agents, so nothing is told
-      const silent = new Set<string>();
-      for (const id of new Set(building.map((l) => l.worker))) if (!rows.some((a) => a.id === id)) for (const h of await port.port.silent?.(id) ?? []) silent.add(h);
-      if (!leads.length) for (const h of await port.port.silent?.(who.get(key) ?? "") ?? []) silent.add(h);
+      // a host that does not answer: nothing is known of its agents, so nothing is told. Only the host where a builder or the
+      // lead of this mission was can hide it
+      const silent = new Set<string>(), on: Record<string, string> = {};
+      /** where it is now, kept; else the silent hosts that can hide it */
+      const look1 = async (id: string): Promise<void> => {
+        if (roster.some((a) => a.id === id)) { const at = port.owner(id); if (at !== undefined) on[id] = at === "home" || at === "beside" ? "" : at; return; }
+        const down = await port.port.silent?.(id) ?? [], was = t.on?.[id];
+        if (was !== undefined) on[id] = was;
+        // a mission whose lead was never listed has no id to keep a place for
+        if (!down.length) { if (id) on[id] = NOWHERE; }
+        else for (const h of hides(was, down, (s) => port.hostOf?.(s))) silent.add(h);
+      };
+      const head = lead?.id ?? who.get(key) ?? t.head ?? "";
+      for (const id of new Set(building.map((l) => l.worker))) await look1(id);
+      if (!leads.length) await look1(head);
       else if (lead && !port.at(port.owner(lead.id) ?? "")) silent.add("the host of its lead");
+      else if (lead) await look1(lead.id);
+      Object.assign(t, { on, ...(head ? { head } : {}) });
       if (silent.size) { once("away " + key, `${key} waits: ${[...silent].join(", ")} does not answer`); gone.delete(key); continue; }
       log.delete("away " + key);
       if (lead) { who.set(key, lead.id); gone.delete(key); } else if (!gone.has(key)) gone.set(key, now);

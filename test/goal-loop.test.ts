@@ -27,7 +27,7 @@ function world(before: (w: { lead: Put; doer: Put; two: Put }) => void = () => {
     labels: { role, project: "p", mission }, metadata: { mission: { role, key: "p/" + mission } } });
   const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), two = agent(TWO, "doer"), boss = agent(BOSS, "lead", "reporter");
   const names: Record<string, string> = { [LEAD]: "lead", [DOER]: "doer", [BOSS]: "manager" };
-  const f = { rows: [lead, doer, two, boss], lost: false, chat: new Set<string>(), silent: [] as string[], opens: 0, lists: 0, mode: "on", listed: () => {}, refuse: (_: string): boolean => false, up: true }, sent: { to: string; at: string; text: string; id: string }[] = [], said: string[] = [];
+  const f = { rows: [lead, doer, two, boss], lost: false, chat: new Set<string>(), silent: [] as string[], at: {} as Record<string, string>, opens: 0, lists: 0, mode: "on", listed: () => {}, refuse: (_: string): boolean => false, up: true }, sent: { to: string; at: string; text: string; id: string }[] = [], said: string[] = [];
   const port = { agents: async () => { f.lists++; f.listed(); return structuredClone(f.rows); }, silent: async () => f.silent, messageSeen: async (_: string, one: string) => f.chat.has(one),
     send: async (to: string, text: string, how: { messageId: string; from: string; steer: boolean }) => {
       // no word of the loop breaks into a turn; the word to stop work on a cut leg does (review-watch.test.ts)
@@ -41,7 +41,7 @@ function world(before: (w: { lead: Put; doer: Put; two: Put }) => void = () => {
     } } as unknown as PaseoPort;
   let k: ReturnType<typeof keepMail> | undefined;
   const start = () => (k ??= keepMail({ cfg: () => ({ mediator: f.mode }), ledgerDir: dir, everyMs: 0, now: () => box.now, say: (l) => { said.push(l); },
-    port: async () => { f.opens++; if (!f.up) throw new Error("not ready"); return { port, owner: () => "home", at: () => port, tokened: () => false, close: async () => {} }; } }));
+    port: async () => { f.opens++; if (!f.up) throw new Error("not ready"); return { port, owner: (id: string) => f.at[id] ?? "home", hostOf: (s: string) => "host " + s, at: () => port, tokened: () => false, close: async () => {} }; } }));
   const put = (who: string, role: "lead" | "doer"): Put => (change, by = "paseo-" + who.slice(0, 7)) => {
     const batch = change.kind === "leg" || change.kind === "note" ? transition(lines, legs(lines), { ...change, by, t: iso() }, role, who, () => true, (why) => { throw new Error(why); }, true) : [{ ...change, t: iso(), by }];
     lines.push(...batch);
@@ -344,6 +344,7 @@ test("in the look where work stands still for a manager, that message takes the 
 test("a host that does not answer, of the doer or of the lead: nobody is told and nothing counts as told; one line in the log each time it goes away", async () => {
   for (const [who, line] of [[DOER, "goal loop: p/s waits: host x does not answer"], [LEAD, "goal loop: p/s waits: host x does not answer"]] as const) {
     const w = await taken(), rows = w.f.rows, away = (on: boolean): void => { w.f.rows = on ? rows.filter((a) => a.id !== who) : rows; w.f.silent = on ? ["host x"] : []; };
+    w.f.at = { [LEAD]: "x", [DOER]: "x" };
     away(true);
     await w.run(0, 40);
     expect([w.heard().filter((x) => !x.endsWith("recovery")), w.said.filter((x) => x.startsWith("goal loop"))]).toEqual([[], [line]]);
@@ -355,6 +356,41 @@ test("a host that does not answer, of the doer or of the lead: nobody is told an
     expect(w.heard().filter((x) => x.endsWith("manager"))).toEqual([]);
     away(false); await w.run(81, 110); expect(w.heard().filter((x) => x.endsWith("manager"))).toHaveLength(1);
   }
+});
+
+const waits = (w: World): string[] => w.said.filter((x) => x.includes(" waits: "));
+
+test("only the host where the builder or the lead was can make the mission wait", async () => {
+  for (const who of [DOER, LEAD]) for (const silent of ["host x", "host y"]) {
+    const w = await taken();
+    w.f.at = { [who]: "x" };
+    await w.run(0, 1);
+    w.f.rows = w.f.rows.filter((a) => a.id !== who); w.f.silent = [silent];
+    await w.run(2, 40);
+    // the review watch has its own word on a doer that is gone
+    const loop = w.heard().filter((x) => !x.endsWith("recovery"));
+    expect([who, silent, waits(w), loop.length > 0]).toEqual([who, silent, silent === "host x" ? ["goal loop: p/s waits: host x does not answer"] : [], silent === "host y"]);
+  }
+});
+
+test("a builder that no host had when all answered counts as gone, also after a restart with a host silent", async () => {
+  const w = await taken();
+  w.f.rows = w.f.rows.filter((a) => a.id !== DOER);
+  await w.run(0, 2);
+  w.restart(); w.f.silent = ["host y"];
+  await w.run(3, 40);
+  expect(waits(w)).toEqual([]);
+  // the lead hears it from the review watch, and the manager when nothing moves after that
+  expect(w.heard()).toEqual([at(13) + " lead recovery", at(30) + " manager"]);
+});
+
+test("a mission whose lead no look has seen keeps waiting for a silent host", async () => {
+  const w = await taken();
+  w.f.rows = w.f.rows.filter((a) => a.id !== LEAD);
+  await w.run(0, 1);
+  w.f.silent = ["host y"];
+  await w.run(2, 40);
+  expect([waits(w), w.heard().filter((x) => !x.endsWith("recovery"))]).toEqual([["goal loop: p/s waits: host y does not answer"], []]);
 });
 
 /** Ways in which a lead can not hear, what the manager reads of each, and whether the lead hears once that is over. */
