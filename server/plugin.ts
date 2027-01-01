@@ -227,7 +227,7 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
     if (closed && (born === null || typeof born !== "object" || Reflect.get(born, "runs") !== request.provider)) throw new Error(`mission: ${request.provider} takes only a doer that mission doer start put there (config doerOnly)`);
     // a profile of the login layer opens for its assigned doer only: the tag it got at birth names the profile, which an agent
     // made or moved there by hand does not have. A move off a profile is not asked about here
-    if (isLayer(request.provider)) {
+    if (request.provider && isLayer(request.provider)) {
       const tag: unknown = request.metadata?.mission;
       if (request.labels.role !== "doer" || tag === null || typeof tag !== "object" || Reflect.get(tag, "profile") !== request.provider)
         throw new Error(`mission: ${onlyAssigned(request.provider, request.labels.role === "doer" ? "other doer" : request.labels.role || "other agent")}`);
