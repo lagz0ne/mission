@@ -254,14 +254,17 @@ test("a new ask and a lead's ended turn or new permission tell each device; what
   await expect.poll(() => said().length).toBe(3);
   live.controller(agents).set(lead("running", 1, null, 1));
   await Bun.sleep(50);
-  live.controller(agents).set(lead("error", 1, null, 1));
+  // the failed turn is counted too: one note all the same
+  live.controller(agents).set(lead("error", 1, null, 2));
   await expect.poll(() => said().length).toBe(4);
+  await Bun.sleep(50);
+  expect(said().length).toBe(4);
 
   // It waits on the human in a terminal (mission term): a note; the same terminal again, or none, says nothing.
   const term = { id: "t1", workspace: "w1", name: "For you: sudo apt update" };
-  live.controller(agents).set(lead("error", 1, term, 1));
+  live.controller(agents).set(lead("error", 1, term, 2));
   await expect.poll(() => said().length).toBe(5);
-  live.controller(agents).set(lead("error", 1, { ...term }, 1));
+  live.controller(agents).set(lead("error", 1, { ...term }, 2));
   live.controller(agents).set(lead("error", 1, null, 1));
   await Bun.sleep(50);
   expect(said().length).toBe(5);

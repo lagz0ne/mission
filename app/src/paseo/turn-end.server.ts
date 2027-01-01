@@ -61,6 +61,12 @@ const kept = z.object({
   done: z.optional(z.string()),
   /** when the daemon had last changed the agent, as the row was that `done` is from */
   covered: z.optional(z.string()),
+  /** an unread end that its row alone told, as a failure: `at`, the time of its mark, as it is told once; `turn`, the
+   *  newest one judged or told since. The next read starts after that one; `done` stays before the end until the
+   *  human reads the mark (`read`). */
+  held: z.optional(
+    z.object({ at: z.string(), turn: z.optional(z.string()), read: z.optional(z.boolean()) }),
+  ),
 });
 
 const keptAll = z.array(kept);
@@ -104,7 +110,9 @@ export const quietRun = operation({
     const last = all.at(-1);
     /** Are the run's lines in the chat? With no run to name, there is nothing to look for. */
     const there = () => !turns.last || all.some((line) => line.turn === turns.last);
-    if (!last || !there()) return "told";
+    // they can be further back: a turn that came before the page was read may fill all of it
+    const further = () => (whole ? "told" : "more");
+    if (!last || !there()) return further();
 
     // Every line after the run's last one is judged with it: one that has no turn can still ask, and a turn
     // that began since is not surely quiet. One push too many is fine, one too few is not.
@@ -196,7 +204,7 @@ const rowStep = operation({
 });
 
 /**
- * How a row at rest is judged. `told`: its end is for the human as it is. `read`: its run says. `cover`: nothing is to
+ * How a row at rest is judged. `told`: it is for the human as it is. `read`: its run says. `cover`: nothing is to
  * be told, and what ended is only noted as judged. `none`: nothing to judge. `ended`: a run ended with it.
  */
 const rowJudge = operation({
@@ -207,30 +215,31 @@ const rowJudge = operation({
     const raw = mark.raw;
     if (!raw || mark.busy) return "none";
 
-    // a failure has its own word
-    const failed = agent.status === "error";
     const plain = () =>
       agent.status !== "idle" || !!agent.pendingPermissions?.length || (raw.due && !raw.finished);
-    const end = () => {
-      if (failed) return "cover";
-      return plain() ? "told" : "read";
-    };
-    if (ended) return end();
-
     const asked = () => mark.asked === `${raw.updated} ${raw.at}`;
-    /** No mark: the human read all there was. A change since the turn judged last may hold turns no row told of. */
-    const unseen = () => !!(mark.done || mark.asked) && mark.covered !== raw.updated && !asked();
+    /** No mark: the human read all there was. A change since the turn judged last may hold turns no row told of, and
+     *  what an unread end held back is still to be noted. */
+    const changed = () => !!(mark.done || mark.asked) && mark.covered !== raw.updated;
+    const unseen = () => !asked() && (!!mark.held || changed());
     // A row at rest that no read has called quiet, with no end of it seen: a question may have come with it.
     const open = () => {
       const proven = mark.quiet === raw.at && mark.seen === raw.updated;
       return (!mark.up || mark.again) && !proven && !asked();
     };
+    /** A failure is not read: unread it is told, once for the time of its mark; read, what it ended is noted. */
+    const broken = () => {
+      if (!raw.due) return ended || unseen() ? "cover" : "none";
+      return mark.held?.at === raw.at ? "none" : "told";
+    };
     const later = () => {
-      if (failed || plain()) return "none";
+      if (plain()) return "none";
       if (!raw.due) return unseen() ? "cover" : "none";
       return open() ? "read" : "none";
     };
-    return later();
+    const end = () => (plain() ? "told" : "read");
+    if (agent.status === "error") return broken();
+    return ended ? end() : later();
   },
 });
 
@@ -314,6 +323,8 @@ export const turnEnds = resource({
           seen: "",
           owed: false,
           covered: now.raw.updated,
+          // one that had failed before the app knew the agent was told as it failed: not again
+          held: now.raw.due && entry.agent.status === "error" ? { at: now.raw.at } : undefined,
         };
         const mark: Mark = was ?? { ...fresh, ...counts, busy: now.busy, run: now.run };
         marks.set(key, mark);
@@ -336,6 +347,7 @@ export const turnEnds = resource({
           mark.up = false;
           mark.again = false;
           mark.looks += 1;
+          if (mark.held) mark.held = { ...mark.held, read: true };
         };
         if (was && !now.raw.due) gone();
 
@@ -357,13 +369,19 @@ export const turnEnds = resource({
         const run = mark.run;
         // its end is judged now: a later row at rest does not use it
         mark.run = undefined;
-        if (how === "told") self.tell(mark, mark.looks);
+        if (how === "told") self.rowTold(mark, raw);
 
         mark.asked = `${raw.updated} ${raw.at}`;
         mark.reads += 1;
         mark.owed ||= read;
         const looked = self.look(mark, came, run, raw, read);
         if (!read) mark.noting = looked;
+      },
+
+      /** An end its row alone tells, with no line judged. Unread, the boundary stays before it. */
+      rowTold: (mark: Mark, raw: Raw) => {
+        self.tell(mark, mark.looks);
+        if (raw.due) mark.held = { at: raw.at, turn: mark.held?.turn };
       },
 
       /** An end that is for the human. It stays unread unless they read the mark since; then it says nothing of the
@@ -388,7 +406,7 @@ export const turnEnds = resource({
         const turns = async (): Promise<Turns> => {
           await noted;
           began.order = count.reads += 1;
-          return { ...run, after: mark.done };
+          return { ...run, after: mark.held?.turn ?? mark.done };
         };
         const quiet = await self.timed(came, turns, saw).catch(() => false);
         // an agent that left the list says nothing any more, also when one of its id is listed again
@@ -402,6 +420,12 @@ export const turnEnds = resource({
           if (!saw.turn || began.order < mark.bound) return;
 
           mark.bound = began.order;
+          // until the human reads the mark, an end told by its row alone keeps the boundary before it
+          if (mark.held && !mark.held.read) {
+            mark.held = { at: mark.held.at, turn: saw.turn };
+            return;
+          }
+          mark.held = undefined;
           mark.done = saw.turn;
           mark.covered = raw.updated;
         };

@@ -240,7 +240,8 @@ export const seen = resource({
         const failed = before.status === "running" && lead.status === "error";
         const told = [
           failed ? "The lead stopped on an error." : "",
-          now.told > before.told ? "The lead finished its turn." : "",
+          // a failure has its own word: the end that is told with it says nothing more
+          !failed && now.told > before.told ? "The lead finished its turn." : "",
           lead.asks.length > before.asks ? "The lead waits on your permission." : "",
         ];
         return told
