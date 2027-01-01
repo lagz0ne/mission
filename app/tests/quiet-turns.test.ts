@@ -393,6 +393,40 @@ test("only a no-news opening or a jobs wait can fold without a mark", async () =
   }
 });
 
+for (const [place, marked] of [
+  ["first", (text: string) => answer("<!-- quiet -->\n" + text)],
+  ["last", (text: string) => answer(text + "\n<!-- quiet -->")],
+] as const) {
+  test(`with the mark on the ${place} line, a reply that says to sign in or log in anywhere stays open`, async () => {
+    const { scope, folds } = await setup();
+    try {
+      for (const text of [
+        "Sign in to the host.",
+        "The build waits: on the far host you have to sign in again.",
+        "The token ran out, so log in on the phone.",
+        "All checks passed.\n\n- The old session ended\n- Then **log in** there once more",
+        "The release is ready after you log\nin to the store.",
+        "The deploy stops until someone signs the form and LOG INTO the console.",
+        "I can sign in there after you sign in here.",
+      ]) {
+        expect.soft(folds(peer, marked(text)), text).toBe(false);
+      }
+
+      // words that only look like it
+      for (const text of [
+        "The login screen has its new colour.",
+        "The design in the log is the same.",
+        "Blog inputs are checked.",
+        "I can log in there, and the sync works.",
+      ]) {
+        expect.soft(folds(peer, marked(text)), text).toBe(true);
+      }
+    } finally {
+      await scope.close();
+    }
+  });
+}
+
 test("a quiet mark cannot hide a formatted ask, card or refusal", async () => {
   const { scope, folds } = await setup();
   try {
@@ -477,7 +511,12 @@ test("a short earlier text without a mark passes when the reply that ends the tu
   const marked = answer("<!-- quiet -->\nNothing new.");
   try {
     expect(
-      folds(peer, answer("This writes a new read-only script and doesn't run it yet."), tool("Read"), marked),
+      folds(
+        peer,
+        answer("This writes a new read-only script and doesn't run it yet."),
+        tool("Read"),
+        marked,
+      ),
     ).toBe(true);
     expect(folds(peer, answer("Short update."), marked)).toBe(true);
     for (const earlier of [
@@ -512,12 +551,16 @@ test("a question, wait, card, answers mark, refused permission, human word, huma
     for (const say of [marked, plain]) {
       expect(folds(peer, say("Can you help?")), "question").toBe(false);
       expect(folds(peer, say("Nothing new.\nWAITING: human")), "wait").toBe(false);
-      expect(folds(peer, say("Nothing new.\nWAITING: human for review")), "changed wait").toBe(false);
+      expect(folds(peer, say("Nothing new.\nWAITING: human for review")), "changed wait").toBe(
+        false,
+      );
       expect(folds(peer, say("```ui\nCard(1)\n```")), "card").toBe(false);
       expect(folds(peer, say("Permission denied.")), "refused permission").toBe(false);
     }
 
-    expect(folds(peer, answer("<!-- quiet -->\n<!-- answers: how do i -->\nNothing new."))).toBe(false);
+    expect(folds(peer, answer("<!-- quiet -->\n<!-- answers: how do i -->\nNothing new."))).toBe(
+      false,
+    );
     const word = {
       type: "user_message",
       text: "From the reporter of design (the human's word): Go ahead.",
@@ -527,8 +570,12 @@ test("a question, wait, card, answers mark, refused permission, human word, huma
     }
 
     expect(folds({ type: "user_message", text: "Hi" }, marked("Nothing new."))).toBe(false);
-    expect(folds(peer, { type: "user_message", text: "Stop." }, marked("Nothing new."))).toBe(false);
-    expect(folds(tool("agent_needs_permission"), marked("Nothing new.\nWAITING: human"))).toBe(false);
+    expect(folds(peer, { type: "user_message", text: "Stop." }, marked("Nothing new."))).toBe(
+      false,
+    );
+    expect(folds(tool("agent_needs_permission"), marked("Nothing new.\nWAITING: human"))).toBe(
+      false,
+    );
   } finally {
     await scope.close();
   }

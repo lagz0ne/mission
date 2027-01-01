@@ -25,7 +25,11 @@ const action =
 
 // A marked report can discuss failures or include Markdown. Keep direct asks and rendered cards visible.
 const ask =
-  /(?:^|[.!:]\s+)\s*(?:grant (?:access|permission)|confirm|choose|select|decide|approve|sign in|log in|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
+  /(?:^|[.!:]\s+)\s*(?:grant (?:access|permission)|confirm|choose|select|decide|approve|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
+
+// To sign in is the human's to do, so it counts anywhere in the words, not only where a sentence starts.
+// An agent's word on its own sign-in ("I can sign in now") is a report.
+const signIn = /(?<!\bI (?:can |could |did |will )?)\b(?:sign|log)\s+in(?:to)?\b/i;
 
 const card = /(?:^|\n)\s*(?:\x60{3,}|~{3,})\s*(?:ui|app)\b/i;
 
@@ -103,8 +107,8 @@ export const quietRules = resource({
         // A marked reply keeps the narrow refusal; an unmarked one also blocks the wider pair.
         const held = () =>
           (top.quiet
-            ? [question, ask, refusal, card]
-            : [question, ask, refusal, refusalAny, card]
+            ? [question, ask, signIn, refusal, card]
+            : [question, ask, signIn, refusal, refusalAny, card]
           ).some((rule) => rule.test(plain));
         const safe = routine() && !answers && !held();
         const short = () =>
@@ -125,9 +129,8 @@ export const quietRules = resource({
           return { automatic: false, safe: false };
         }
 
-        const routine = /^(?:message|finished|closed|coordination|needs permission|\d+ notes?)$/.test(
-          from.kind,
-        );
+        const routine =
+          /^(?:message|finished|closed|coordination|needs permission|\d+ notes?)$/.test(from.kind);
         const reporter = from.kind === "question" && from.from.startsWith("reporter of ");
         const human = from.notes.some((n) => n.meta.endsWith(", human") || forwarded.test(n.text));
         return {
