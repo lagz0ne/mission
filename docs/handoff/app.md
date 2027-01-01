@@ -100,7 +100,7 @@ Tell the reporter before the full release check starts and at once with the resu
 | Leg | Branch, commit | State | Next |
 |---|---|---|---|
 | `role-prompts` | `mission-app/role-prompts` `d3ca12e8` | Review passed | Rebase; shows real text once Q82 is installed |
-| `quiet-signin` | none | A quiet reply with "sign in again" in mid-sentence folds. `release-50/review-late.md` | Small mend |
+| `quiet-signin`, `quiet-push` | `m-app-d2` | Built together, not on main | After release 53 is live: rebase, check again, push |
 | `pin-receipt` | `mission-app/pin-receipt` `8cd23a42` | Returned with three findings | Mend inside `ask-flow-build` |
 | `pi-inherited` | `mission-app/pi-inherited` `4d36c668` | Parked, not finished | After release 51. The install needs the human's yes |
 | `term-late-word` | none | Findings are on the leg | Later |
