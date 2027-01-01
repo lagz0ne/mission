@@ -38,8 +38,8 @@ test("the config file it shows is filled in, loads, and shows the defaults as th
     writeFileSync(join(dir, "config.json"), json);
     const cfg = loadConfig({ HOME: "/h", MISSION_CONFIG: join(dir, "config.json") }), plain = loadConfig({ HOME: "/h", MISSION_CONFIG: join(dir, "none.json") });
     expect(cfg.projects).toEqual({ shop: "/h/dev/shop", docs: "/h/dev/docs" });
-    // each other line of the example is a default: with only "projects", the config is the same
-    expect({ ...cfg, projects: {} }).toEqual(plain);
+    // each other line of the example is a default: with only "projects", the config is the same, but for the file read
+    expect({ ...cfg, projects: {} }).toEqual({ ...plain, rowsFile: join(dir, "config.json") });
     for (const k of Object.keys(shown)) expect(Object.keys(cfg)).toContain(k);
     expect(setupPart).toContain("~/.config/mission/config.json");
   } finally { rmSync(dir, { recursive: true, force: true }); }

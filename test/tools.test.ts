@@ -57,7 +57,8 @@ test("there is a tool for each command, and no other", () => {
   // claim, free and who came to the bash CLI after the plugin was done (2026-12-01); mission bin leaves the plugin as it is.
   // worktree (create's spec T1502, MT7, 2026-12-11) likewise: the human or the lead runs it once, at the move
   // lead (lead release) is the human's alone, at a terminal (launch-guards, 12-24)
-  const NO_TOOL = ["claim", "free", "who", "worktree", "lead"];
+  // profile (profile add|remove) is the operator's alone, at a terminal
+  const NO_TOOL = ["claim", "free", "who", "worktree", "lead", "profile"];
   // inbox is the app's alone (src/mission/inbox.ts), with its tool so a lead reads it without its shell (roles-build.3)
   // so is the reviewer's verdict (src/mission/verdict.ts)
   const APP_ONLY = ["inbox", "note", "verdict"];
