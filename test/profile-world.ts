@@ -72,7 +72,8 @@ cat "$d/$1-$2"
     write: (f: (c: any) => void): void => { const c = w.config(); f(c); writeFileSync(file, JSON.stringify(c, null, 2) + "\n"); },
     port: (): PaseoPort => ({
       ...fakePort(state, NOW),
-      providers: async () => ["claude", "codex", "codex-b", ID],
+      // as the daemon port lists them: not one that is turned off
+      providers: async () => ["claude", "codex", "codex-b", ...((w.get().providerSets?.[ID] as { enabled?: boolean } | undefined)?.enabled === false ? [] : [ID])],
       providerBases: async () => ({ "codex-b": "codex", [ID]: "codex" }),
       moveModels: async () => [MODEL, "codex-auto-review", "doer-model", "lead-model", "rev", "claude-opus-5-6"].map((id) => ({ id, names: [], efforts: [] })),
       providerModes: async (ids) => Object.fromEntries(ids.map((id) => [id, ["auto", "auto-review", "plan"]])),

@@ -151,6 +151,77 @@ test("a late refusal leaves the new worktree with its uncommitted file, names it
   expect(doers(w)).toHaveLength(2);
 });
 
+const CHANGED = REFUSED(UNDER_WAY);
+const brokenRow = (w: World) => w.write((c) => { c.roleStarts = { missions: { [KEY]: { doer: {} } } }; });
+// no row and a broken row read the same, so the doer was run and the hook then denied it
+for (const when of ["while the launcher checks", "between the place and the run call"] as const)
+  for (const path of ["the command", "the first doer"] as const)
+    test(`a broken row that comes ${when} starts nothing and keeps no place: ${path}`, async () => {
+      const early = when === "while the launcher checks";
+      const w: World = world({ config: { roleStarts: {} }, ...(early ? { exec: async () => {
+        brokenRow(w);
+        return { code: 0, out: JSON.stringify({ project: "proj", mission: "one", role: "doer", state: "ready", models: [MODEL] }), err: "" };
+      } } : {}) });
+      w.entered();
+      if (path === "the first doer") expect((await w.cli([...FIRST, "--doer-model", PROVIDER])).code).toBe(0);
+      // the second read of the entry is the one before the place is booked
+      let reads = 0;
+      if (!early) w.over.providerEntries = async () => { if (++reads === 2) brokenRow(w); return w.get().providerSets ?? {}; };
+      if (path === "the command") expect((await w.cli([...START, "--model", PROVIDER])).err).toBe(CHANGED);
+      else { await w.keeper().look(); expect((await status(w)).reason.message).toBe(CHANGED.slice("mission: ".length, -1)); }
+      expect(doers(w)).toEqual([]);
+      expect(w.places()).toEqual([]);
+    });
+
+test("with no profile, a broken row that comes during a start changes nothing", async () => {
+  const w = world({ config: { roleStarts: {} } });
+  const agents = w.port().agents;
+  w.over.agents = async (view) => { brokenRow(w); return agents(view); };
+  expect((await w.cli(START)).code).toBe(0);
+  expect(doers(w)).toEqual(["codex/doer-model"]);
+});
+
+/** A mission with its worktree and one doer, then a second; once its worktree is made something goes wrong. */
+const secondAfter = async (wrong: (w: World, made: () => boolean) => void) => {
+  const w = world({ config: { worktrees: { proj: true } } });
+  for (const a of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "start"], ["clone", "-q", "--bare", ".", "../origin.git"], ["remote", "add", "origin", "../origin.git"], ["fetch", "-q", "origin"]])
+    expect(Bun.spawnSync(["git", ...a], { cwd: w.proj }).exitCode).toBe(0);
+  w.entered();
+  expect((await w.cli(["start", KEY])).code).toBe(0);
+  expect((await w.cli(START)).code).toBe(0);
+  const places = w.places(), make = w.port().createWorktree;
+  let tree = "";
+  w.over.createWorktree = async (x) => { const made = await make(x); tree = made.dir; return made; };
+  wrong(w, () => tree !== "");
+  const r = await w.cli([...START, "--second", "the API part"]);
+  expect(r.code).toBe(1);
+  expect(r.err).not.toContain("--model");
+  expect(w.places()).toEqual(places);
+  expect(doers(w)).toHaveLength(1);
+  return { err: r.err, named: `. Its worktree stays: ${tree} on m-one-d2\n` };
+};
+
+test("a late refusal of another line than the profile's names the worktree too", async () => {
+  const { err, named } = await secondAfter((w, made) => { w.over.startsOnce = async () => !made(); });
+  expect(err).toEndWith("the Paseo of this machine cannot promise to start a doer only once: update it" + named);
+});
+
+test("a late refusal of the start gate on a profile names no other model as the way on", async () => {
+  const { err, named } = await secondAfter((w, made) => { w.over.providers = async () => (made() ? ["codex"] : ["codex", ID]); });
+  expect(err).toContain("does not list the login " + ID);
+  expect(err).toEndWith("change the assignment, or start it again" + named);
+});
+
+test("a first doer whose profile is turned off at the start gate is refused for the assignment", async () => {
+  const w = world();
+  w.entered();
+  expect((await w.cli(FIRST)).code).toBe(0);
+  w.over.providers = async () => { w.entered({ ...w.entry, enabled: false }); return ["codex"]; };
+  await w.keeper().look();
+  expect((await status(w)).reason.message).toBe(CHANGED.slice("mission: ".length, -1));
+  expect(w.places()).toEqual([]);
+});
+
 test("remove keeps an entry that took the profile's name while it looked", async () => {
   const w = world({ config: { roleStarts: {} } });
   expect((await add(w)).code).toBe(0);

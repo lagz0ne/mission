@@ -299,14 +299,15 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         if ("no" in go) { say(`${w.key} is blocked: ${go.no.message}`); return F.block(go.no, iso()); }
         if ("wait" in go) return F.wait(go.wait, iso());
         for (const x of go.said) say(`${w.key}: ${x}`);
-        const refused = await startGate({ role: "doer", wanted: go.asked, run: go, on: at.port, workspace: at.lead.workspaceId ?? "", dir: at.lead.cwd ?? c.projects[w.p] ?? "" });
+        // a profile takes no other model: none is named as the way on
+        const refused = await startGate({ role: "doer", wanted: isLayer(go.provider) ? { ...go.asked, ways: { model: "change the assignment, or start it again" } } : go.asked, run: go, on: at.port, workspace: at.lead.workspaceId ?? "", dir: at.lead.cwd ?? c.projects[w.p] ?? "" });
+        // read again right before the place is booked, and right before the run call. What is wrong with a profile is said first
+        const moved = await go.still();
+        if (moved) return blocked(moved);
         if (refused !== "") { say(`${w.key} is blocked: ${refused}`); return F.block({ code: "launch_refused", message: refused }, iso()); }
         chosen = go;
         const home = go.runs || at.far ? "" : ownHome(c, existsSync);
         if (home && !c.self?.length) return F.block({ code: "launch_refused", message: "cannot name the doer's Mission MCP server: set the config word self to the installed command" }, iso());
-        // read again right before the place is booked, and right before the run call
-        const moved = await go.still();
-        if (moved) return blocked(moved);
         const a = F.begin({ serverId: at.serverId, workspaceId: at.lead.workspaceId! }, iso());
         // that its checks run in a box is in the ledger before there is a doer: nothing that is cut can lose it
         if (go.runs) lineOf(c, w, a.agentId, "start", startSays(go));

@@ -728,9 +728,9 @@ export const doerStart = operation({
     const gate = reads ? undefined : await profileGate({ key, fresh, loaded: d.cfg, provider, effort: thinking, named: f.model, far: far !== null, host: onHost, on: daemon, workspace: wsId, dir: there?.dir ?? m.dir, exec: h.exec });
     if (gate && "no" in gate) throw new Die(gate.no.message);
     // asked again right before a place is booked, and right before the run call (src/mission/profile.ts)
-    const stillAssigned = async (left = ""): Promise<void> => {
+    const stillAssigned = async (): Promise<void> => {
       const now = await gate?.still();
-      if (now) throw new Die(now.message + left);
+      if (now) throw new Die(now.message);
     };
     // after the gate: a refusal says its own words only
     for (const line of own?.said ?? []) h.err(`mission: ${line}\n`);
@@ -805,16 +805,21 @@ export const doerStart = operation({
       // a saved pick goes before the command's words, so no word changes it: a place that stays after this refusal (one
       // that Paseo was asked for) has to be given back
       const held = open?.state === "starting" && open.selected ? `this unfinished start keeps ${open.selected.provider}: give its place back (mission doer stop ${key} --id ${open.agentId.slice(0, 7)}), then start again` : "";
-      const refused = await startGate({ role: hand, wanted: { ...meant, ...(held ? { ways: { model: held, mode: held } } : {}) }, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
+      // a profile takes no other model: none is named as the way on
+      const refused = await startGate({ role: hand, wanted: { ...meant, ...(layered ? { ways: { model: "change the assignment, or start it again" } } : {}), ...(held ? { ways: { model: held, mode: held } } : {}) }, run: { provider, mode }, on: await P.workspacePort?.(w) ?? P, workspace: w, dir: tree?.dir ?? there?.dir ?? m.dir });
       // a binding that was withdrawn meanwhile says so, before what the gate read through it
       checkRegistration();
       if (refused !== "") throw new Die(refused);
-      // a worktree that is there by now stays, clean or not, and the refusal names it
-      await stillAssigned(tree ? `. Its worktree stays: ${tree.dir} on ${tree.br}` : "");
+      await stillAssigned();
     } catch (e) {
       const s = book.read().find((y) => y.request === p.request)?.state;
       if (s === "taken" || s === "placed") back();
-      throw e;
+      if (!layered) throw e;
+      // on a profile, whichever line refused: what is wrong with the profile is said in its place, and a worktree that is
+      // there by now stays, clean or not, and is named
+      const now = (await gate?.still())?.message;
+      if (now === undefined && !tree) throw e;
+      throw new Die((now ?? (e instanceof Error ? e.message : String(e))) + (tree ? `. Its worktree stays: ${tree.dir} on ${tree.br}` : ""), e instanceof Die ? e.code : 1);
     }
     const labels: Record<string, string> = { project: m.p, mission: m.s, role: hand, ...(far !== null ? { "paseo.parent-agent-id": far.lead } : {}) };
     if (choice || selected) {
