@@ -174,7 +174,8 @@ test("the registered agent opens only while its mission still has that assignmen
   await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).rejects.toThrow(NO("other doer"));
   w.write((c) => { delete c.roleStarts; });
   await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).rejects.toThrow(NO("other doer"));
-  row(w, PROVIDER);
+  w.write((c) => { c.roleStarts = { missions: { [KEY]: { doer: { model: PROVIDER } } } }; });
+  await expect(h.open(doer.id, ID, doer.labels, doer.metadata)).resolves.toBeUndefined();
   h.stop();
 });
 
