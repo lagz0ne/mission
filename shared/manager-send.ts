@@ -41,8 +41,8 @@ export function managerUpdate(p: string): string {
 }
 
 const hm = (ms: number): string => new Date(ms).toISOString().slice(11, 16) + " UTC", mins = (from: number, now: number): string => `since ${hm(from)} (${Math.round((now - from) / 60_000)} minutes)`;
-/** Words of an agent or of the page inside a wake: one line, short, marked as quoted. */
-const quote = (s: string, n: number): string => { const one = s.replace(/[\s"\p{Cc}\p{Cf}]+/gu, " ").trim(); return `"${one.length > n ? one.slice(0, n).trimEnd() + "…" : one}"`; };
+/** Words of an agent or of the page inside a wake: one line, short, marked as quoted. No sign in them can look like the end of the quote. */
+const quote = (s: string, n: number): string => { const one = s.replace(/[\s"\u{201c}-\u{201f}\u{ab}\u{bb}\u{2033}\u{2036}\u{2ba}\u{2dd}\u{275d}\u{275e}\u{276e}\u{276f}\u{300c}-\u{300f}\u{301d}-\u{301f}\u{ff02}\p{Cc}\p{Cf}]+/gu, " ").trim(); return `"${one.length > n ? one.slice(0, n).trimEnd() + "…" : one}"`; };
 type Still = { since: number; legs: string[]; why: string };
 type Said = { by: string; at: number; text: string };
 /** The leg names that a wake shows: a name of another shape is counted, never repeated. */
