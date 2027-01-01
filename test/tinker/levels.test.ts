@@ -186,6 +186,45 @@ test("a first take of a leg that holds a mark: the doer's task is the leg's word
   expect(lines("one").findLast((l) => l.kind === "leg" && l.leg === "q")).toMatchObject({ text: "leg q", task: "leg q" });
 });
 
+test("a returned leg with no words of its own in this life says it was sent back, and its doer takes it", async () => {
+  const last = (leg: string) => lines("one").findLast((l) => l.kind === "leg" && l.leg === leg)!;
+  const title = "ready for check 1234567 needs fixes";
+  const proven = async (leg: string, stream = leg + ".1"): Promise<void> => {
+    const proof = join(dir, stream + ".proof");
+    await ok("one-doer", ["leg", "proj/one", leg, "now"]);
+    await ok("one-doer", ["open", "proj/one", stream, "build it", "--leg", leg, "--check", `curl -sf file://${proof} >/dev/null`]);
+    writeFileSync(proof, "built");
+    await ok("one-doer", ["close", "proj/one", stream, "built"]);
+    await ok("one-doer", ["leg", "proj/one", leg, "now", "ready for check " + landed]);
+  };
+  const returned = async (leg: string): Promise<void> => {
+    await said("one-lead", ["leg", "proj/one", leg, "done"], leg + ": review the current diff and proof. Include its ready SHA in the done text.");
+    await ok("one-lead", ["leg", "proj/one", leg, "next"]);
+    expect([leg, last(leg).text]).toEqual([leg, "sent back by the lead"]);
+    await ok("one-doer", ["leg", "proj/one", leg, "now"]);
+    expect([leg, last(leg).review, last(leg).text]).toEqual([leg, "building", "sent back by the lead"]);
+  };
+  // no earlier life
+  await ok("one-lead", ["leg", "proj/one", "v", "next", title]);
+  await proven("v");
+  await returned("v");
+  // the words of a cut life do not come back
+  await ok("one-lead", ["leg", "proj/one", "s", "next", "the cancelled work"]);
+  await ok("one-lead", ["leg", "proj/one", "s", "cut"]);
+  await ok("one-lead", ["leg", "proj/one", "s", "next", title]);
+  await proven("s");
+  await returned("s");
+  // nor those of a life that is done
+  await ok("one-lead", ["leg", "proj/one", "u", "next", "the finished work"]);
+  await proven("u");
+  await ok("one-lead", ["leg", "proj/one", "u", "done", "reviewed " + landed]);
+  await ok("one-lead", ["leg", "proj/one", "u", "next", title]);
+  await proven("u", "u.2");
+  expect(last("u").review).toBe("ready");
+  await ok("one-lead", ["leg", "proj/one", "u", "next"]);
+  expect(last("u").text).toBe("sent back by the lead");
+});
+
 test("a solo lead (no doer, no Doer: line) keeps every work write, from its own shell: open, log, close, claim and free on a leg, note, now and done", async () => {
   // create/gym runs solo with build legs, by the human's word: its lead builds itself (the lead, 12-22 06:2x)
   for (const s of ["one-solo", "two-solo"]) {

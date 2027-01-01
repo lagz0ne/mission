@@ -56,11 +56,19 @@ export const latest = (lines: readonly Line[], id: string) =>
   lines.findLast(x => x.kind === "leg" && x.leg === id);
 
 /** The text a leg keeps when none is given. A mark is a doer's report, not what the leg is: kept on a returned
- *  leg it is read as the next report, and the doer can not take the leg. Its last own words go back on it.
- *  A done line keeps the mark: it must name the ready SHA. */
-export const keptText = (lines: readonly Line[], id: string, state: string, text: string): string =>
-  state === "done" || !mark(text) ? text
-    : String(lines.findLast(l => l.kind === "leg" && l.leg === id && !MARKED.test(String(l.text)))?.text ?? text);
+ *  leg it is read as the next report, and the doer can not take the leg. The last own words of its present life
+ *  go back on it, never those of before a cut or a done. A done line on a ready leg keeps the mark, and is refused:
+ *  it must name the SHA. */
+export function keptText(lines: readonly Line[], id: string, state: string, text: string): string {
+  if (!mark(text) || (state === "done" && latest(lines, id)?.review === "ready")) return text;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i]!;
+    if (l.kind !== "leg" || l.leg !== id) continue;
+    if (l.state === "cut" || l.state === "done") break;
+    if (!MARKED.test(String(l.text))) return String(l.text);
+  }
+  return "sent back by the lead";
+}
 /** A line that starts as a mark, with more words or not: readySha reads its SHA. */
 const MARKED = /^(shipping|ready for check) [a-f0-9]{7,64}\b/i;
 
