@@ -7,6 +7,7 @@ import { legs, type Line } from "../server/core/ledger.ts";
 import { tryFlock } from "../server/core/lock.ts";
 import { portOn } from "../server/daemon-port.ts";
 import { keepMail } from "../server/mediator.ts";
+import { markId } from "../server/review-watch.ts";
 import { requestFile, requestIdOf, requestText } from "../shared/move-request.ts";
 import { transition } from "../shared/review.ts";
 import type { PaseoPort, PortAgent } from "../src/mission/types.ts";
@@ -765,4 +766,42 @@ test("a word of the review watch on one leg counts for that leg alone: the other
   expect(free.heard()).toEqual(["10:12 lead recovery", "10:27 lead", "10:42 manager"]);
   expect(free.words()[0]).toContain("Ready or taken: a, b. a: it is ready and has no builder. ");
   expect(free.words()[1]).toContain("Its lead was told at 10:27 UTC and nothing moved");
+});
+
+test("a commit that came back, or a blocker, reaches the lead once, whoever says it: a new turn, a lost answer and a restart make no second word, and a word that did not arrive goes again with the same id", async () => {
+  const brings: Record<string, (w: World) => void> = { commit: (w) => { w.doer(leg("a", "now", "ready for check deadbeef")); }, blocker: (w) => { w.doer(note("a", "blocked: no key for the host")); } };
+  // stop: when the turn ends, at the latest 5 s after a word whose answer is lost; again: when the next one begins
+  const run = async (bring: (w: World) => void, o: { stop: number; again?: number; lost?: boolean }, to = 870): Promise<World> => {
+    const w = await taken(); w.f.lost = o.lost === true;
+    for (let s = 0; s <= to; s += 5) {
+      const on = (s < o.stop && !(o.lost && w.sent.length)) || s >= (o.again ?? Infinity);
+      if (on) w.works(w.agents.doer); else if (w.agents.doer.status === "running") w.rests(w.agents.doer);
+      if (s % 10 === 0) await w.look(s);
+      if (s === 60) bring(w);
+      if (w.f.lost && w.sent.length) { w.f.lost = false; w.restart(); }
+    }
+    return w;
+  };
+  const kind = (w: World): string[] => w.sent.filter((x) => x.to === "lead").map((x) => x.text.split(/[ :]/)[1]!), ids = (w: World): number => new Set(w.sent.filter((x) => x.to === "lead").map((x) => x.id)).size;
+  for (const [what, bring] of Object.entries(brings)) {
+    // the watch says it when the turn ends, of a blocker with the leg that its doer left, then the doer goes on
+    const again = what === "commit" ? 75 : 125;
+    const watch = await run(bring, { stop: 65, again }); expect([what, kind(watch)]).toEqual([what, ["recovery"]]);
+    const lostWatch = await run(bring, { stop: 65, again, lost: true }); expect([what, kind(lostWatch)]).toEqual([what, ["recovery"]]);
+    // the loop says it while the turn runs, then the doer stops
+    const loop = await run(bring, { stop: 200 }); expect([what, kind(loop)[0]]).toEqual([what, "report"]);
+    const lost = await run(bring, { stop: 200, lost: true }), left = what === "blocker" ? ["recovery"] : [];
+    // the doer that left its leg is other news than its blocker
+    expect([what, kind(lost).slice(0, 2 + left.length).sort(), ids(lost)]).toEqual([what, [...left, "report", "report"], 1 + left.length]);
+    // one id for both: Paseo drops the second, also when one of them does not know what the other one sent
+    const id = markId("p/s", [{ leg: "a", what: what === "commit" ? "ready" : "left", at: T0 + 60 * S }]);
+    expect([what, loop.sent[0]!.id, lost.sent[0]!.id]).toEqual([what, id, id]);
+    if (what === "commit") expect(watch.sent[0]!.id).toBe(id);
+  }
+  // Paseo has that id with other words: it counts as told, and nobody says it again
+  const w = await taken(); let asked = 0;
+  w.f.refuse = (to) => { if (to === LEAD) { asked++; throw new Error("agent_request_key_conflict"); } return false; };
+  w.works(w.agents.doer); await w.look(60); w.box.now = T0 + 61 * S; brings.commit!(w); w.rests(w.agents.doer);
+  for (let s = 130; s <= 900; s += 10) await w.look(s);
+  expect(asked).toBe(1);
 });
