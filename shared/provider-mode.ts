@@ -52,19 +52,23 @@ interface ProviderPort {
  *  home's config decides its sandbox. On Claude a word that is not here is Claude's own. */
 const ON_CODEX: Record<string, string> = { auto: "auto-review", "auto-review": "auto-review", "read-only": "read-only", bypassPermissions: "full-access", "full-access": "full-access" };
 const ON_CLAUDE: Record<string, string> = { "auto-review": "auto", "read-only": "plan", "full-access": "bypassPermissions" };
-const BUILT_IN = ["claude", "codex", "opencode", "omp", "pi"];
+const BUILT_IN = ["claude", "codex", "opencode", "omp", "pi", "copilot", "acp"];
+export const onCodex = (mode: string): boolean => Object.hasOwn(ON_CODEX, mode);
+/** The one of two mode words with fewer rights; a word that is not known counts as the fewest. */
+const RANK: Record<string, number> = { plan: 0, "read-only": 0, default: 1, acceptEdits: 2, auto: 3, "auto-review": 3, bypassPermissions: 4, "full-access": 4 };
+export const narrower = (a: string, b: string): string => ((RANK[b] ?? 0) < (RANK[a] ?? 0) ? b : a);
 
 /** An automatic start requests review. Codex calls its default permissions "auto" and review "auto-review".
  *  Resolve profiles on the daemon that owns the workspace. A fallback otherwise keeps its own defaults; other: the account
  *  is of the other kind than the lead's word. Throws when there is no mode to start with. */
 export async function startMode(port: ProviderPort, workspace: string, provider: string, mode: string, fallback = false, other = false): Promise<string | undefined> {
   const moved = fallback || other, login = provider.split("/")[0] ?? "";
-  let family = providerFamily(provider), unread = false;
+  let family = providerFamily(provider), root = rootOf(provider);
   if (!family && (moved || mode === "auto")) {
     const target = workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => port) : port;
     const bases = await target.providerBases?.(workspace).catch(() => undefined);
     family = providerFamily(provider, bases);
-    unread = !bases || Object.keys(bases).length === 0;
+    root = rootOf(provider, bases);
   }
   const way = "Name another model or login with the start (MISSION_LEAD=<login>/<model>), or another mode (MISSION_MODE)";
   if (family === "codex" && (moved || mode === "auto")) {
@@ -73,7 +77,7 @@ export async function startMode(port: ProviderPort, workspace: string, provider:
     return to;
   }
   if (!moved) return mode;
-  if (unread && !family && !BUILT_IN.includes(login)) throw new Error(`what ${login} is built on does not read, so no mode is known for it: not started. ${way}`);
+  if (!family && !BUILT_IN.includes(root)) throw new Error(`what ${login} is built on does not read, so no mode is known for it: not started. ${way}`);
   if (other) return family === "claude" ? ON_CLAUDE[mode] ?? mode : mode;
   return family === "claude" && (mode === "plan" || mode === "read-only") ? "plan" : undefined;
 }

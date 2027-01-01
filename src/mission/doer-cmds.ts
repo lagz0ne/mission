@@ -642,20 +642,20 @@ export const strayClose = operation({
 });
 
 /** The model of a new reviewer: the config's. It never changes kind: on a far host it goes to the lead's account there when that
- *  one is of its kind, else to its own login there when that is of its kind, else no reviewer starts. workspace: the far one. */
+ *  one is of its kind, else to its own login there or another of that kind, else no reviewer starts. home: this machine's port; P and workspace: the far ones. */
 export const reviewerModel = operation({
   label: "doer.reviewerModel",
-  run: async (_, { input: { P, model, lead, workspace = "" } }: Operation.Ctx<{ P: PaseoPort; model: string; lead?: PortAgent; workspace?: string }>): Promise<string> => {
+  run: async (_, { input: { home, P, model, lead, workspace = "" } }: Operation.Ctx<{ home: PaseoPort; P: PaseoPort; model: string; lead?: PortAgent; workspace?: string }>): Promise<string> => {
     if (!lead?.provider || model === "") return model;
     // a daemon that cannot be named fails the start: this machine's list says nothing of the far host's
     const there = await P.workspacePort?.(workspace) ?? P;
     // what this machine's config means by the login, and what the far host's logins are built on
-    const own = await P.providerBases?.().catch(() => undefined), far = await there.providerBases?.().catch(() => undefined);
-    const [account = "", ...name] = model.split("/"), kind = rootOf(account, own);
-    if (rootOf(lead.provider, far) === kind) return `${lead.provider}/${name.join("/")}`;
-    const have = await there.providers?.().catch(() => null);
-    if ((!have || have.includes(account)) && rootOf(account, far) === kind) return model;
-    throw new Die(`no login on the lead's host is known to take the reviewer's model ${model}, and it changes to no other kind: not started. Name one there with --model <login>/<model>`);
+    const own = await home.providerBases?.().catch(() => undefined), far = await there.providerBases?.().catch(() => undefined);
+    const [account = "", ...name] = model.split("/"), kind = rootOf(account, own), have = await there.providers?.().catch(() => null);
+    const takes = (id: string): boolean => (!have || have.includes(id)) && rootOf(id, far) === kind;
+    const login = rootOf(lead.provider, far) === kind ? lead.provider : [account, ...have ?? []].find(takes);
+    if (login === undefined) throw new Die(`no login on the lead's host is known to take the reviewer's model ${model}, and it changes to no other kind: not started. Name one there with --model <login>/<model>`);
+    return `${login}/${name.join("/")}`;
   },
 });
 
@@ -697,7 +697,7 @@ export const doerStart = operation({
     const selected = open?.selected ?? choice?.start;
     if (choice?.why) h.err("mission: " + roleSays(hand, choice.why) + "\n");
     if (reads && !selected && f.model === undefined && word === undefined) throw new Die(`the config names no model for a reviewer (${REVIEWER_WORD}): add it, or give --model <provider/model>`);
-    const provider = selected?.provider ?? f.model ?? (reads ? await d.reviewerModel.run({ input: { P, model: word?.model ?? "", lead, workspace: there?.id } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), cap = d.cfg.doerModes ?? DOER_MODES;
+    const provider = selected?.provider ?? f.model ?? (reads ? await d.reviewerModel.run({ input: { home: await d.paseo.get().open(), P, model: word?.model ?? "", lead, workspace: there?.id } }) : leadsOwn !== "" ? leadsOwn : d.cfg.doer ?? d.cfg.lead), cap = d.cfg.doerModes ?? DOER_MODES;
     const only = d.cfg.doerOnly?.[provider.split("/")[0] ?? ""], shut = only ? doerOnlyRefusal(only, { provider, hand, named: f.model !== undefined, effort: f.effort, mode: f.mode }) : "";
     if (shut !== "") throw new Die(shut);
     if (only && far !== null) throw new Die(`${provider.split("/")[0]} starts only on this machine for now: the lead of ${key} runs on host ${far.name}`);

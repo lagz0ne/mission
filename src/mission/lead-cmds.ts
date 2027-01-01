@@ -312,7 +312,7 @@ export const spawnLead = operation({
     if (account.no) throw new Die(account.no);
     for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
     // a fallback is another account, maybe another harness: it starts on its own defaults
-    if (account.fallback) h.err(`mission: every account is out; the lead starts on the fallback ${account.provider}\n`);
+    if (account.fallback) h.err(`mission: ${account.why === "" ? "every account is out; " : ""}the lead starts on the fallback ${account.provider}\n`);
     if (choice) {
       labels.startLogin = account.provider.split("/")[0] ?? "";
       h.err("mission: " + startSays("lead", choice.why, account.provider) + "\n");
@@ -747,7 +747,7 @@ export const hostStart = operation({
           const account = d.startAccount.run({ input: { slug: m.s, usage, now, limits, have, bases, answered: d.heartbeatAnswers.run({ input: { host: plan.serverId, now } }) } });
           if (account.no) throw new Die(account.no);
           for (const line of [account.said, account.why]) if (line !== "") h.err(`mission: ${line}\n`);
-          if (account.fallback) h.err(`mission: every account is out on host ${name}; the lead starts on the fallback ${account.provider}\n`);
+          if (account.fallback) h.err(`mission: ${account.why === "" ? `every account is out on host ${name}; ` : ""}the lead starts on the fallback ${account.provider}\n`);
           start = account;
         }
       }

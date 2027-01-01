@@ -10,7 +10,7 @@
 import { BEAT_DAY_MS, beatOutMs, REFUSED_WEEK_MS } from "../../shared/beat-pace.ts";
 import { accountWindow, AHEAD_MS, halfRead, keptLimit, limitCounts, limitModel, modelNow, ONE_MODEL, windowCounts } from "../../shared/model-window.ts";
 import { afterLook, fullLimits, keptRead } from "../../shared/full-window.ts";
-import { providerFamily, rootOf, unproven, unprovenSays } from "../../shared/provider-mode.ts";
+import { narrower, onCodex, providerFamily, rootOf, unproven, unprovenSays } from "../../shared/provider-mode.ts";
 import { chatElsewhere, leadStart } from "../../shared/role-defaults.ts";
 import { type Operation, operation } from "@tinkered/core";
 
@@ -368,7 +368,7 @@ export const accountRooms = operation({
 export const pickAccount = operation({
   label: "account.pick",
   depends: { accountRooms, cfg },
-  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true; named?: true }>): { provider: string; why: string; fallback?: true; other?: true; no?: string } => {
+  run: (d, { input }: Operation.Ctx<{ lead: string; model?: string | null; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[]; any?: true; keep?: true }>): { provider: string; why: string; fallback?: true; other?: true; no?: string } => {
     const model = input.model ?? input.lead.split("/").slice(1).join("/");
     const strategy = d.cfg.rotationStrategy?.fallback ?? "configured", rot = d.cfg.rotation;
     if (rot && strategy !== "configured") {
@@ -390,10 +390,10 @@ export const pickAccount = operation({
 
     const own = input.lead.split("/")[0] ?? "", slash = input.lead.indexOf("/");
     // what each account does with the lead word: a model is its own kind's. other: it takes the lead on its own model.
-    // "": not taken, for a kind that does not read takes no model of another account, and a named model changes no kind
+    // "": not taken, for a kind that does not read takes no model of another account. keep: this start changes to no other kind
     const fit = (id: string): "same" | "other" | "" => {
       if (id === own || rootOf(input.lead, input.bases) === rootOf(id, input.bases)) return "same";
-      if (providerFamily(input.lead, input.bases) !== null && providerFamily(id, input.bases) !== null) return input.named ? "" : "other";
+      if (providerFamily(input.lead, input.bases) !== null && providerFamily(id, input.bases) !== null) return input.keep ? "" : "other";
       return slash === -1 ? "same" : "";
     };
     const all = d.accountRooms.run({ input: { model, usage: input.usage, now: input.now, limits: input.limits, have: input.have } });
@@ -404,18 +404,18 @@ export const pickAccount = operation({
     const passed: string[] = [];
     const spare = (): AccountRoom | undefined => (fallback.length === 0 ? undefined
       : d.accountRooms.run({ input: { usage: input.usage, now: input.now, limits: input.limits, have: input.have, ids: fallback } })
-        // a named lead takes a fallback of its own kind only
-        .filter((r) => !input.named || fit(r.id) === "same")
+        // a start that keeps its kind takes a fallback of that kind only
+        .filter((r) => !input.keep || fit(r.id) === "same")
         .find((r) => { const no = !r.out && !input.any && unproven(input.lead, r.id, input); if (no) passed.push(r.id); return !r.out && !no; }));
     const noStart = (): string => (passed.length === 0 ? "" : `${unprovenSays(passed)}: the lead does not start there`);
     // a host with none of the rolling accounts: a fallback it has, else the lead as it is
     if (rooms.length === 0) {
       const one = spare();
-      if (one) return { provider: one.id, why: "", fallback: true };
+      if (one) return { provider: one.id, why: not, fallback: true };
 
       // the lead's own account is not here either: no start, and the words say the way on
-      if (not !== "" && input.have && !input.have.includes(own)) {
-        const no = `${not}; and ${own} is not here: not started. Name another model or login with the start: MISSION_LEAD=<login>/<model>`;
+      if (rot && (input.keep || not !== "") && input.have && !input.have.includes(own)) {
+        const no = `${not === "" ? "" : `${not}; and `}${own} is not here: not started. Name another model or login with the start: MISSION_LEAD=<login>/<model>`;
         return { provider: input.lead, why: no, no };
       }
       return { provider: input.lead, why: [noStart(), not].filter((x) => x !== "").join("; ") };
@@ -438,7 +438,7 @@ export const pickAccount = operation({
 
     // every account out: a fallback
     const one = spare();
-    if (one) return { provider: one.id, why: "", fallback: true };
+    if (one) return { provider: one.id, why: not, fallback: true };
 
     return {
       provider,
@@ -457,10 +457,16 @@ export const startAccount = operation({
   label: "account.start",
   depends: { pickAccount, cfg },
   run: (d, { input: { slug, ...look } }: Operation.Ctx<{ slug: string; usage: PortUsage[] | null; now: number; limits?: Limit[]; have?: string[] | null; bases?: Record<string, string>; answered?: readonly string[] }>): { provider: string; why: string; fallback?: true; other?: true; no?: string; lead: string; mode: string; thinking?: string; said: string } => {
-    // a lead the environment names was named for this start
-    const c = d.cfg, own = leadStart(c, slug), pick = (lead: string) => ({ ...d.pickAccount.run({ input: { ...look, lead, ...(c.leadNamed && lead === c.lead ? { named: true as const } : {}) } }), lead });
-    const first = pick(own.provider), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead);
-    const mode = not !== "" || got.fallback ? c.mode : own.mode, defaults = got.fallback || got.other;
+    const c = d.cfg, own = leadStart(c, slug), narrow = narrower(c.mode, own.mode);
+    // a lead keeps its kind when the environment names it, and when its mode has no equal on Codex
+    const pick = (lead: string, mode: string) => {
+      const byMode = providerFamily(lead, look.bases) === "claude" && !onCodex(mode);
+      const got = d.pickAccount.run({ input: { ...look, lead, ...(byMode || (c.leadNamed && lead === c.lead) ? { keep: true as const } : {}) } });
+      return { ...got, lead, why: byMode && got.why.includes("not taken") ? `${got.why} (mode ${mode} has no equal on Codex)` : got.why };
+    };
+    const first = pick(own.provider, own.mode), not = first.fallback ? "" : chatElsewhere(own, first.provider, look.bases), got = not === "" ? first : pick(c.lead, narrow);
+    // on another account's words, or a fallback, the chat gets no more rights than its own mode
+    const mode = not !== "" || got.fallback ? narrow : own.mode, defaults = got.fallback || got.other;
     const said = [not && not + (got.provider.split("/")[0] ?? ""), got.other ? `${got.provider} is picked for ${got.lead} and is of another kind: it starts on its own model` : ""].filter((x) => x !== "").join("\nmission: ");
     // the chat's effort does not go with it to another kind, unless every kind knows it
     const effort = not !== "" && !["low", "medium", "high"].includes(own.thinking) ? undefined : own.thinking;

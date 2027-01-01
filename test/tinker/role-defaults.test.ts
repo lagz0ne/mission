@@ -168,8 +168,13 @@ test("with a rotation the chat's words go with it to an account of the same kind
   expect(ok(await same.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
   expect(same.last()).toEqual(["claude-b/chat-model", "plan", "medium"]);
 
+  // a chat that may only plan has no equal on Codex: it stays with its kind and gets no more rights
+  const plans = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
+  expect(ok(await plans.app(["reporter", "gamma"])).err).not.toContain("the config's reporter");
+  expect(plans.last()).toEqual(["claude/chat-model", "plan", "medium"]);
+
   // the other kind: as before these words, in the equal mode
-  const other = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
+  const other = world({ ...WORDS, reporterMode: "auto", ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
   const said = ok(await other.app(["reporter", "gamma"]));
   expect(other.last()).toEqual(["codex-b", "auto-review", null]);
   expect(said.err).toContain("mission: codex-b is picked for claude/lead-model and is of another kind: it starts on its own model\n");
@@ -199,7 +204,7 @@ test("with a rotation the chat's words go with it to an account of the same kind
 test("the pick for the lead's words can be another account than the one for the chat's: the line names the one it starts on", async () => {
   // codex-b has the most room, but not for the lead's model
   const later = new Date(NOW + 3_600_000).toISOString(), full = { id: "codex-b", status: "available", error: "", windows: [{ id: "five_hour", usedPct: 10, resetsAt: later }, { id: "weekly_model_opus", usedPct: 100, resetsAt: later }] };
-  const config = { ...WORDS, lead: "claude/claude-opus-5-5", reporter: "claude/claude-sonnet-5-6", ...accounts("claude", "codex-b") };
+  const config = { ...WORDS, reporterMode: "auto", lead: "claude/claude-opus-5-5", reporter: "claude/claude-sonnet-5-6", ...accounts("claude", "codex-b") };
   const line = "mission: the config's reporter and reporterMode are for accounts of the same kind as claude; codex-b, picked for this chat, is not known to be one: it starts by the lead's words, on claude\n";
   for (const at of ["home", "b"] as const) {
     const w = world(config, { usage: [used("claude", 80), full] });
@@ -223,10 +228,14 @@ test("a strategy that keeps to one harness keeps the chat's, not the lead's", as
 });
 
 test("a fallback keeps its own defaults, whatever the chat's words say", async () => {
-  for (const [fallback, mode] of [["codex-b", "auto-review"], ["claude-b", null]] as const) {
-    const w = world({ ...WORDS, rotation: { accounts: ["claude"], switchAt: 95, fallback: [fallback] } }, { usage: [used("claude", 99), used(fallback, 10)] });
+  // a chat that may only plan takes no fallback of the other kind (it waits), and stays planning on its own
+  for (const [words, fallback, got] of [
+    [WORDS, "codex-b", ["claude/chat-model", "plan", "medium"]], [WORDS, "claude-b", ["claude-b", "plan", null]],
+    [{ ...WORDS, reporterMode: "auto" }, "codex-b", ["codex-b", "auto-review", null]], [{ ...WORDS, reporterMode: "auto" }, "claude-b", ["claude-b", null, null]],
+  ] as const) {
+    const w = world({ ...words, rotation: { accounts: ["claude"], switchAt: 95, fallback: [fallback] } }, { usage: [used("claude", 99), used(fallback, 10)] });
     ok(await w.app(["reporter", "gamma"]));
-    expect(w.last()).toEqual([fallback, mode, null]);
+    expect([fallback, w.last()]).toEqual([fallback, [...got]]);
   }
 });
 
@@ -237,7 +246,7 @@ test("on a linked host: a lead takes the lead's words, a project chat its own", 
   const c = world(WORDS);
   ok(await c.app(["start", "gamma/reporter", "--host", "hostb"]));
   expect(c.last("b")).toEqual(["claude/chat-model", "plan", "medium"]);
-  const r = world({ ...WORDS, ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
+  const r = world({ ...WORDS, reporterMode: "auto", ...accounts("claude", "codex-b") }, { usage: [used("claude", 80), used("codex-b", 10)] });
   expect(ok(await r.app(["start", "gamma/reporter", "--host", "hostb"])).err).toContain("codex-b, picked for this chat, is not known to be one");
   expect(r.last("b")).toEqual(["codex-b", "auto-review", null]);
   const same = world({ ...WORDS, ...accounts("claude", "claude-b") }, { usage: [used("claude", 80), used("claude-b", 10)] });

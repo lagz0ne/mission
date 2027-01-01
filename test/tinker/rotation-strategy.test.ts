@@ -13,7 +13,7 @@ import { cfg } from "../../src/mission/deps.ts";
 import type { Config, PaseoPort, PortAgent, PortUsage } from "../../src/mission/types.ts";
 
 const NOW = Date.parse("2026-12-24T09:00:00Z");
-const pick = operation({ label: "test.pick", depends: { pickAccount }, run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[]; now: number; bases?: Record<string, string>; have?: string[]; named?: true } }) => pickAccount.run({ input }) });
+const pick = operation({ label: "test.pick", depends: { pickAccount }, run: ({ pickAccount }, { input }: { input: { lead: string; usage: PortUsage[]; now: number; bases?: Record<string, string>; have?: string[]; keep?: true } }) => pickAccount.run({ input }) });
 const probe = capsule({ label: "strategy-probe", config: { cfg }, exports: { pick } });
 const base: Config = { projects: {}, ledgerDir: "/l", lead: "claude/opus", mode: "", thinking: "", reporterThinking: "", ctxMax: 1,
   checkTimeout: "1", checkTimeoutRun: "1", home: "/h", paseoHome: "/p", claudeHome: "/c", cacheDir: "/k", worktrees: {} };
@@ -139,7 +139,7 @@ test("a lead that may only go to its own kind is shown as waiting while another 
   expect(d.waits.at(-1)).toEqual({ "p/m": "unknown" });
 });
 
-async function asked(input: { lead: string; usage: PortUsage[]; bases?: Record<string, string>; have?: string[]; named?: true }) {
+async function asked(input: { lead: string; usage: PortUsage[]; bases?: Record<string, string>; have?: string[]; keep?: true }) {
   const p = probe({ cfg: { ...base, rotation } });
   const live = await createScope({ capsules: [exits({ file: process.env.TINKER_EXITS }), p] }).ready;
   const out = await live.run(p.pick, { input: { ...input, now: NOW } });
@@ -156,8 +156,8 @@ test("no account that takes the lead's model and none of its own: no start, and 
 
 test("a named model changes to no other kind: a fallback of its own kind, else it waits", async () => {
   const usage = (spare: number) => use({ claude: 99, work: 99, gpt: 5, "gpt-2": 5, spare });
-  expect(await asked({ lead: "claude/opus", usage: usage(5), bases: BASES, named: true })).toEqual({ provider: "spare", why: "", fallback: true });
-  const waits = await asked({ lead: "claude/opus", usage: usage(99), bases: BASES, named: true });
+  expect(await asked({ lead: "claude/opus", usage: usage(5), bases: BASES, keep: true })).toEqual({ provider: "spare", why: "not taken for claude/opus, as not known to be of its kind: gpt", fallback: true });
+  const waits = await asked({ lead: "claude/opus", usage: usage(99), bases: BASES, keep: true });
   expect(waits.provider.endsWith("/opus") && ["claude/opus", "work/opus"].includes(waits.provider)).toBe(true);
   expect(waits.why).toContain("not taken for claude/opus, as not known to be of its kind: gpt");
 });
