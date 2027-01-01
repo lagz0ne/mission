@@ -236,6 +236,18 @@ Check `$cache/m-parts-two-$sha/gate-*/run.log` and each part’s `output.log`. A
 Home takes over if the peer is busy or unreachable. A peer test failure stays red even if home passes.
 For a peer trial only, replace the last argument with `--trial`. It runs static, server and browser shard 1 only.
 
+**What a restart of the app does to work in flight.** `bun run smoke:overlap` at the root (about 6 minutes, after `bun run build` and the
+client and server builds in `app/`; `MISSION_DAEMON_SERVER` names a folder with the pinned Paseo server). It cuts real sends, answers and
+plugin calls at known frames and stops the built server by SIGTERM and SIGKILL, in a network namespace with no way out. It compares
+each case with what is known, so a mended fault shows as a difference: change its `want` with the mend. Known on 1 January:
+- Nothing came twice by itself. A plugin's plain call has no id, so a second press after a lost answer runs it twice.
+- SIGTERM waits for calls already on their way to Paseo. With a Paseo that does not answer it waited past 25 s.
+- A message pressed while the app stops is not delivered. The chat says so and keeps Send again.
+- An answer can stay half done: on the leg, and the lead not told. Only the opened question says so; **Try again** mends it.
+- An answer pressed with the link down does not wait for it. `answer.ts` and `question-stands.ts` ask `bridge.api.fault.is`
+  about a fault of `board.api`, which is always no.
+- A plugin's watch ends at a restart and is not opened again by the relay.
+
 **Live sweep.** From `$cache/m-live-checks/app/` use the read-only relay. Leave `YCLIENT` unset. Never use `--direct` or exercise a live write.
 `EXPECTED_BUILD="$build" flock "$cache/m-browser.lock" timeout -k 10 300 bun scripts/check-49.ts`
 Set `build` to the expected stamp. If no bench file names the address, set `SWEEP_URL` from the port that the MainPID of `mission-app` listens on. Never print it. Both widths check Accounts and pick a linked server for a subscription, then close before adding. Keep pictures private.
