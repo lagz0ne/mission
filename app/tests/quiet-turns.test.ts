@@ -6,6 +6,8 @@ import { expect, test } from "vite-plus/test";
 import type { Line } from "@/paseo/feed";
 import { foldQuiet, quietRules } from "@/paseo/quiet";
 
+import { needs, own, stands } from "./quiet-needs";
+
 const peer = { type: "user_message", text: "(from the lead of design) Preview ready." };
 const answer = (text: string) => ({ type: "assistant_message", text });
 
@@ -430,6 +432,22 @@ for (const [place, marked] of [
     }
   });
 }
+
+test("each need is open wherever it stands, and the agent's own sign-in is quiet there", async () => {
+  const { scope, folds } = await setup();
+  try {
+    for (const [need, words] of needs) {
+      for (const [place, items] of stands(words, tool("Read"))) {
+        expect.soft(folds(peer, ...items), `${need}: ${place}`).toBe(false);
+      }
+    }
+    for (const [place, items] of stands(own, tool("Read"))) {
+      expect.soft(folds(peer, ...items), place).toBe(true);
+    }
+  } finally {
+    await scope.close();
+  }
+});
 
 test("a quiet mark cannot hide a formatted ask, card or refusal", async () => {
   const { scope, folds } = await setup();

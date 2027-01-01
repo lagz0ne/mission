@@ -85,17 +85,19 @@ const startApp = async (): Promise<void> => {
 };
 
 type Seen = Record<string, unknown>;
-const rows: { what: string; got: Seen; want: Seen; ok: boolean }[] = [], pids: number[] = [];
+const rows: { what: string; got: Seen; want: Seen; ok: boolean; moved: boolean }[] = [], pids: number[] = [];
 let broke = "", c: any = null, browser: Browser | null = null, page: Page, lead: any, before = 0;
 /** what the page says of the lead by its name: its state, and the words a reader hears */
 const name = async (): Promise<string> => { const at = page.locator("[data-agent-state]", { hasText: "made-up lead" }).first(); return `${await at.getAttribute("data-agent-state")}${(await at.innerText()).includes("waits on you") ? ", waits on you" : ""}`; };
 const paseo = async (): Promise<any> => (await c.fetchAgent({ agentId: lead.id }).catch(() => c.fetchAgent(lead.id))).agent;
-/** one case: what it does, then a look once all is at rest; `unread` is Paseo's own word, which the app does not change */
+/** one case: what it does, then a look once all is at rest; `unread` is Paseo's own word, which the app does not change.
+ *  `moved`: whether Paseo gave the agent another updatedAt meanwhile; the app reads a row at rest again when it did. */
 const look = async (what: string, act: () => Promise<unknown>, want: { pushes: number; name: string; unread: string | null }): Promise<void> => {
-  before = pushes; await act(); await Bun.sleep(2500);
+  before = pushes; const was = (await paseo()).updatedAt; await act(); await Bun.sleep(2500);
   const now = await paseo(), got = { pushes: pushes - before, name: await name(), unread: now.requiresAttention ? now.attentionReason : null };
   const ok = JSON.stringify(got) === JSON.stringify(want);
-  rows.push({ what, got, want, ok }); print(`${ok ? "ok" : "DIFFERENT"}: ${what} · ${JSON.stringify(got)}${ok ? "" : " · should be " + JSON.stringify(want)}`);
+  const moved = now.updatedAt !== was;
+  rows.push({ what, got, want, ok, moved }); print(`${ok ? "ok" : "DIFFERENT"}: ${what} · ${JSON.stringify(got)}${ok ? "" : " · should be " + JSON.stringify(want)} · updatedAt ${moved ? "moved" : "same"}`);
 };
 const rest = (...status: string[]) => need("the lead at " + status.join(" or "), async () => status.includes((await paseo()).status), 20_000);
 const turn = async (text: string, ...status: string[]): Promise<void> => { await c.sendAgentMessage(lead.id, text); await Bun.sleep(300); await rest(...(status.length ? status : ["idle"])); };
@@ -124,6 +126,9 @@ try {
   await look("read elsewhere", () => c.clearAgentAttention(lead.id), { pushes: 0, name: "idle", unread: null });
   await look("a quiet turn after that", () => turn(peer(quiet)), { pushes: 0, name: "idle", unread: "finished" });
   await page.screenshot({ path: join(OUT, "quiet.png") });
+  await look("nothing happens for a while", () => Bun.sleep(3000), { pushes: 0, name: "idle", unread: "finished" });
+  await look("a rename at rest", () => c.updateAgent(lead.id, { name: "made-up lead, renamed" }), { pushes: 0, name: "idle", unread: "finished" });
+  await look("a label set at rest", () => c.updateAgent(lead.id, { labels: { note: "checked" } }), { pushes: 0, name: "idle", unread: "finished" });
   await look("the app starts again", async () => { app!.kill("SIGTERM"); await app!.exited; await startApp(); await open(); }, { pushes: 0, name: "idle", unread: "finished" });
   await look("marked quiet, but it says to sign in", () => turn(peer("The far host stops until you sign in there.\n<!-- quiet -->")), { pushes: 1, name: "attention, waits on you", unread: "finished" });
   await page.screenshot({ path: join(OUT, "told.png") });

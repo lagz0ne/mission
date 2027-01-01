@@ -232,7 +232,8 @@ export const seen = resource({
        */
       lead: (lead: Agent) => {
         const now = { status: lead.status, asks: lead.asks.length, told: lead.told ?? 0 };
-        const before = state.leads.get(lead.id) ?? { ...now, status: "" };
+        // an end told before the lead was first seen here is still to be told
+        const before = state.leads.get(lead.id) ?? { ...now, status: "", told: 0 };
         state.leads.set(lead.id, now);
 
         const where = `${lead.labels.project}/${lead.labels.mission}`;

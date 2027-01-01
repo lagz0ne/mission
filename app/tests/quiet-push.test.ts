@@ -14,6 +14,7 @@ import { farLeads } from "@/paseo/far";
 import { pushServer } from "@/push/push.server";
 
 import { fakeLink, serverSide } from "./browser/paseo-side";
+import { needs, own, stands } from "./quiet-needs";
 
 // A turn that ends quiet sends no push and does not show its agent as waiting on the human (quiet-push). The daemon is
 // a fake link that tells each row and answers each page as Paseo 0.22.3 does; the mirrors, the chat's rule, the marks
@@ -70,7 +71,13 @@ type Chat = { at: number; item: object; turn?: string }[];
 /** A lead at `place` under a built server's mirrors and alerts, and the daemon's side of its turns. */
 async function lab(
   place: Place,
-  { chat, dir, at, minute = 0 }: { chat: Chat; dir: string; at: string; minute?: number } = {
+  {
+    chat,
+    dir,
+    at,
+    minute = 0,
+    state = {},
+  }: { chat: Chat; dir: string; at: string; minute?: number; state?: object } = {
     chat: [],
     dir: mkdtempSync(tmpdir() + "/quiet-push-"),
     at: "",
@@ -79,11 +86,14 @@ async function lab(
   const clock = makeTestClock({ now: Date.UTC(2027, 0, 1) });
   const far = place !== "home";
   const now = { status: "idle", due: at && "finished", at, turn: "", asks: 0, minute };
-  // how the daemon answers a page: as it has it, not at all, or with an error
-  const daemon: { answers: "well" | "never" | "badly"; reads: number; hold?: Promise<void> } = {
-    answers: "well",
-    reads: 0,
-  };
+  Object.assign(now, state);
+  // how the daemon answers a page: as it has it, not at all, or with an error; `gate`: one wait for each page
+  const daemon: {
+    answers: "well" | "never" | "badly";
+    reads: number;
+    hold?: Promise<void>;
+    gate?: () => Promise<void>;
+  } = { answers: "well", reads: 0 };
   const entry = () =>
     JSON.parse(
       JSON.stringify({
@@ -144,6 +154,7 @@ async function lab(
 
       const made = page(limit, before?.seq);
       await daemon.hold;
+      await daemon.gate?.();
       return made;
     },
   });
@@ -188,6 +199,18 @@ async function lab(
     waits: () => row()?.attention,
     /** the minute of the agent's last change at the daemon */
     changed: () => now.minute,
+    /** the agent as the daemon has it */
+    has: () => ({ ...now }),
+    /** A change the daemon makes whose row never comes, or comes joined with a later one. */
+    unsaid: (change: Partial<typeof now>) =>
+      void Object.assign(now, change, { minute: now.minute + 1 }),
+    /** The row as the daemon has it now, told again. */
+    retell: async () => {
+      const told: Told = { kind: "upsert", entry: entry() };
+      if (far) tell.far(told);
+      else fake.tell(told);
+      await Bun.sleep(5);
+    },
     /** A linked host's watch begins again: the daemon tells its whole list, `later` changes after the last row. */
     relist: async (later: number) => {
       now.minute += later;
@@ -505,7 +528,7 @@ test("a restart of the app keeps an older unread mark that quiet turns followed"
     await w.turn("t2", peer, quiet);
     await expect
       .poll(() => readFileSync(`${w.dir}/turn-ends.json`, "utf8"))
-      .toMatch(/"shown":true,"before":true,"quiet":"2027/);
+      .toMatch(/"up":true,"again":true,"quiet":"2027/);
   } finally {
     await w.live.close();
   }
@@ -539,9 +562,16 @@ test("a restart of the app raises no mark that a quiet end left down", async () 
   try {
     expect([again.waits(), again.pushes(), again.daemon.reads]).toEqual([false, 0, 0]);
 
-    // one that ended while the app was down is not known: it shows, as before
+    // a newer mark with no turn seen is judged by a read: nothing new in the chat, it stays down
     await again.now({ status: "idle", due: "finished", at: "2027-01-01T01:30:00.000Z" });
-    expect([again.waits(), again.pushes()]).toEqual([true, 0]);
+    await again.rest();
+    expect([again.waits(), again.pushes(), again.daemon.reads]).toEqual([false, 0, 1]);
+
+    // and with a report there that no turn seen here wrote, it is told
+    again.chat.push({ at: again.chat.length + 1, item: plain, turn: "t2" });
+    await again.now({ status: "idle", due: "finished", at: "2027-01-01T01:31:00.000Z" });
+    await expect.poll(again.pushes).toBe(1);
+    expect(again.waits()).toBe(true);
   } finally {
     await again.close();
   }
@@ -731,30 +761,503 @@ test("a restart of the app shows a mark whose agent changed while it was down", 
     await w.live.close();
   }
 
-  // a later turn can have ended with a question: the daemon keeps the mark, with its time
+  // a later turn ended with a question: the daemon keeps the mark, with its time
+  w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
   const again = await lab("home", {
     ...w,
     at: "2027-01-01T01:01:00.000Z",
     minute: w.changed() + 5,
   });
   try {
-    expect(again.waits()).toBe(true);
+    await expect.poll(again.waits).toBe(true);
+    await expect.poll(again.pushes).toBe(1);
   } finally {
     await again.close();
   }
 });
 
-test("a linked host's watch that begins again keeps a quiet mark down only if nothing changed", async () => {
+test("a linked host's watch that begins again reads a changed agent before its mark stays down", async () => {
   const w = await lab("a linked host");
   try {
     await w.turn("t1", peer, quiet);
     await w.rest();
+    const reads = w.daemon.reads;
     await w.relist(0);
-    expect(w.waits()).toBe(false);
+    expect([w.waits(), w.daemon.reads]).toEqual([false, reads]);
 
+    // a change with no word in the chat, as a rename makes, costs a read and no push
+    await w.relist(3);
+    await w.rest();
+    expect([w.waits(), w.pushes(), w.daemon.reads]).toEqual([false, 0, reads + 1]);
+
+    w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
     await w.relist(3);
     await expect.poll(w.waits).toBe(true);
+    await expect.poll(w.pushes).toBe(1);
   } finally {
     await w.close();
   }
 });
+
+// The cases of the review of 1204eff5, kept by name.
+for (const place of places) {
+  const asking = say("Which key should I use?");
+
+  /** The human has not read the question: it has its mark and one push, also after one more restart. */
+  const held = async (w: Awaited<ReturnType<typeof lab>>) => {
+    // an app that has just started shows the daemon's own mark until its reads are in
+    await w.rest();
+    await expect.poll(w.waits).toBe(true);
+    await expect.poll(w.pushes).toBe(1);
+    await w.rest();
+    await w.live.close();
+
+    const state = w.has();
+    const again = await lab(place, { ...w, at: state.at, state });
+    try {
+      await again.rest();
+      expect(again.waits()).toBe(true);
+    } finally {
+      await again.close();
+    }
+  };
+
+  test(`${place}: a newer row with the unread time the app started with is read again`, async () => {
+    const first = await lab(place);
+    try {
+      await first.turn("t1", peer, quiet);
+      await first.rest();
+      expect([first.pushes(), first.waits()]).toEqual([0, false]);
+    } finally {
+      await first.live.close();
+    }
+
+    const state = first.has();
+    const w = await lab(place, { ...first, at: state.at, state });
+    w.chat.push({ at: w.chat.length + 1, item: asking });
+    await w.now({});
+    await held(w);
+  });
+
+  test(`${place}: a quiet read that comes back after the row changed takes no question down`, async () => {
+    const w = await lab(place);
+    const slow = Promise.withResolvers<void>();
+    w.daemon.hold = slow.promise;
+    await w.turn("t1", peer, quiet);
+    w.daemon.hold = undefined;
+
+    w.chat.push({ at: w.chat.length + 1, item: asking });
+    if (place === "home") await w.now({});
+    else await w.relist(3);
+    slow.resolve();
+    await held(w);
+  });
+
+  test(`${place}: a question before a quiet end keeps its mark while the first read is still out`, async () => {
+    const w = await lab(place);
+    const slow = Promise.withResolvers<void>();
+    w.daemon.hold = slow.promise;
+    await w.turn("t1", peer, quiet);
+    w.daemon.hold = undefined;
+
+    await w.turn("t2", peer, asking);
+    await w.start("t3", [peer, quiet], true);
+    await w.end();
+    await w.rest();
+    slow.resolve();
+    await held(w);
+  });
+
+  test(`${place}: a question whose read was lost is judged again after later turns and a restart`, async () => {
+    const first = await lab(place);
+    first.daemon.hold = Promise.withResolvers<void>().promise;
+    await first.turn("t1", peer, asking);
+    await first.start("t2", [peer]);
+    await first.rest();
+    await first.live.close();
+    expect(first.pushes()).toBe(0);
+
+    // its row at rest is the first the new app hears of the end
+    const state = first.has();
+    const w = await lab(place, { ...first, at: "", state });
+    w.chat.push({ at: w.chat.length + 1, item: quiet, turn: "t2" });
+    await w.end();
+    await held(w);
+  });
+
+  test(`${place}: a turn that no row told of brings no read question back`, async () => {
+    const w = await lab(place);
+    try {
+      await w.turn("t1", peer, asking);
+      await expect.poll(w.pushes).toBe(1);
+      await w.read();
+
+      for (const item of [peer, quiet]) w.chat.push({ at: w.chat.length + 1, item, turn: "t2" });
+      await w.now({ status: "idle", due: "finished", at: "2027-01-01T01:30:00.000Z" });
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([1, false]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  /** A daemon whose first page answers when asked to, and whose later ones never do. */
+  const oneSlow = (w: Awaited<ReturnType<typeof lab>>) => {
+    const slow = Promise.withResolvers<void>();
+    const never = Promise.withResolvers<void>().promise;
+    w.daemon.gate = () => {
+      w.daemon.gate = () => never;
+      return slow.promise;
+    };
+    return slow.resolve;
+  };
+
+  test(`${place}: a quiet read of a row that changed meanwhile judges no turn`, async () => {
+    const first = await lab(place);
+    const answer = oneSlow(first);
+    await first.turn("t1", peer, quiet);
+    first.chat.push({ at: first.chat.length + 1, item: asking, turn: "t1" });
+    await first.now({});
+    answer();
+    await first.rest();
+    await first.live.close();
+
+    // a turn that no row told of ran while the app was down
+    for (const item of [peer, quiet]) {
+      first.chat.push({ at: first.chat.length + 1, item, turn: "t2" });
+    }
+    first.unsaid({});
+    const state = first.has();
+    await held(await lab(place, { ...first, at: state.at, state }));
+  });
+
+  test(`${place}: a question read while its end is still read raises no mark after quiet turns`, async () => {
+    const w = await lab(place);
+    try {
+      const slow = Promise.withResolvers<void>();
+      w.daemon.hold = slow.promise;
+      await w.turn("t1", peer, asking);
+      w.daemon.hold = undefined;
+      await w.read();
+
+      await w.turn("t2", peer, quiet);
+      slow.resolve();
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([1, false]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  if (place !== "home") {
+    test(`${place}: a quiet read that a whole list overtook judges no turn`, async () => {
+      const first = await lab(place);
+      const answer = oneSlow(first);
+      await first.turn("t1", peer, quiet);
+      // a line no row's time tells of
+      first.chat.push({ at: first.chat.length + 1, item: asking, turn: "t1" });
+      await first.relist(0);
+      answer();
+      await first.rest();
+      await first.live.close();
+
+      for (const item of [peer, quiet]) {
+        first.chat.push({ at: first.chat.length + 1, item, turn: "t2" });
+      }
+      const state = first.has();
+      await held(await lab(place, { ...first, at: state.at, state }));
+    });
+  }
+
+  test(`${place}: each need is told wherever it stands, and the agent's own sign-in is not`, async () => {
+    const w = await lab(place);
+    const count = { turns: 0, pushes: 0 };
+    try {
+      for (const [need, words] of needs) {
+        for (const [stand, items] of stands(words, tool(count.turns))) {
+          await w.turn(`t${++count.turns}`, peer, ...items);
+          await expect.poll(w.pushes, { message: `${need}: ${stand}` }).toBe(++count.pushes);
+          expect(w.waits(), `${need}: ${stand}`).toBe(true);
+          await w.read();
+        }
+      }
+
+      for (const [stand, items] of stands(own, tool(count.turns))) {
+        await w.turn(`t${++count.turns}`, peer, ...items);
+        await w.rest();
+        expect([w.pushes(), w.waits()], stand).toEqual([count.pushes, false]);
+        await w.read();
+      }
+    } finally {
+      await w.close();
+    }
+  }, 60_000);
+}
+
+// One lead, played in many seeded orders (quiet-push): turns that start and end quiet or with a question, a question
+// that comes with no turn, rows that never come, a rename, a read elsewhere, a restart, a list that begins again, and
+// page reads that are slow, fail or come back out of order. Once all reads are in, a question the human has not read
+// has its mark and got a push, also after one more restart; a run of only quiet turns has no mark and no push.
+
+/** A seeded run of numbers (mulberry32), so a failing order can be played again. */
+function seeded(seed: number) {
+  let state = seed;
+
+  return (below: number) => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+
+    return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
+  };
+}
+
+type Gate = { release: () => void; fail: () => void };
+
+type Move = readonly [string, () => unknown];
+
+const asks = say("Which key should I use?");
+
+async function world(place: Place, seed: number) {
+  const pick = seeded(seed);
+  const chat: Chat = [];
+  const dir = mkdtempSync(tmpdir() + "/quiet-model-");
+  const gates: Gate[] = [];
+  const gate = () => {
+    const held = Promise.withResolvers<void>();
+    gates.push({
+      release: held.resolve,
+      fail: () => held.reject(new Error("The chat does not read")),
+    });
+
+    return held.promise;
+  };
+  const open = async (state: object) => {
+    const w = await lab(place, { chat, dir, at: "", state });
+    w.daemon.gate = gate;
+
+    return w;
+  };
+  const self = { w: await open({}) };
+  /** `asked`: a question the human has not read. `read`: the pushes when they last read. `calm`: only quiet turns
+   *  since then. `hidden`: a change whose row has not come. */
+  // `loose`: a question with no turn, or a whole turn no row told of, with no turn seen to end since. The app cannot
+  // tell where in the chat the human read, so the next end is judged with it and may be told: one push too many. `worked`: a row of a turn at
+  // work has reached the app. Before that it does not know which run is the last, and tells an end.
+  // `early`: a question with no turn, asked before the app judged any turn. `unheard`: the last start was not
+  // told. `lost`: a whole turn went by unheard after an early question. The app has no turn to judge from then, and
+  // starts at the turn before the run it saw: the question is older (the limit written on the leg).
+  const truth = {
+    pushed: 0,
+    asked: false,
+    read: 0,
+    calm: true,
+    turns: 0,
+    hidden: false,
+    loose: false,
+    worked: false,
+  };
+  const old = { judged: false, early: false, unheard: false, lost: false };
+  const saw = () => {
+    truth.worked ||= self.w.has().status === "running";
+  };
+  const pushes = () => truth.pushed + self.w.pushes();
+
+  const line = (item: object, turn?: string) =>
+    chat.push({ at: chat.length + 1, item, ...(turn ? { turn } : {}) });
+  const question = () => {
+    truth.asked = true;
+    truth.calm = false;
+  };
+  const stamp = () => new Date(Date.UTC(2027, 0, 1, 1, self.w.changed())).toISOString();
+  /** the daemon's change, told or not; a row that comes says all that came before it */
+  const change = async (what: object) => {
+    if (pick(3)) {
+      truth.hidden = false;
+      await self.w.now(what);
+      saw();
+      return true;
+    }
+    truth.hidden = true;
+    self.w.unsaid(what);
+    return false;
+  };
+  const told = async (row: Promise<unknown>) => {
+    truth.hidden = false;
+    await row;
+    saw();
+  };
+  const raised = () => {
+    const { due, at } = self.w.has();
+
+    return due ? { due, at } : { due: "finished", at: stamp() };
+  };
+
+  const start = (own: boolean) => async () => {
+    const turn = `t${++truth.turns}`;
+    // a turn of its own is started by a job of its own, which its chat shows
+    line(own ? { ...tool(0), name: "heartbeat", callId: `beat-${turn}` } : peer, turn);
+    old.unheard = !(await change({ status: "running", turn, ...(own ? {} : { due: "", at: "" }) }));
+  };
+  const end = (reply: object, asks_: boolean) => async () => {
+    const { turn } = self.w.has();
+
+    line(reply, turn);
+    if (!truth.worked) truth.calm = false;
+    if (asks_) question();
+
+    const heard = await change({ status: "idle", turn: "", ...raised() });
+    truth.loose = old.unheard;
+    old.lost ||= !heard && old.unheard && old.early;
+  };
+  const bare = async () => {
+    line(asks);
+    question();
+    truth.loose = true;
+    old.early ||= !old.judged;
+    await change(raised());
+  };
+  const read = async () => {
+    // read while the app was behind (a row or a read still out), it can show once more: one too many is fine
+    const behind = truth.hidden || gates.length > 0;
+
+    await self.w.now({ due: "", at: "" });
+    await self.w.rest();
+
+    const calm = !behind && !truth.loose && self.w.has().status === "idle";
+    Object.assign(truth, { asked: false, read: pushes(), calm, hidden: false });
+    Object.assign(old, { early: false, lost: false });
+  };
+  const restart = async () => {
+    const state = self.w.has();
+
+    await Bun.sleep(10);
+    truth.pushed += self.w.pushes();
+    await self.w.live.close();
+    for (const held of gates.splice(0)) held.fail();
+
+    self.w = await open(state);
+    truth.hidden = false;
+    saw();
+  };
+  const answer = (how: "release" | "fail") => async () => {
+    const [held] = gates.splice(pick(gates.length), 1);
+    if (how === "fail") truth.calm = false;
+    held?.[how]();
+    old.judged = true;
+    await Bun.sleep(5);
+  };
+
+  const moves = (): Move[] => {
+    const { status, due } = self.w.has();
+    const turnMoves: Move[] =
+      status === "idle"
+        ? [
+            ["a turn starts", start(false)],
+            ["a turn of its own starts", start(true)],
+            ["a question with no turn", bare],
+          ]
+        : [
+            ["it ends quiet", end(quiet, false)],
+            ["it ends quiet", end(quiet, false)],
+            ["it ends with a question", end(asks, true)],
+          ];
+    const reads: Move[] = gates.length
+      ? [
+          ["a read comes back", answer("release")],
+          ["a read comes back", answer("release")],
+          ["a read fails", answer("fail")],
+        ]
+      : [];
+    const readMoves: Move[] = due ? [["read elsewhere", read]] : [];
+    const listMoves: Move[] =
+      place === "home" ? [] : [["the list again", () => told(self.w.relist(0))]];
+
+    return [
+      ...turnMoves,
+      ...reads,
+      ...readMoves,
+      ...listMoves,
+      ["a rename", () => told(self.w.now({}))],
+      ["the row comes", () => told(self.w.retell())],
+      ["restart", restart],
+    ];
+  };
+
+  /** The last row has come and every read is answered. */
+  const rest = async () => {
+    await self.w.retell();
+    for (let turns = 0; turns < 20; turns++) {
+      for (const held of gates.splice(0)) {
+        held.release();
+        old.judged = true;
+      }
+
+      await Bun.sleep(15);
+      if (!gates.length) break;
+    }
+    await self.w.rest();
+  };
+
+  /** What the rule asks of the mark and the pushes once all is read and the agent rests. */
+  const broken = () => {
+    if (truth.asked && !old.lost) {
+      if (!self.w.waits()) return "a question the human has not read has no mark";
+      return pushes() > truth.read ? "" : "a question the human has not read got no push";
+    }
+    if (!truth.calm) return "";
+
+    if (self.w.waits()) return "only quiet turns, and a mark";
+    return pushes() === truth.read ? "" : "only quiet turns, and a push";
+  };
+
+  return {
+    play: async (steps: number) => {
+      const trace: string[] = [];
+
+      for (let step = 0; step < steps; step++) {
+        const all = moves();
+        const move = all[pick(all.length)];
+        if (!move) break;
+
+        trace.push(move[0]);
+        await move[1]();
+      }
+      if (self.w.has().status !== "idle") {
+        trace.push("it ends quiet");
+        await end(quiet, false)();
+      }
+
+      await rest();
+      const first = broken();
+      if (first) return `${place} seed ${seed}: ${first}: ${trace.join(", ")}`;
+
+      await restart();
+      await rest();
+      const again = broken();
+
+      return again ? `${place} seed ${seed}: after a restart, ${again}: ${trace.join(", ")}` : "";
+    },
+    close: async () => {
+      for (const held of gates.splice(0)) held.fail();
+      await self.w.close();
+    },
+  };
+}
+
+for (const place of places) {
+  test(`${place}: a lead in many orders keeps a question's mark and push, and quiet turns raise none`, async () => {
+    const failed: string[] = [];
+
+    for (let seed = 1; seed <= 60 && failed.length < 1; seed++) {
+      const played = await world(place, seed);
+      try {
+        const why = await played.play(14);
+        if (why) failed.push(why);
+      } finally {
+        await played.close();
+      }
+    }
+    expect(failed).toEqual([]);
+  }, 200_000);
+}

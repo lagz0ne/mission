@@ -21,7 +21,7 @@ const refusalAny =
   /(?=[\s\S]*\b(?:permission|approval|access|request)\b)(?=[\s\S]*\b(?:denied|refused|rejected)\b)/i;
 
 const action =
-  /\b(?:(?:permission|approval|action|input|decision|confirmation) (?:needed|required)|confirm|choose|select|decide|approve|reply|answer|blocked|failed|failure|error|sign in|log in)\b/i;
+  /\b(?:(?:permission|approval|action|input|decision|confirmation) (?:needed|required)|confirm|choose|select|decide|approve|reply|answer|blocked|failed|failure|error)\b/i;
 
 // A marked report can discuss failures or include Markdown. Keep direct asks and rendered cards visible.
 const ask =
@@ -33,6 +33,10 @@ const signIn =
   /(?<!\bI (?:(?:can|could|did|will) )?(?:(?:now|also|again|already) )?)\b(?:sign|log)(?:\s+[a-z]{1,8}){0,2}?\s+in(?:to)?\b/i;
 
 const card = /(?:^|\n)\s*(?:\x60{3,}|~{3,})\s*(?:ui|app)\b/i;
+
+// What is for the human. Every place that calls a text safe, short or quiet holds it against this whole list; a
+// place may add to it.
+const need = [question, ask, signIn, refusal, card];
 
 // A peer can forward a reporter or a whole mailbox, including inside a Paseo wrapper.
 // Only sender metadata matters here. The words of requests to other agents are not requests to the reader.
@@ -107,10 +111,7 @@ export const quietRules = resource({
         const answers = top.marks.length > 0 || top.broken;
         // A marked reply keeps the narrow refusal; an unmarked one also blocks the wider pair.
         const held = () =>
-          (top.quiet
-            ? [question, ask, signIn, refusal, card]
-            : [question, ask, signIn, refusal, refusalAny, card]
-          ).some((rule) => rule.test(plain));
+          (top.quiet ? need : [...need, refusalAny]).some((rule) => rule.test(plain));
         const safe = routine() && !answers && !held();
         const short = () =>
           !top.quiet &&
@@ -118,7 +119,7 @@ export const quietRules = resource({
           body.length <= 240 &&
           !/\n\s*\n/.test(body) &&
           !markup.test(body) &&
-          ![question, ask, refusalAny, card, action].some((rule) => rule.test(plain));
+          ![...need, refusalAny, action].some((rule) => rule.test(plain));
         const soft = !safe && short();
         return { automatic: false, waits, safe, quiet: top.quiet, soft };
       },

@@ -27,36 +27,44 @@ type Came = { server: string; entry: Entry; read: ReadPage; later: (marks: Marks
 type Raw = { busy: boolean; due: boolean; finished: boolean; at: string; updated: string };
 
 /** The turns of a run, by id: the first and the last. Turns that wait in line start with no rest between them. */
-type Run = { first: string; last: string };
+const run = z.object({ first: z.string(), last: z.string() });
+
+type Run = z.infer<typeof run>;
+
+/** What one read judges: a run, and the last turn that was judged before it, if one was. */
+type Turns = Run & { after?: string };
 
 const kept = z.object({
   server: z.string(),
   agent: z.string(),
   /** it works now, or did when this was written */
   busy: z.boolean(),
-  /** the mark the row shows */
-  shown: z.boolean(),
-  /** the mark it showed before the run that is now, or the last one */
-  before: z.boolean(),
+  /** an end that is for the human has not been read by them: the mark stands, whatever quiet ends come after */
+  up: z.boolean(),
+  /** a row came with no unread mark while it worked: the human may have read it, so what is next for them is told
+   *  again */
+  again: z.boolean(),
   /** the time of a mark that a quiet end raised; "": none */
   quiet: z.string(),
-  /** when the daemon last changed the agent, as its row at rest said while the mark was quiet; "": not known */
-  seen: z._default(z.string(), ""),
+  /** when the daemon had last changed the agent, as the row at rest said that was read as quiet; "": none was */
+  seen: z.string(),
+  /** an end is read now, or was when this was written */
+  owed: z.boolean(),
+  /** the run that is now, or the last one */
+  run: z.optional(run),
+  /** the last turn that was judged */
+  done: z.optional(z.string()),
 });
 
 const keptAll = z.array(kept);
 
-/** An agent's mark. `reads`: the ends that are read now. `told`: as its row has it; 0: none. `text`: as last kept.
- *  `ends`: how many runs ended. `gap`: rows may have been missed since the last one. */
-type Mark = z.infer<typeof kept> & {
-  raw?: Raw;
-  run?: Run;
-  reads: number;
-  told: number;
-  text: string;
-  ends: number;
-  gap: boolean;
-};
+/** What a mark counts while the app runs. `reads`: the reads that are out or wait. `told`: as its row has it; 0:
+ *  none. `text`: as last kept. `ends`: how many runs ended. `lists`: how many whole lists came, each with rows
+ *  missed before it maybe. `looks`: how often the human read the mark. `asked`: the change of the row that the
+ *  last read began with. */
+const counts = { reads: 0, told: 0, text: "", ends: 0, lists: 0, looks: 0, asked: "" };
+
+type Mark = z.infer<typeof kept> & typeof counts & { raw?: Raw; came?: Came; shown?: boolean };
 
 /** The reads of one server: how many are out, and the ends that wait for a place. */
 type Queue = { out: number; next: ((go: boolean) => void)[] };
@@ -76,7 +84,7 @@ const stuckFor = 90_000;
 const FILE = "turn-ends.json";
 
 /** What the lines read so far say of a run, up to its end. `whole`: the chat has no older ones. */
-type Read = { all: readonly Line[]; turns: Run; whole: boolean };
+type Read = { all: readonly Line[]; turns: Turns; whole: boolean };
 
 /** Does a run read as quiet? `more`: the lines so far do not say. */
 export const quietRun = operation({
@@ -102,10 +110,26 @@ export const quietRun = operation({
     if (open()) return "told";
 
     /** Where the run's first line is, its prompt with it: a prompt can come without its turn's id. */
-    const start = () => {
+    const first = () => {
       const at = lines.findIndex((line) => line.turn === turns.first);
       const prompt = lines[at - 1];
       return prompt && !prompt.turn && isTimelineTurnTrigger(prompt.item) ? at - 1 : at;
+    };
+    /** From the end of the turn judged before, or else of the turn before this run: a line between has no turn of
+     *  its own, and can ask. */
+    const start = () => {
+      if (!turns.after) {
+        const own = first();
+        const other = lines.slice(0, Math.max(own, 0)).findLastIndex((line) => !!line.turn);
+        return own < 0 ? own : other + 1;
+      }
+
+      const done = lines.findLastIndex((line) => line.turn === turns.after);
+      if (done < 0) return -1;
+
+      // the run judged before is judged again, unless the chat shows a newer turn that no row told of
+      const newer = lines.slice(done + 1).some((line) => !!line.turn);
+      return turns.after === turns.last && !newer ? first() : done + 1;
     };
     const from = start();
 
@@ -127,10 +151,10 @@ export const quietRun = operation({
   },
 });
 
-/** What a row changes of its agent's mark. `was`: the mark before it; none: the agent is new here. */
+/** What a row says of its agent. `was`: the mark before it; none: the agent is new here. */
 const rowStep = operation({
   label: "paseo.turnEnds.step",
-  run: (_, { input }: { input: { was?: Mark; entry: Entry } }) => {
+  run: (_, { input }: { input: { was?: Pick<Mark, "busy" | "run" | "done">; entry: Entry } }) => {
     const { agent } = input.entry;
     const raw: Raw = {
       busy: agent.status === "running",
@@ -139,42 +163,82 @@ const rowStep = operation({
       at: agent.attentionTimestamp ?? "",
       updated: agent.updatedAt,
     };
-    const { busy, due } = raw;
-    const was: Pick<Mark, "busy" | "shown" | "before" | "run"> = input.was ?? {
-      busy,
-      shown: due,
-      before: due,
-    };
+    const { busy } = raw;
+    const was = input.was ?? { busy };
     const starts = busy && !was.busy;
 
-    /** The mark before the run. Read elsewhere while the agent rests, it is gone. */
-    const before = () => {
-      // a run that starts clears the mark too, and that is not a read
-      if (starts) return was.shown;
-      // Nor is a mark that goes while it works surely one: the daemon also takes it off as a turn that waited
-      // in line begins.
-      const read = !due && !busy && !was.busy;
-      return !read && was.before;
-    };
-
+    /** The turns to be judged with this run. While no turn was judged yet, the runs before it are still to be. */
+    const before = () => (starts && input.was?.done ? undefined : input.was?.run);
     /** The run's turns with the one that is now; a run that starts has one. */
-    const run = (): Run | undefined => {
-      const sofar = starts ? undefined : was.run;
-      const now = busy ? agent.activeTurn?.turnId : undefined;
-      return now ? { first: sofar?.first ?? now, last: now } : sofar;
+    const now = (): Run | undefined => {
+      const sofar = before();
+      const turn = busy ? agent.activeTurn?.turnId : undefined;
+      return turn ? { first: sofar?.first ?? turn, last: turn } : sofar;
     };
-    return { raw, busy, before: before(), run: run() };
+    return { raw, busy, run: now() };
   },
 });
 
 /**
- * The mark of each agent here and of each lead and doer on a linked host. A quiet end leaves the mark as it was before
- * the run: one the human had not read stays, and none comes. While the end is read, the mark stays as it was too.
+ * How a row at rest is judged: `told`: its end is for the human as it is. `read`: its run says. `none`: nothing
+ * to judge. `ended`: a run ended with it.
+ */
+const rowJudge = operation({
+  label: "paseo.turnEnds.judge",
+  run: (_, { input }: { input: { mark: Mark; entry: Entry; ended: boolean } }) => {
+    const { mark, entry, ended } = input;
+    const { agent } = entry;
+    const raw = mark.raw;
+    // a failure has its own word
+    if (!raw || mark.busy || agent.status === "error") return "none";
+
+    const plain = () =>
+      agent.status !== "idle" || !!agent.pendingPermissions?.length || (raw.due && !raw.finished);
+    if (plain()) return ended ? "told" : "none";
+    if (ended) return "read";
+
+    // A row at rest that no read has called quiet, with no end of it seen: a question may have come with it.
+    const open = () => {
+      const proven = mark.quiet === raw.at && mark.seen === raw.updated;
+      return raw.due && (!mark.up || mark.again) && !proven && mark.asked !== raw.updated;
+    };
+    return open() ? "read" : "none";
+  },
+});
+
+/** Whether the row shows its agent as waiting on the human. */
+const rowShows = operation({
+  label: "paseo.turnEnds.shows",
+  run: (_, { input }: { input: Mark }) => {
+    const { raw, busy, reads, quiet, seen, up } = input;
+    if (!raw) return !!input.shown;
+
+    // Down only for a row that was itself read as quiet; at work and while a read is out, as it was.
+    const proven = () => raw.at !== "" && raw.at === quiet && (busy || raw.updated === seen);
+    const held = raw.finished && (reads > 0 || proven());
+    return raw.due && (held ? up : true);
+  },
+});
+
+/**
+ * The mark of each agent here and of each lead and doer on a linked host. A mark is down only when the agent's row as
+ * it is now was itself read as quiet. An end that was told keeps it up until the human reads it, whatever quiet ends
+ * come after. While an end is read, the mark stays as it was.
  */
 export const turnEnds = resource({
   label: "paseo.turnEnds",
-  depends: { run: quietRun, step: rowStep, stateFile, stateWrite, textOf, jsonOf },
-  factory: async ({ run, step, stateFile, stateWrite, textOf, jsonOf }, { closing, clock }) => {
+  depends: {
+    run: quietRun,
+    step: rowStep,
+    judged: rowJudge,
+    shows: rowShows,
+    stateFile,
+    stateWrite,
+    textOf,
+    jsonOf,
+  },
+  factory: async (d, { closing, clock }) => {
+    const { run, step, judged, shows, stateFile, stateWrite, textOf, jsonOf } = d;
     const marks = new Map<string, Mark>();
     const queues = new Map<string, Queue>();
     const disk = { text: "", writes: Promise.resolve() };
@@ -185,21 +249,17 @@ export const turnEnds = resource({
         const file = stateFile.run({ input: FILE });
         if (!file) return;
 
-        // what the file held only keeps marks down: without it the app starts all the same
+        // without what the file held the app starts all the same, and knows no agent
         disk.text = await textOf.run({ input: file }).catch(() => "");
         const read = keptAll.safeParse(jsonOf.run({ input: disk.text }));
         for (const one of read.success ? read.data : []) {
-          const live = { reads: 0, told: 0, text: "", ends: 0, gap: true };
-          marks.set(`${one.server} ${one.agent}`, { ...one, ...live });
+          marks.set(`${one.server} ${one.agent}`, { ...one, ...counts });
         }
       },
 
       /** The marks as they are now, in the file; the same again writes nothing. */
       save: () => {
-        const all = [...marks.values()]
-          .filter((one) => one.busy || one.shown || one.before || one.quiet)
-          .map((one) => kept.parse(one));
-        const text = JSON.stringify(all);
+        const text = JSON.stringify([...marks.values()].map((one) => kept.parse(one)));
         if (text === disk.text) return;
 
         disk.text = text;
@@ -210,97 +270,128 @@ export const turnEnds = resource({
           .catch(() => undefined);
       },
 
-      /** A row came: its marks now. The end of a run is read, and `later` gets what it says. */
+      /** A row came: its mark now. What has to be read is read, and `later` gets what it says. */
       take: (came: Came): Marks => {
         const { server, entry } = came;
         const agent = entry.agent.id;
         const key = `${server} ${agent}`;
         const was = marks.get(key);
         const now = step.run({ input: { was, entry } });
-        const counts = { reads: 0, told: 0, text: "", ends: 0, gap: false };
-        const fresh = { server, agent, shown: now.raw.due, quiet: "", seen: "", ...counts };
-        const mark: Mark = was ?? { ...fresh, ...now };
+        const fresh = {
+          server,
+          agent,
+          up: now.raw.due,
+          again: false,
+          quiet: "",
+          seen: "",
+          owed: false,
+        };
+        const mark: Mark = was ?? { ...fresh, ...counts, busy: now.busy, run: now.run };
         marks.set(key, mark);
 
-        const ended = mark.busy && !now.busy;
-        const live = mark.raw !== undefined;
+        /** Whether a run ended with this row; the first row after a start also for one that was read then. */
+        const over = () => {
+          const ran = mark.busy && !now.busy;
+          // what the human read while the app was down needs no word
+          return mark.raw ? ran : now.raw.due && (ran || mark.owed);
+        };
+        const ended = over();
+        if (ended) mark.ends += 1;
+
+        /** A row came with no unread mark. At rest the human read it, or none was raised: nothing is unread. At
+         *  work a new turn may have taken it down, so it stands. */
+        const gone = () => {
+          mark.again = mark.up;
+          if (now.busy) return;
+
+          mark.up = false;
+          mark.again = false;
+          mark.looks += 1;
+          // what the human read is judged
+          mark.done = mark.run?.last;
+        };
+        if (was && !now.raw.due) gone();
+
         Object.assign(mark, now);
-        // While no rows came, a later turn can have ended with a question, and the daemon keeps the mark's time.
-        if (mark.gap && mark.seen !== now.raw.updated) mark.quiet = "";
-        mark.gap = false;
-        if (ended) {
-          mark.ends += 1;
-          self.ended(came, mark, now.raw, live);
-        }
+        mark.came = came;
+        if (was) self.judge(mark, ended);
         return self.settle(mark);
       },
 
-      /** The mark as the row shows it from now on: what Paseo says, but for an end that is quiet or still read. */
+      /** Judges the row as it is: tells it, reads its run, or leaves it. */
+      judge: (mark: Mark, ended: boolean) => {
+        const { came, raw } = mark;
+        if (!came || !raw) return;
+
+        const how = judged.run({ input: { mark, entry: came.entry, ended } });
+        if (how === "none") return;
+        // one push too many is fine: a run nobody saw is told
+        if (how === "told" || !mark.run) return self.tell(mark, mark.looks);
+
+        mark.asked = raw.updated;
+        mark.reads += 1;
+        mark.owed = true;
+        void self.look(mark, came, { ...mark.run, after: mark.done }, raw);
+      },
+
+      /** An end that is for the human. It stays unread unless they read the mark since; then it says nothing of the
+       *  mark as it is now. */
+      tell: (mark: Mark, looks: number) => {
+        mark.told = count.told += 1;
+        if (mark.looks !== looks) return;
+
+        mark.quiet = "";
+        mark.again = false;
+        if (mark.busy || mark.raw?.due) mark.up = true;
+      },
+
+      /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. */
+      look: async (mark: Mark, came: Came, turns: Turns, raw: Raw) => {
+        const { ends, lists, looks } = mark;
+        const quiet = await self.timed(came, turns).catch(() => false);
+        if (closing.aborted) return;
+
+        mark.reads -= 1;
+        if (!mark.reads) mark.owed = false;
+        const latest = mark.ends === ends && mark.lists === lists;
+        if (!quiet) self.tell(mark, looks);
+
+        /** What the last run's read leaves: the turn is judged, and a quiet one takes its mark's time. */
+        const judgedRun = () => {
+          if (!quiet) {
+            mark.done = turns.last;
+            return;
+          }
+          mark.quiet = raw.at;
+          if (mark.busy || mark.raw?.updated !== raw.updated) return;
+
+          mark.seen = raw.updated;
+          mark.done = turns.last;
+        };
+        if (latest) judgedRun();
+
+        // a row that changed meanwhile is judged for itself
+        self.judge(mark, false);
+        mark.came?.later(self.settle(mark));
+      },
+
+      /** The mark as the row shows it from now on. */
       settle: (mark: Mark): Marks => {
-        const { raw, quiet, reads } = mark;
-        if (raw) {
-          const held = raw.finished && (reads > 0 || (raw.at !== "" && raw.at === quiet));
-          mark.shown = raw.due && (held ? mark.before : true);
-        }
+        mark.shown = shows.run({ input: mark });
         self.keep(mark);
         return { attention: mark.shown, ...(mark.told ? { told: mark.told } : {}) };
       },
 
       /** An agent at work tells its row many times a second, and its mark stays the same: no write then. */
       keep: (mark: Mark) => {
-        // when the daemon last changed the agent goes with a quiet mark; at work it changes many times a second
-        if (!mark.busy && mark.raw) mark.seen = mark.quiet ? mark.raw.updated : "";
-
         const text = JSON.stringify(kept.parse(mark));
         if (text === mark.text) return;
         mark.text = text;
         self.save();
       },
 
-      /** A run ended. One that failed, closed, or waits on a permission is for the human as it is: nothing to read. */
-      ended: (came: Came, mark: Mark, raw: Raw, live: boolean) => {
-        const { agent } = came.entry;
-        // a failure has its own word
-        if (agent.status === "error") return;
-
-        const plain =
-          agent.status !== "idle" ||
-          !!agent.pendingPermissions?.length ||
-          (raw.due && !raw.finished);
-        if (plain || !mark.run) return self.tell(mark, live);
-
-        mark.reads += 1;
-        void self.judge(came, mark, mark.run, raw.at, live);
-      },
-
-      /** An end that is for the human. One that came while the app was down counts for the mark alone, as it was. */
-      tell: (mark: Mark, live: boolean) => {
-        mark.quiet = "";
-        if (live) mark.told = count.told += 1;
-      },
-
-      judge: async (came: Came, mark: Mark, turns: Run, at: string, live: boolean) => {
-        const { told, ends } = mark;
-        const quiet = await self.timed(came, turns).catch(() => false);
-        if (closing.aborted) return;
-
-        mark.reads -= 1;
-        const latest = mark.ends === ends;
-        if (!quiet) self.late(mark, at, live, latest);
-        // Only the last end says what is quiet: one read late says nothing of the mark as it is now. An end that
-        // was told meanwhile can have the same mark: that one stays up.
-        else if (latest && mark.told === told) mark.quiet = at;
-        came.later(self.settle(mark));
-      },
-
-      /** An end read as for the human. A later run began meanwhile: this end is what stood before it. */
-      late: (mark: Mark, at: string, live: boolean, latest: boolean) => {
-        self.tell(mark, live);
-        if (at && (mark.busy || !latest)) mark.before = true;
-      },
-
       /** One end's read, in its server's line: its time runs from its start. One that waited too long is told. */
-      timed: async (came: Came, turns: Run) => {
+      timed: async (came: Came, turns: Turns) => {
         const { server } = came;
         if (!(await self.place(server))) return false;
 
@@ -349,7 +440,7 @@ export const turnEnds = resource({
       },
 
       /** The run's lines, from its end back, until they say how it reads. */
-      read: async ({ entry, read }: Came, turns: Run) => {
+      read: async ({ entry, read }: Came, turns: Turns) => {
         const lines: Line[] = [];
         const at: { before?: TimelineCursor; epoch?: string } = {};
         for (let pages = 0; pages < PAGES; pages++) {
@@ -381,9 +472,12 @@ export const turnEnds = resource({
       only: (server: string, ids: ReadonlySet<string>) => {
         for (const [key, one] of marks) {
           if (one.server !== server) continue;
-          // a whole list comes as a watch begins, so rows may have been missed before it
-          if (ids.has(one.agent)) one.gap = true;
-          else marks.delete(key);
+          // A whole list comes as a watch begins, so rows may have been missed before it: a read that is out
+          // says nothing of quiet, and the row that comes is judged again.
+          if (ids.has(one.agent)) {
+            one.lists += 1;
+            one.asked = "";
+          } else marks.delete(key);
         }
         self.save();
       },
