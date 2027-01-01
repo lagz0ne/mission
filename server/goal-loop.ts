@@ -125,9 +125,11 @@ const wrote = (w: Work, by: string, at: number): void => {
  *  jobs: those with nothing but a background job, or a turn that changes nothing and does not end, for so long that it counts as no work. deaf: why the lead can not hear; until: the end of its usage limit, if that is stated.
  *  doers: those that have a leg and work, and since when. */
 export interface Facts {
-  works: boolean; builds: boolean; touched: number; stop: number; limit?: boolean; out?: number; jobs?: { id: string; at: number; turn?: boolean }[]; deaf?: Deaf;
-  /** when the last of the others stopped after real work: a look saw it at work for some minutes */
+  works: boolean; builds: boolean; touched: number; stop: number; limit?: boolean; out?: number; jobs?: { id: string; at: number; turn?: boolean; began?: number }[]; deaf?: Deaf;
+  /** when one of the others last did real work: it is at work now, and was for some minutes, or it stopped after that */
   did?: number;
+  /** when the newest of the turns that do not end began, or this program when that was later */
+  hung?: number;
   doers?: { id: string; touched: number; asked: number }[];
   /** the lead has a turn now; a reviewer of the mission works; the last stop of one */
   leads?: boolean; reads?: boolean; read?: number;
@@ -184,8 +186,9 @@ export function due(w: Work, t: Told, now: number, start: number, f: Facts): Wak
   // a doer that worked before the first start of all is silent from that start on
   t.began = Object.fromEntries((f.doers ?? []).map((d) => [d.id, t.began[d.id] ?? Math.max(start, Math.min(d.asked || now, now))]));
   silence(w, t, now, start);
-  // the silence is older than this program, and one stopped after its start from real work: that stop is new. A short turn that wrote nothing, as the answer to a role text, is none
-  if (t.since < start && t.lead === start && t.manager === start && (f.did ?? 0) >= start) t.lead = t.manager = 0;
+  // the silence is older than this program, and one did real work after its start: what comes after that is new. A short turn that wrote nothing, as the answer to a role text, is none.
+  // A turn that does not end is a silence of its own when it began after the last word
+  if ((t.since < start && t.lead === start && t.manager === start && (f.did ?? 0) >= start) || (f.hung ?? 0) >= Math.max(t.lead, t.manager, 1)) t.lead = t.manager = 0;
   const legs = ready(w);
   if (!legs.length || w.retired || onHold(w) || near(t.out, now) || near(f.deaf?.until, now, SETTLE_MS)) return null;
   const mute = (f.doers ?? []).map((d) => ({ ...d, from: silentFrom(w, t, d.id, now) })).filter((d) => now - d.touched < SETTLE_MS && now - d.from >= LEAD_MS && d.from > (t.mute[d.id] ?? 0));
@@ -246,6 +249,8 @@ export function nextLook(w: Work, t: Told, now: number, start: number, f: Facts)
       at = Math.max(then, f.touched + SETTLE_MS, now + EACH_MS);
     }
   }
+  // a turn that runs now can be one that does not end, also when all was told before it
+  if (f.soon !== undefined && Number.isFinite(f.soon)) at = Math.min(at, Math.max(f.soon, now + EACH_MS));
   // the turn of a reviewer, or of the lead, ends with no trace in the ledger
   for (const x of waiting(w, t, now, start, f)) if (!t.ready[x.key] || !t.readyUp[x.key]) at = Math.min(at, f.reads || f.leads ? now + SETTLE_MS
     : Math.max(t.ready[x.key] ? Math.max(x.from + MANAGER_MS, t.ready[x.key]! + LEAD_MS) : f.deaf ? (t.readyUp[x.key] ? now + ALONE_MS : x.from + MANAGER_MS) : x.from + LEAD_MS, f.touched + SETTLE_MS, now + EACH_MS));
@@ -277,8 +282,8 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
   let saved: Saved | undefined, disk = "", newborn = false, looked = -Infinity;
   /** when a manager that is not there is looked for again; the reports that need no send any more; what the log said last of a thing that lasts */
   const later = new Map<string, number>(), over = new Set<string>(), log = new Map<string, string>();
-  /** of each mission: when its agents are read next, and how long its ledger was then; since when its lead is not there; its lead as last seen */
-  const plan = new Map<string, { at: number; read: number }>(), gone = new Map<string, number>(), who = new Map<string, string>();
+  /** of each mission: when its agents are read next, and how long its ledger was then; when they were read last; since when its lead is not there; its lead as last seen */
+  const plan = new Map<string, { at: number; read: number }>(), last = new Map<string, number>(), gone = new Map<string, number>(), who = new Map<string, string>();
   const once = (what: string, line: string): void => { if (log.get(what) !== line) o.say?.("goal loop: " + line); log.set(what, line); };
   const save = (s: Saved): void => {
     const text = JSON.stringify(s);
@@ -315,12 +320,12 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
     const toldOf = (key: string): Told => state.missions[key] ??= untold();
     for (const [key, at] of [...woken]) { const m = missions.get(key); if (m) { heard(m.work, toldOf(key), at, now, state.start); woken.delete(key); } }
     // the clock went back: the next look is now, not later
-    if (looked > now) { looked = -Infinity; plan.clear(); later.clear(); }
+    if (looked > now) { looked = -Infinity; plan.clear(); last.clear(); later.clear(); }
     const want = [...missions].filter(([key, m]) => {
       if (key.endsWith("/reporter") || !m.work.legs.size || m.work.retired) return false;
       const t = toldOf(key), limit = limitOf(m.work, t, now, state.start), p = plan.get(key), next = p?.read === m.work.read ? p.at : limit;
-      // a list that costs nothing also shows a doer that began again after all was told
-      return next <= now || ripe(m.work.reports.filter((r) => r.n > t.given && !r.over), now).length > 0 || (ready(m.work).length > 0 && (newborn || (!!listed && next === Infinity)));
+      // a list that costs nothing also shows a doer that began again after all was told. One list in two hours finds each turn that does not end in time
+      return next <= now || (ready(m.work).length > 0 && now - (last.get(key) ?? -Infinity) >= JOB_MS) || ripe(m.work.reports.filter((r) => r.n > t.given && !r.over), now).length > 0 || (ready(m.work).length > 0 && (newborn || (!!listed && next === Infinity)));
     });
     if ((!listed && now - looked < EACH_MS) || (!want.length && !state.out.length)) { save(state); return { sent, stood }; }
     const port = await open(), roster = listed ?? await port.port.agents("all");
@@ -377,7 +382,7 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
     for (const [key, m] of want) try {
       const w = m.work, t = toldOf(key), rows = roster.filter((a) => a.status !== "archived" && `${a.labels?.project}/${a.labels?.mission}` === key), leads = rows.filter((a) => a.labels?.role === "lead"), lead = verified(rows, key, "lead", "", THERE);
       const wait = (at: number): void => { plan.set(key, { at, read: w.read }); };
-      wait(now + EACH_MS);
+      wait(now + EACH_MS); last.set(key, now);
       const doers = rows.filter((a) => a.labels?.role === "doer" && !w.stopped.has(short(a.id))), building = [...w.legs.values()].filter((l) => l.state === "now" && l.review !== "ready" && l.worker !== "");
       // a host that does not answer: nothing is known of its agents, so nothing is told
       const silent = new Set<string>();
@@ -406,12 +411,15 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
         if (end) did[a.id] = end;
       }
       Object.assign(t, { rest, asked, work, did });
-      // of an agent at rest the job counts from its stop, of a turn from its last change; both from its last line, when that is later
-      const busy = rows.filter(works).map((a) => ({ id: a.id, at: Math.max(rest[a.id] ?? Math.max(ms(a.activeTurnAt) || work[a.id]!, ms(a.updatedAt)), w.wrote.get(short(a.id)) ?? 0), ...(runs(a) ? { turn: true } : {}) }));
+      // of an agent at rest the job counts from its stop, of a turn from its last change, or from the start of this program; both from its last line, when that is later
+      const busy = rows.filter(works).map((a) => {
+        const began = runs(a) ? Math.max(ms(a.activeTurnAt) || work[a.id]!, state.start) : undefined;
+        return { id: a.id, at: Math.max(rest[a.id] ?? Math.max(began!, ms(a.updatedAt)), w.wrote.get(short(a.id)) ?? 0), ...(began ? { turn: true, began } : {}) };
+      });
       const jobs = busy.filter((x) => now - x.at >= JOB_MS), old = new Set(jobs.map((x) => x.id)), stuck = jobs.some((x) => x.turn), lost = jobs.find((x) => x.turn && x.id === lead?.id);
       // one that only waits for an agent does not work when that agent has a turn that does not end
       const at = (a: PortAgent): boolean => works(a) && !old.has(a.id) && !(stuck && !runs(a) && !a.jobOnly), others = rows.filter((a) => a.labels?.role !== "lead");
-      const facts: Facts = { works: rows.some(at), builds: others.some((a) => runs(a) && at(a)), touched: Math.max(0, ...leads.map((a) => ms(a.updatedAt))), stop: Math.max(0, ...others.map((a) => rest[a.id] ?? 0)), did: Math.max(0, ...others.map((a) => did[a.id] ?? 0)), limit, jobs,
+      const facts: Facts = { works: rows.some(at), builds: others.some((a) => runs(a) && at(a)), touched: Math.max(0, ...leads.map((a) => ms(a.updatedAt))), stop: Math.max(0, ...others.map((a) => rest[a.id] ?? 0)), did: Math.max(0, ...others.map((a) => (runs(a) && now - work[a.id]! >= SETTLE_MS ? now : did[a.id] ?? 0))), limit, jobs, hung: Math.max(0, ...jobs.map((x) => x.began ?? 0)),
         leads: leads.some((a) => runs(a) && at(a)), soon: Math.min(...busy.filter((x) => x.turn && !old.has(x.id)).map((x) => x.at + JOB_MS)), reads: rows.some((a) => a.labels?.role === "reviewer" && at(a)), read: Math.max(0, ...rows.filter((a) => a.labels?.role === "reviewer").map((a) => rest[a.id] ?? 0)),
         ...(back.length ? { out: Math.min(...back) } : {}), ...(deaf ? { deaf } : lost ? { deaf: { why: `its turn does not end, and it wrote nothing since ${clock(lost.at, now)}` } } : {}),
         doers: doers.filter((a) => at(a) && building.some((l) => l.worker === a.id)).map((a) => ({ id: a.id, touched: ms(a.updatedAt), asked: work[a.id] ?? ms(a.lastUserMessageAt) })) };

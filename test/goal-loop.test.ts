@@ -727,3 +727,18 @@ test("a word on ready work says nothing of work that stands still: when the doer
   });
   expect(w.heard()).toEqual(["10:02 lead report", "10:16 lead", "10:31 manager", "10:40 lead recovery", "11:10 manager"]);
 });
+
+test("a turn that begins after an install, or after all was told, and does not end: the lead at 2 hours and the manager 15 minutes later, also on a leg that was taken before it", async () => {
+  const old = (e: { lead: Put; doer: Put }): void => { e.lead(leg("a", "next")); e.doer(leg("a", "now")); }, brought = (e: { lead: Put; doer: Put }): void => { old(e); e.doer(leg("a", "now", "ready for check deadbeef")); };
+  const run = async (w: World, a: PortAgent, from: number, restart = 0): Promise<string[]> => { await w.run(0, from + 240, (m) => { if (m === from) w.works(a); if (restart && m % restart === 0) w.restart(); }); return w.heard(); };
+  // it works on for Paseo all the time: the log of the turn says nothing new
+  for (const restart of [0, 50]) { const w = world(old); expect([restart, await run(w, w.agents.doer, 1, restart)]).toEqual([restart, ["12:01 lead", "12:16 manager"]]); }
+  // one that ran at the start already: two hours from the start
+  const before = world(old); before.box.now = T0 - 90 * MIN; before.works(before.agents.doer);
+  expect(await run(before, before.agents.two, 300)).toEqual(["12:00 lead", "12:15 manager", "17:00 lead", "17:15 manager"]);
+  const mine = world(old); expect(await run(mine, mine.agents.lead, 1)).toEqual(["12:01 manager"]);
+  const w = world(brought), reader = { ...structuredClone(w.agents.two), id: id("e") }; reader.labels!.role = "reviewer"; w.f.rows.push(reader);
+  expect(await run(w, reader, 1)).toEqual(["12:01 lead", "12:16 manager"]);
+  // all was told of an older silence of the same leg
+  const told = await taken(); expect(await run(told, told.agents.doer, 60)).toEqual(["10:15 lead", "10:30 manager", "13:00 lead", "13:15 manager"]);
+}, 30_000);
