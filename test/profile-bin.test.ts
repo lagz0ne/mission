@@ -31,7 +31,8 @@ test("add, a start and remove work through the bin", async () => {
 
 test("an agent, and a caller with no terminal, may not run it through the bin", async () => {
   const w = world({ config: { roleStarts: {} } }), sock = join(w.dir, "s.sock"), stop = await serveSocket(sock, async () => w.port());
-  const who: Record<string, string>[] = [{ PASEO_AGENT_ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", MISSION_HUMAN: "1" }, {}];
+  // an agent; no terminal; a sender's process on another host, also when it says it is the human; a doer's box
+  const who: Record<string, string>[] = [{ PASEO_AGENT_ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", MISSION_HUMAN: "1" }, {}, { MISSION_FAR_SENDER: "far", MISSION_HUMAN: "1" }, { MISSION_DOER_BOX: "box", MISSION_HUMAN: "1" }];
   for (const env of who)
     for (const argv of [["profile", "add", KEY, "trial", MODEL, "--launcher", w.launcher], ["profile", "remove", "trial"]]) {
       const r = await bin(w, sock, argv, env);
