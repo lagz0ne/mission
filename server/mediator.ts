@@ -122,7 +122,7 @@ export function keepMail(o: KeepMail): { look: () => Promise<number>; close: () 
   // the missions whose lead got words of the review watch, and on which legs: the goal loop counts those as told. The agents, when that watch read them in this look
   const woken = new Map<string, Word[]>();
   let listed: PortAgent[] | undefined;
-  const watch = reviewWatch(o.ledgerDir, now, o.say, (key, words) => { woken.set(key, [...(woken.get(key) ?? []), ...words]); }, (rows) => { listed = rows; }, (key, mark) => silences.going(key, mark));
+  const watch = reviewWatch(o.ledgerDir, now, o.say, (key, words) => { woken.set(key, [...(woken.get(key) ?? []), ...words]); }, (rows) => { listed = rows; }, (key, mark) => silences.going(key, mark), (key, worker, rows, port) => silences.hidden(key, worker, rows, port));
   const silences = goalLoop({ dir: o.ledgerDir, now, say: o.say, ends: watch.ends, brought: (key, mark, file) => { watch.brought(key, mark, read.get(file)?.road.get(mark.leg)); }, has: (key, mark, file) => watch.has(key, mark, read.get(file)?.road.get(mark.leg)), moving: (key) => persons.lead(key) });
   const updates = managerUpdates(o.ledgerDir, now, o.say);
   // per ledger: how far it was read, the piece of a line not yet ended, and its mail lines

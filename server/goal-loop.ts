@@ -542,5 +542,12 @@ export function goalLoop(o: { dir: string; now: () => number; say?: (line: strin
     ids.add(t?.head ?? "");
     return Object.entries(t?.on ?? {}).flatMap(([id, at]) => (ids.has(id) && at !== "" && at !== NOWHERE ? [at] : []));
   };
-  return Object.assign(look, { going, hosts });
+  /** For the review watch, which reads the agents more often: whether a silent host can hide this builder. Where it is listed is kept here, for both. */
+  const hidden = async (key: string, id: string, rows: readonly PortAgent[], port: MailPort): Promise<boolean> => {
+    const state = load(), t = state.missions[key] ??= untold(), on = { ...t.on };
+    const may = await seek(on, id, rows, port);
+    if (on[id] !== t.on?.[id]) { t.on = on; save(state); }
+    return may.length > 0;
+  };
+  return Object.assign(look, { going, hosts, hidden });
 }

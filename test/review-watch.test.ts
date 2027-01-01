@@ -22,8 +22,9 @@ function world(old: (w: { lead: Edit; doer: Edit }) => void = () => {}) {
   const agent = (id: string, role: string): PortAgent => ({ id, status: "idle", title: "", cwd: "/", createdAt: "", updatedAt: iso(), background: false, workspaceId: "w",
     labels: { role, project: "p", mission: "s" }, metadata: { mission: { role, key: "p/s" } } });
   const lead = agent(LEAD, "lead"), doer = agent(DOER, "doer"), sent: string[] = [], words: string[] = [], asked: string[] = [], chat = new Set<string>(), said: string[] = [], from = new Set<string>();
-  const f = { rows: [lead, doer], send: "ok" as "ok" | "lost" | "late", reads: 0, chat: true, fault: 0 };
+  const f = { rows: [lead, doer], send: "ok" as "ok" | "lost" | "late", reads: 0, chat: true, fault: 0, silent: [] as string[], at: {} as Record<string, string> };
   const port = { agents: async () => { f.reads++; if (f.fault > 0) { f.fault--; throw new Error("the daemon does not answer"); } return structuredClone(f.rows); },
+    silent: async () => f.silent,
     messageSeen: async (_: string, id: string) => { asked.push(id); if (!f.chat) throw new Error("Failed to look for the message"); return chat.has(id); },
     send: async (id: string, text: string, how: { messageId: string; from: string }) => {
       // the goal check on work that stands still is another one (goal-loop.test.ts)
@@ -34,7 +35,7 @@ function world(old: (w: { lead: Edit; doer: Edit }) => void = () => {}) {
       return {};
     } } as unknown as PaseoPort;
   const open = () => keepMail({ cfg: () => ({ mediator: "on" }), ledgerDir: dir, everyMs: 0, now: () => box.now, say: (l) => { said.push(l); },
-    port: async () => ({ port, owner: () => "home", at: () => port, tokened: () => false, close: async () => {} }) });
+    port: async () => ({ port, owner: (id: string) => f.at[id] ?? "home", hostOf: (s: string) => s, isHost: () => true, leadHosts: () => [], at: () => port, tokened: () => false, close: async () => {} }) });
   let k: ReturnType<typeof open> | undefined;
   /** a line as the commands write it, by the lead or the doer */
   const put = (by: string, role: "lead" | "doer") => (change: Line, at = by): void => {
@@ -199,6 +200,42 @@ test("the lead wrote on its doer's leg last: a doer that then works and rests, o
     // the goal check on work that stands still is another one (goal-loop.test.ts)
     expect([what, w.words.filter((x) => !x.startsWith("Mission goal check")).length]).toEqual([what, n]);
   }
+});
+
+test("a doer whose host does not answer is not taken as gone: the lead is woken when that host answers without it", async () => {
+  // who wrote the leg's last line (the doer: its take, while its turn runs), which host is silent, and whether the controller starts again then
+  for (const last of ["lead", "doer"]) for (const silent of ["x", "y"]) for (const again of [false, true]) {
+    const w = world(), wakes = () => w.words.filter((x) => x.startsWith("Mission recovery")).length;
+    w.f.at = { [DOER]: "x" };
+    await w.look();
+    w.lead(leg("a", "next")); w.doer(leg("a", "now", "build"));
+    w.f.rows[1]!.status = "running";
+    await w.look();
+    if (last === "lead") { w.f.rows[1]!.status = "idle"; w.works(); w.box.now += MIN; w.lead(leg("a", "now", "half of it is good")); }
+    w.f.rows.pop(); w.f.silent = [silent];
+    if (again) w.stop();
+    for (const _ of Array(14)) await w.look();
+    expect([last, silent, again, wakes()]).toEqual([last, silent, again, silent === "x" ? 0 : 1]);
+    w.f.silent = [];
+    for (const _ of Array(14)) await w.look();
+    expect([last, silent, again, wakes()]).toEqual([last, silent, again, 1]);
+  }
+});
+
+test("where a builder is gets noted also while the lead can not be reached", async () => {
+  const w = world(), wakes = () => w.words.filter((x) => x.startsWith("Mission recovery")).length;
+  w.f.at = { [DOER]: "x" };
+  await w.look();
+  w.lead(leg("a", "next")); w.doer(leg("a", "now", "build"));
+  w.f.rows[1]!.status = "running";
+  await w.look();
+  w.f.rows[1]!.status = "idle"; w.works(); w.box.now += MIN; w.lead(leg("a", "now", "half of it is good"));
+  // the builder's host answers without it while the lead is not listed, and is silent after that
+  const [lead] = w.f.rows.splice(0);
+  await w.look();
+  w.f.rows = [lead!]; w.f.silent = ["x"];
+  for (const _ of Array(14)) await w.look();
+  expect(wakes()).toBe(1);
 });
 
 test("a correction of the human that the lead wrote down is the lead's own line, though the leg's new line names the doer", async () => {

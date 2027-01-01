@@ -111,7 +111,7 @@ function keptWakes(raw: unknown): Saved | null {
 /** A doer that stopped on a usage limit. end: when that ends, if it is stated. open: this watch still reads when that is. */
 export type LimitEnd = { end?: number; open?: boolean };
 /** told: the lead of this mission got a word of this watch on these legs, sent then. listed: the agents that a look read. going: the goal loop sends this mark now and has no answer yet. */
-export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void, told?: (key: string, words: Word[]) => void, listed?: (rows: PortAgent[]) => void, going: (key: string, mark: Brought) => boolean = () => false) {
+export function reviewWatch(dir: string, now: () => number, say?: (s: string) => void, told?: (key: string, words: Word[]) => void, listed?: (rows: PortAgent[]) => void, going: (key: string, mark: Brought) => boolean = () => false, hidden: (key: string, worker: string, rows: readonly PortAgent[], port: MailPort) => Promise<boolean> = async () => false) {
   const file = join(dir, ".review-wakes.json"), due = new Map<string, number>(), since = Math.floor(now() / 1000) * 1000;
   // missing: the legs whose worker one look did not list
   const missing = new Set<string>();
@@ -219,6 +219,9 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
       try {
         const port = await open(), rows = await (roster ??= list(port.port));
         const cut = !!worker, role = cut ? "doer" : "lead";
+        // a builder whose host does not answer is not known to be gone, or at rest: the goal loop's rule (server/goal-loop.ts hides)
+        const unseen = new Set<string>();
+        if (!cut) for (const id of new Set([...group, ...held].map(g => g.row.worker))) if (id && await hidden(key, id, rows, port)) unseen.add(id);
         const target = verified(rows, key, role, worker);
         if (!target) continue;
         const host = port.owner(target.id), daemon = host && port.at(host);
@@ -236,6 +239,8 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           const doer = at(row.worker), works = !!doer && active(doer) && !doer.asks?.length, had = state.legs[slot]?.told?.split(":") ?? [], own = had[0] === row.id;
           // what another one wrote on a leg that it waits on, after its own line: from before it the lead knew
           const freed = row.waits.flatMap(w => road.get(w) ?? []).some(x => x.n > row.n && !mine(x.by) && !had.includes(x.id));
+          // its own line says nothing of it while its host is silent, as while its turn runs; a return and what another one wrote do
+          if (unseen.has(row.worker) && row.state === "now" && row.review !== "ready" && !freed && writer(row.by) === short(row.worker)) return false;
           if (!old && (freed || (!own && !mine(row.by)))) {
             if (row.review === "ready") {
               // while the doer's turn runs the goal loop brings it, as a report
@@ -250,6 +255,7 @@ export function reviewWatch(dir: string, now: () => number, say?: (s: string) =>
           // the lead knows this line. What it cannot know is that the doer worked on after it and rests, or went
           if (works) return false;
           if (!own && row.state === "now" && row.review !== "ready" && row.worker && !mine(row.stopped)) {
+            if (unseen.has(row.worker)) { missing.delete(slot + row.id); due.set(slot + line, now() + REST_MS); return false; }
             // one look that does not list it does not say that it went; on a line from before the first start it can be gone for long
             if (doer ? state.legs[slot]?.ran === row.id : missing.has(slot + row.id)) return true;
             if (!doer && (!old || state.legs[slot]?.there === row.id)) missing.add(slot + row.id);

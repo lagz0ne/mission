@@ -355,10 +355,9 @@ test("a host that does not answer, of the doer or of the lead: nobody is told an
     w.f.at = { [LEAD]: "x", [DOER]: "x" };
     away(true);
     await w.run(0, 40);
-    expect([w.heard().filter((x) => !x.endsWith("recovery")), w.said.filter((x) => x.startsWith("goal loop"))]).toEqual([[], [line]]);
+    // nor does the review watch take the doer there as gone
+    expect([w.heard(), w.said.filter((x) => x.startsWith("goal loop"))]).toEqual([[], [line]]);
     away(false); await w.run(41, 42);
-    // the review watch told it of a doer that was gone
-    if (who === DOER) { expect(w.heard()[0]).toEndWith("lead recovery"); continue; }
     expect(w.heard()).toEqual([at(41) + " lead"]);
     away(true); await w.run(42, 80); expect(w.said.filter((x) => x.startsWith("goal loop"))).toEqual([line, line]);
     expect(w.heard().filter((x) => x.endsWith("manager"))).toEqual([]);
