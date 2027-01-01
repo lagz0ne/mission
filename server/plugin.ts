@@ -122,6 +122,9 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
       }),
       ...(p.providerEntries ? { providerEntries: w(p.providerEntries) } : {}), ...(p.patchProviders ? { patchProviders: w(p.patchProviders) } : {}),
       agents: w(p.agents), workspaces: w(p.workspaces), run: w(p.run), ...(p.creation ? { creation: w(p.creation) } : {}), send: w(p.send), ...(p.messageSeen ? { messageSeen: w(p.messageSeen) } : {}), updateAgent: w(p.updateAgent), setAgentMetadata: w(p.setAgentMetadata),
+      // what a start reads to pick its account and to say where its lead is (test/tool-start.test.ts holds the list)
+      ...(p.usage ? { usage: w(p.usage) } : {}), ...(p.rotationProfiles ? { rotationProfiles: w(p.rotationProfiles) } : {}), ...(p.moveModels ? { moveModels: w(p.moveModels) } : {}),
+      ...(p.providerModes ? { providerModes: w(p.providerModes) } : {}), ...(p.workspaceHost ? { workspaceHost: w(p.workspaceHost) } : {}), ...(p.serverId ? { serverId: w(p.serverId) } : {}),
       archiveAgent: w(p.archiveAgent), ...(p.cancelAgent ? { cancelAgent: w(p.cancelAgent) } : {}), ...(p.setAgent ? { setAgent: w(p.setAgent) } : {}), ...(p.answerAgent ? { answerAgent: w(p.answerAgent) } : {}), createWorkspace: w(p.createWorkspace), setWorkspaceMetadata: w(p.setWorkspaceMetadata), setWorkspaceTitle: w(p.setWorkspaceTitle),
       archiveWorkspace: w(p.archiveWorkspace), createWorktree: w(p.createWorktree), schedules: w(p.schedules), pauseSchedule: w(p.pauseSchedule),
       ...(p.startsOnce ? { startsOnce: w(p.startsOnce) } : {}), ...(p.silent ? { silent: w(p.silent) } : {}), ...(p.workspacePort ? { workspacePort: w(async (id: string) => counted(h, await p.workspacePort!(id))) } : {}),

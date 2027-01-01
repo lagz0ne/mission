@@ -885,6 +885,9 @@ export const startFresh = operation({
   },
 });
 
+/** What start and new say where no lead starts on the host the ledger names. */
+const notFromHere = ({ p, s }: Mission, host: string): string => `not started: ${p}/${s} is for host ${host}, and no lead there starts from here. Next: in a terminal on this machine, with the installed mission command: mission start ${p}/${s}. If the human wants it on this machine instead: mission start ${p}/${s} --host here`;
+
 /** start <project/slug> [--host <name>|here] [--anyway]: a new lead from the handoff file; on the host its mission note names, or
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
@@ -911,7 +914,7 @@ export const cmdStart = operation({
       // with no links to other hosts (a manager's tool) the ledger's host stands: no lead is started at home against it
       if (onHost !== "" && here) {
         if (await d.taken.run({ input: { m, me: "" } })) return 1;
-        throw new Die(`not started: ${m.p}/${m.s} is for host ${onHost}, and no lead there starts from here. Next: in a terminal on this machine, with the installed mission command: mission start ${m.p}/${m.s}. If the human wants it on this machine instead: mission start ${m.p}/${m.s} --host here`);
+        throw new Die(notFromHere(m, onHost));
       }
       if (onHost !== "") {
         // a host that is named is looked at first, also while the lead before still runs: the human hears that it cannot
@@ -1367,7 +1370,7 @@ const LONG_WORDS = "Long run. Repeat until stopped.\n";
  *  before new-new (new-new). */
 export const cmdNew = operation({
   label: "cmd.new",
-  depends: { cfg, host: host.required, text, split, lock, taken, firstAsk, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, readyGate, startFresh, first, gate },
+  depends: { cfg, host: host.required, text, split, lock, taken, firstAsk, spawnLead, placedLaunch, newPrompt, nextGen, worktree, lfile, append, actor, checkoutOf, git: worktreeGit, placeHost, readyGate, startFresh, first, gate, hostNote },
   run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number> => {
     let m = d.split.run({ input: a[0] });
     const { rest: args, ask, no } = firstDoerAsk(a.slice(1), m.s, d.cfg.doerModes ?? DOER_MODES);
@@ -1388,6 +1391,9 @@ export const cmdNew = operation({
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long, --host and --anyway)`);
       if (!rest[0]) throw new Die("give the goal");
+      // as start: with no links to other hosts, a ledger that names one stands, and nothing is written for the mission
+      const noted = given === null && !d.host.get().hostLead ? d.hostNote.run({ input: m }) : null;
+      if (noted?.noted && noted.name !== "") throw new Die(notFromHere(m, noted.name));
       // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
       // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
       if (given !== null && target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
