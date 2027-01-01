@@ -27,9 +27,10 @@ const action =
 const ask =
   /(?:^|[.!:]\s+)\s*(?:grant (?:access|permission)|confirm|choose|select|decide|approve|(?:reply|answer)(?=\s+(?:yes|no|with|the|this|to|me)\b|[.!]?$)|ask|pick)\b|\b(?:permission|approval|action|input|decision|confirmation) (?:needed|required)\b/im;
 
-// To sign in is the human's to do, so it counts anywhere in the words, not only where a sentence starts.
-// An agent's word on its own sign-in ("I can sign in now") is a report.
-const signIn = /(?<!\bI (?:can |could |did |will )?)\b(?:sign|log)\s+in(?:to)?\b/i;
+// To sign in is the human's to do, so it counts anywhere in the words, not only where a sentence starts, also
+// with a word or two between ("sign back in"). An agent's word on its own sign-in ("I can now sign in") is a report.
+const signIn =
+  /(?<!\bI (?:(?:can|could|did|will) )?(?:(?:now|also|again|already) )?)\b(?:sign|log)(?:\s+[a-z]{1,8}){0,2}?\s+in(?:to)?\b/i;
 
 const card = /(?:^|\n)\s*(?:\x60{3,}|~{3,})\s*(?:ui|app)\b/i;
 
@@ -129,8 +130,11 @@ export const quietRules = resource({
           return { automatic: false, safe: false };
         }
 
+        // Mission's own goal check and report ask for a quiet answer; the same kinds from another sender are not routine
         const routine =
-          /^(?:message|finished|closed|coordination|needs permission|\d+ notes?)$/.test(from.kind);
+          /(?:^Mission\n(?:goal check|report)|\n(?:message|finished|closed|coordination|needs permission|\d+ notes?))$/.test(
+            `${from.from}\n${from.kind}`,
+          );
         const reporter = from.kind === "question" && from.from.startsWith("reporter of ");
         const human = from.notes.some((n) => n.meta.endsWith(", human") || forwarded.test(n.text));
         return {

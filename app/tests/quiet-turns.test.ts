@@ -404,6 +404,9 @@ for (const [place, marked] of [
         "Sign in to the host.",
         "The build waits: on the far host you have to sign in again.",
         "The token ran out, so log in on the phone.",
+        "To continue, sign back in to the console.",
+        "The session ended: log back in.",
+        "You can log yourself back in now.",
         "All checks passed.\n\n- The old session ended\n- Then **log in** there once more",
         "The release is ready after you log\nin to the store.",
         "The deploy stops until someone signs the form and LOG INTO the console.",
@@ -418,6 +421,7 @@ for (const [place, marked] of [
         "The design in the log is the same.",
         "Blog inputs are checked.",
         "I can log in there, and the sync works.",
+        "I can now sign in. Nothing for you to do.",
       ]) {
         expect.soft(folds(peer, marked(text)), text).toBe(true);
       }

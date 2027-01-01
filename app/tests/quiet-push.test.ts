@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 
+import { goalCheck, goalReports } from "@repo/shared/manager-send.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
@@ -64,12 +65,12 @@ const hosts = {
   ],
 };
 
-type Chat = { at: number; item: object; turn: string }[];
+type Chat = { at: number; item: object; turn?: string }[];
 
 /** A lead at `place` under a built server's mirrors and alerts, and the daemon's side of its turns. */
 async function lab(
   place: Place,
-  { chat, dir, at }: { chat: Chat; dir: string; at: string } = {
+  { chat, dir, at, minute = 0 }: { chat: Chat; dir: string; at: string; minute?: number } = {
     chat: [],
     dir: mkdtempSync(tmpdir() + "/quiet-push-"),
     at: "",
@@ -77,7 +78,7 @@ async function lab(
 ) {
   const clock = makeTestClock({ now: Date.UTC(2027, 0, 1) });
   const far = place !== "home";
-  const now = { status: "idle", due: at && "finished", at, turn: "", asks: 0, minute: 0 };
+  const now = { status: "idle", due: at && "finished", at, turn: "", asks: 0, minute };
   // how the daemon answers a page: as it has it, not at all, or with an error
   const daemon: { answers: "well" | "never" | "badly"; reads: number; hold?: Promise<void> } = {
     answers: "well",
@@ -185,6 +186,14 @@ async function lab(
     row,
     /** the row waits on the human */
     waits: () => row()?.attention,
+    /** the minute of the agent's last change at the daemon */
+    changed: () => now.minute,
+    /** A linked host's watch begins again: the daemon tells its whole list, `later` changes after the last row. */
+    relist: async (later: number) => {
+      now.minute += later;
+      tell.far({ kind: "all", entries: [entry()] });
+      await Bun.sleep(5);
+    },
     pushes: () => posts.filter((path) => device.endpoint.endsWith(path)).length,
     /** The row as the daemon tells it after this change. */
     now: async (change: Partial<typeof now>) => {
@@ -525,8 +534,8 @@ test("a restart of the app raises no mark that a quiet end left down", async () 
     await w.live.close();
   }
 
-  // the daemon still has the quiet end as unread
-  const again = await lab("home", { ...w, at: "2027-01-01T01:01:00.000Z" });
+  // the daemon still has the quiet end as unread, and nothing changed the agent since
+  const again = await lab("home", { ...w, at: "2027-01-01T01:01:00.000Z", minute: w.changed() });
   try {
     expect([again.waits(), again.pushes(), again.daemon.reads]).toEqual([false, 0, 0]);
 
@@ -535,5 +544,181 @@ test("a restart of the app raises no mark that a quiet end left down", async () 
     expect([again.waits(), again.pushes()]).toEqual([true, 0]);
   } finally {
     await again.close();
+  }
+});
+
+const goals = { since: Date.UTC(2026, 11, 31, 23), legs: ["build"], why: "nobody works on it" };
+
+const fromMission = [
+  {
+    kind: "goal check",
+    text: goalCheck("mission/app", goals, [], undefined, Date.UTC(2027, 0, 1)),
+  },
+  {
+    kind: "report",
+    text: goalReports("mission/app", [
+      { by: "abc1234", at: goals.since, text: "proven", leg: "build", goals: [] },
+    ]),
+  },
+];
+
+for (const place of places) {
+  test(`${place}: a question after the quiet reply, on a line with no turn, is told`, async () => {
+    const w = await lab(place);
+    try {
+      await w.start("t1", [peer, quiet]);
+      w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?") });
+      await w.end();
+      await expect.poll(w.pushes).toBe(1);
+      expect(w.waits()).toBe(true);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: an unread mark stands when a turn that waited in line takes it off while it works`, async () => {
+    const w = await lab(place);
+    try {
+      await w.turn("t1", peer, plain);
+      await expect.poll(w.waits).toBe(true);
+
+      await w.start("t2", [peer, quiet], true);
+      await w.start("t3", [peer, quiet]);
+      await w.end();
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([1, true]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: two quiet ends that are read out of order raise no mark`, async () => {
+    const w = await lab(place);
+    try {
+      const first = Promise.withResolvers<void>();
+      const second = Promise.withResolvers<void>();
+      w.daemon.hold = first.promise;
+      await w.turn("t1", peer, quiet);
+      w.daemon.hold = second.promise;
+      await w.turn("t2", peer, quiet);
+
+      second.resolve();
+      await w.rest();
+      first.resolve();
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([0, false]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: four ends are read at once, and the rest wait for a place`, async () => {
+    const w = await lab(place);
+    try {
+      const held = Promise.withResolvers<void>();
+      w.daemon.hold = held.promise;
+      for (let at = 1; at <= 6; at++) await w.turn(`t${at}`, peer, quiet);
+      await w.rest();
+      expect(w.daemon.reads).toBe(4);
+
+      w.daemon.hold = undefined;
+      held.resolve();
+      await expect.poll(() => w.daemon.reads).toBe(6);
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([0, false]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: an end that waits a minute for its place is told, and not read`, async () => {
+    const w = await lab(place);
+    try {
+      w.daemon.answers = "never";
+      for (let at = 1; at <= 5; at++) await w.turn(`t${at}`, peer, quiet);
+
+      w.clock.advance(60_000);
+      await expect.poll(w.waits).toBe(true);
+      await w.rest();
+      expect(w.daemon.reads).toBe(4);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: a read that took too long asks for no further page`, async () => {
+    const w = await lab(place);
+    try {
+      const held = Promise.withResolvers<void>();
+      w.daemon.hold = held.promise;
+      await w.turn("t1", peer, ...Array.from({ length: 60 }, (_, at) => tool(at)), quiet);
+      await w.rest();
+      w.clock.advance(10_000);
+      await expect.poll(w.pushes).toBe(1);
+
+      held.resolve();
+      await w.rest();
+      expect(w.daemon.reads).toBe(1);
+    } finally {
+      await w.close();
+    }
+  });
+
+  for (const { kind, text } of fromMission) {
+    const word = { type: "user_message", text };
+
+    test(`${place}: a quiet answer to Mission's ${kind} is quiet, a question is told`, async () => {
+      const w = await lab(place);
+      try {
+        await w.turn("t1", word, quiet);
+        await w.rest();
+        expect([w.pushes(), w.waits()]).toEqual([0, false]);
+
+        await w.turn("t2", word, say("<!-- quiet -->\nWhich key should I use?"));
+        await expect.poll(w.pushes).toBe(1);
+        expect(w.waits()).toBe(true);
+      } finally {
+        await w.close();
+      }
+    });
+  }
+}
+
+test("a restart of the app shows a mark whose agent changed while it was down", async () => {
+  const w = await lab("home");
+  try {
+    await w.turn("t1", peer, quiet);
+    await expect
+      .poll(() => readFileSync(`${w.dir}/turn-ends.json`, "utf8"))
+      .toContain('"quiet":"2027-01-01T01:01:00.000Z"');
+  } finally {
+    await w.live.close();
+  }
+
+  // a later turn can have ended with a question: the daemon keeps the mark, with its time
+  const again = await lab("home", {
+    ...w,
+    at: "2027-01-01T01:01:00.000Z",
+    minute: w.changed() + 5,
+  });
+  try {
+    expect(again.waits()).toBe(true);
+  } finally {
+    await again.close();
+  }
+});
+
+test("a linked host's watch that begins again keeps a quiet mark down only if nothing changed", async () => {
+  const w = await lab("a linked host");
+  try {
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+    await w.relist(0);
+    expect(w.waits()).toBe(false);
+
+    await w.relist(3);
+    await expect.poll(w.waits).toBe(true);
+  } finally {
+    await w.close();
   }
 });

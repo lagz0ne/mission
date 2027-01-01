@@ -24,7 +24,7 @@ type ReadPage = (limit: number, before?: TimelineCursor) => Promise<TimelinePage
 type Came = { server: string; entry: Entry; read: ReadPage; later: (marks: Marks) => void };
 
 /** What the daemon says of an agent's unread mark. `at`: when it was raised. */
-type Raw = { busy: boolean; due: boolean; finished: boolean; at: string };
+type Raw = { busy: boolean; due: boolean; finished: boolean; at: string; updated: string };
 
 /** The turns of a run, by id: the first and the last. Turns that wait in line start with no rest between them. */
 type Run = { first: string; last: string };
@@ -40,24 +40,37 @@ const kept = z.object({
   before: z.boolean(),
   /** the time of a mark that a quiet end raised; "": none */
   quiet: z.string(),
+  /** when the daemon last changed the agent, as its row at rest said while the mark was quiet; "": not known */
+  seen: z._default(z.string(), ""),
 });
 
 const keptAll = z.array(kept);
 
-/** An agent's mark. `reads`: the ends that are read now. `told`: as its row has it; 0: none. `text`: as last kept. */
+/** An agent's mark. `reads`: the ends that are read now. `told`: as its row has it; 0: none. `text`: as last kept.
+ *  `ends`: how many runs ended. `gap`: rows may have been missed since the last one. */
 type Mark = z.infer<typeof kept> & {
   raw?: Raw;
   run?: Run;
   reads: number;
   told: number;
   text: string;
+  ends: number;
+  gap: boolean;
 };
+
+/** The reads of one server: how many are out, and the ends that wait for a place. */
+type Queue = { out: number; next: ((go: boolean) => void)[] };
 
 /** The lines a first page and each older one ask for, how many pages at most, and how long a read may take (ms). */
 const FIRST = 40;
 const PAGE = 100;
 const PAGES = 6;
 export const readFor = 10_000;
+/** How many ends are read at once on one server, and how long one waits for its turn before it is told (ms). */
+const AT_ONCE = 4;
+const waitFor = 60_000;
+/** A page that no answer ends frees its place after this long: the daemon's client gives a request up sooner. */
+const stuckFor = 90_000;
 
 /** The file the marks are kept in, so a restart of the app raises none that a quiet end left down. */
 const FILE = "turn-ends.json";
@@ -71,11 +84,12 @@ export const quietRun = operation({
   depends: { rules: quietRules },
   run: ({ rules }, { input }: { input: Read }): "quiet" | "told" | "more" => {
     const { all, turns, whole } = input;
-    const end = all.findLastIndex((line) => line.turn === turns.last);
-    const last = all[end];
-    if (!last) return "told";
+    const last = all.at(-1);
+    if (!last || !all.some((line) => line.turn === turns.last)) return "told";
 
-    const lines = [...all.slice(0, end), { ...last, ended: true }];
+    // Every line after the run's last one is judged with it: one that has no turn can still ask, and a turn
+    // that began since is not surely quiet. One push too many is fine, one too few is not.
+    const lines = [...all.slice(0, -1), { ...last, ended: true }];
 
     /** Is the last reply alone for the human? Most ends are, and nothing older has to be read then. */
     const open = () => {
@@ -123,21 +137,24 @@ const rowStep = operation({
       due: agent.requiresAttention ?? false,
       finished: agent.attentionReason === "finished",
       at: agent.attentionTimestamp ?? "",
+      updated: agent.updatedAt,
     };
     const { busy, due } = raw;
-    const was: Pick<Mark, "busy" | "shown" | "before" | "raw" | "run"> = input.was ?? {
+    const was: Pick<Mark, "busy" | "shown" | "before" | "run"> = input.was ?? {
       busy,
       shown: due,
       before: due,
     };
     const starts = busy && !was.busy;
 
-    /** The mark before the run. Read elsewhere, at rest or in the middle of a run, it is gone. */
+    /** The mark before the run. Read elsewhere while the agent rests, it is gone. */
     const before = () => {
       // a run that starts clears the mark too, and that is not a read
       if (starts) return was.shown;
-      const cleared = !due && was.busy === busy && (!busy || was.raw?.due === true);
-      return !cleared && was.before;
+      // Nor is a mark that goes while it works surely one: the daemon also takes it off as a turn that waited
+      // in line begins.
+      const read = !due && !busy && !was.busy;
+      return !read && was.before;
     };
 
     /** The run's turns with the one that is now; a run that starts has one. */
@@ -159,6 +176,7 @@ export const turnEnds = resource({
   depends: { run: quietRun, step: rowStep, stateFile, stateWrite, textOf, jsonOf },
   factory: async ({ run, step, stateFile, stateWrite, textOf, jsonOf }, { closing, clock }) => {
     const marks = new Map<string, Mark>();
+    const queues = new Map<string, Queue>();
     const disk = { text: "", writes: Promise.resolve() };
     // one count for all agents: one that left and came back never counts down
     const count = { told: 0 };
@@ -171,7 +189,8 @@ export const turnEnds = resource({
         disk.text = await textOf.run({ input: file }).catch(() => "");
         const read = keptAll.safeParse(jsonOf.run({ input: disk.text }));
         for (const one of read.success ? read.data : []) {
-          marks.set(`${one.server} ${one.agent}`, { ...one, reads: 0, told: 0, text: "" });
+          const live = { reads: 0, told: 0, text: "", ends: 0, gap: true };
+          marks.set(`${one.server} ${one.agent}`, { ...one, ...live });
         }
       },
 
@@ -198,14 +217,21 @@ export const turnEnds = resource({
         const key = `${server} ${agent}`;
         const was = marks.get(key);
         const now = step.run({ input: { was, entry } });
-        const fresh = { server, agent, shown: now.raw.due, quiet: "", reads: 0, told: 0, text: "" };
+        const counts = { reads: 0, told: 0, text: "", ends: 0, gap: false };
+        const fresh = { server, agent, shown: now.raw.due, quiet: "", seen: "", ...counts };
         const mark: Mark = was ?? { ...fresh, ...now };
         marks.set(key, mark);
 
         const ended = mark.busy && !now.busy;
         const live = mark.raw !== undefined;
         Object.assign(mark, now);
-        if (ended) self.ended(came, mark, now.raw, live);
+        // While no rows came, a later turn can have ended with a question, and the daemon keeps the mark's time.
+        if (mark.gap && mark.seen !== now.raw.updated) mark.quiet = "";
+        mark.gap = false;
+        if (ended) {
+          mark.ends += 1;
+          self.ended(came, mark, now.raw, live);
+        }
         return self.settle(mark);
       },
 
@@ -222,6 +248,9 @@ export const turnEnds = resource({
 
       /** An agent at work tells its row many times a second, and its mark stays the same: no write then. */
       keep: (mark: Mark) => {
+        // when the daemon last changed the agent goes with a quiet mark; at work it changes many times a second
+        if (!mark.busy && mark.raw) mark.seen = mark.quiet ? mark.raw.updated : "";
+
         const text = JSON.stringify(kept.parse(mark));
         if (text === mark.text) return;
         mark.text = text;
@@ -251,18 +280,72 @@ export const turnEnds = resource({
       },
 
       judge: async (came: Came, mark: Mark, turns: Run, at: string, live: boolean) => {
-        const told = mark.told;
-        const late = clock.sleep(readFor, closing).then(() => false);
-        const quiet = await Promise.race([self.read(came, turns), late]).catch(() => false);
+        const { told, ends } = mark;
+        const quiet = await self.timed(came, turns).catch(() => false);
         if (closing.aborted) return;
 
         mark.reads -= 1;
-        if (!quiet) self.tell(mark, live);
-        // a later end that was told meanwhile can have the same mark: that one stays up
-        else if (mark.told === told) mark.quiet = at;
-        // the next run began meanwhile: this end is what stood before it
-        if (!quiet && mark.busy && at) mark.before = true;
+        const latest = mark.ends === ends;
+        if (!quiet) self.late(mark, at, live, latest);
+        // Only the last end says what is quiet: one read late says nothing of the mark as it is now. An end that
+        // was told meanwhile can have the same mark: that one stays up.
+        else if (latest && mark.told === told) mark.quiet = at;
         came.later(self.settle(mark));
+      },
+
+      /** An end read as for the human. A later run began meanwhile: this end is what stood before it. */
+      late: (mark: Mark, at: string, live: boolean, latest: boolean) => {
+        self.tell(mark, live);
+        if (at && (mark.busy || !latest)) mark.before = true;
+      },
+
+      /** One end's read, in its server's line: its time runs from its start. One that waited too long is told. */
+      timed: async (came: Came, turns: Run) => {
+        const { server } = came;
+        if (!(await self.place(server))) return false;
+
+        const stop = { over: false };
+        // no further page is asked for once the end was told
+        const read: ReadPage = (limit, before) =>
+          stop.over ? Promise.reject(new Error("Too late")) : came.read(limit, before);
+        const reading = self.read({ ...came, read }, turns).catch(() => false);
+        // the place is free once the page asked for is answered, so no more than AT_ONCE are ever out
+        const free = () => self.free(server);
+        void Promise.race([reading, clock.sleep(stuckFor, closing)]).then(free, free);
+        const late = clock.sleep(readFor, closing).then(() => {
+          stop.over = true;
+          return false;
+        });
+        return Promise.race([reading, late]);
+      },
+
+      /** A place among a server's reads, now or when one is free; false after too long a wait. */
+      place: (server: string) => {
+        const queue = queues.get(server) ?? { out: 0, next: [] };
+        queues.set(server, queue);
+        if (queue.out < AT_ONCE) {
+          queue.out += 1;
+          return Promise.resolve(true);
+        }
+
+        const turn = Promise.withResolvers<boolean>();
+        queue.next.push(turn.resolve);
+        const long = clock.sleep(waitFor, closing).then(() => {
+          const at = queue.next.indexOf(turn.resolve);
+          if (at >= 0) queue.next.splice(at, 1);
+          return false;
+        });
+        return Promise.race([turn.promise, long]);
+      },
+
+      /** A read is done: its place goes to the one that waited longest. */
+      free: (server: string) => {
+        const queue = queues.get(server);
+        if (!queue) return;
+
+        const next = queue.next.shift();
+        if (next) next(true);
+        else queue.out -= 1;
       },
 
       /** The run's lines, from its end back, until they say how it reads. */
@@ -297,7 +380,10 @@ export const turnEnds = resource({
       /** The agents a server lists now: a mark of one that left goes. */
       only: (server: string, ids: ReadonlySet<string>) => {
         for (const [key, one] of marks) {
-          if (one.server === server && !ids.has(one.agent)) marks.delete(key);
+          if (one.server !== server) continue;
+          // a whole list comes as a watch begins, so rows may have been missed before it
+          if (ids.has(one.agent)) one.gap = true;
+          else marks.delete(key);
         }
         self.save();
       },
