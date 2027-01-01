@@ -156,7 +156,7 @@ test("no account that takes the lead's model and none of its own: no start, and 
 
 test("a named model changes to no other kind: a fallback of its own kind, else it waits", async () => {
   const usage = (spare: number) => use({ claude: 99, work: 99, gpt: 5, "gpt-2": 5, spare });
-  expect(await asked({ lead: "claude/opus", usage: usage(5), bases: BASES, keep: true })).toEqual({ provider: "spare", why: "not taken for claude/opus, as not known to be of its kind: gpt", fallback: true });
+  expect(await asked({ lead: "claude/opus", usage: usage(5), bases: BASES, keep: true })).toEqual({ provider: "spare", why: "not taken for claude/opus, as not known to be of its kind: gpt, gpt-2", fallback: true });
   const waits = await asked({ lead: "claude/opus", usage: usage(99), bases: BASES, keep: true });
   expect(waits.provider.endsWith("/opus") && ["claude/opus", "work/opus"].includes(waits.provider)).toBe(true);
   expect(waits.why).toContain("not taken for claude/opus, as not known to be of its kind: gpt");

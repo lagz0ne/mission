@@ -128,7 +128,7 @@ test("a lead that MISSION_LEAD names changes to no other kind, by rotation or by
   const r = await start(two, [used("claude", 99, at(1)), used("codex", 10, at(2)), used("reserve", 10, at(3))], "named1", undefined, undefined, undefined, true);
   expect([r.code, r.provider, r.mode]).toEqual([0, "claude/claude-opus-5-5", "auto"]);
   expect(r.err).toContain(`every account that takes claude/claude-opus-5-5 is out; claude is back first, at ${at(1)}: the lead waits until then`);
-  expect(r.err).toContain("not taken for claude/claude-opus-5-5, as not known to be of its kind: codex");
+  expect(r.err).toContain("not taken for claude/claude-opus-5-5, as not known to be of its kind: codex, reserve; to start there, name its model too: MISSION_LEAD=<login>/<model>");
 });
 
 test("mission new starts the lead on the account with the most room; the model stays", async () => {

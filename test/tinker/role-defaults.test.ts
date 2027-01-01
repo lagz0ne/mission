@@ -234,8 +234,10 @@ test("a fallback keeps its own defaults, whatever the chat's words say", async (
     [{ ...WORDS, reporterMode: "auto" }, "codex-b", ["codex-b", "auto-review", null]], [{ ...WORDS, reporterMode: "auto" }, "claude-b", ["claude-b", null, null]],
   ] as const) {
     const w = world({ ...words, rotation: { accounts: ["claude"], switchAt: 95, fallback: [fallback] } }, { usage: [used("claude", 99), used(fallback, 10)] });
-    ok(await w.app(["reporter", "gamma"]));
+    const said = ok(await w.app(["reporter", "gamma"])).err;
     expect([fallback, w.last()]).toEqual([fallback, [...got]]);
+    // the one that waits hears why, and how to start on the other kind
+    expect(said.includes("mode plan has no equal on Codex: to start there, give a mode it has")).toBe(words === WORDS && fallback === "codex-b");
   }
 });
 
