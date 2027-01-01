@@ -1,6 +1,6 @@
 // The one gate every start of an agent goes through. The picks before it (role, rotation, fallback, inherited login) may
 // choose; this looks at what was wanted and at what is about to run, and at what the daemon that runs it says.
-import { knownHarness, rootOf } from "./provider-mode.ts";
+import { knownHarness, providerFamily, rootOf } from "./provider-mode.ts";
 
 type Bases = Record<string, string> | undefined;
 
@@ -47,12 +47,19 @@ const split = (provider: string): [string, string] => {
   return at === -1 ? [provider, ""] : [provider.slice(0, at), provider.slice(at + 1)];
 };
 const kindOf = (login: string, bases: Bases): string | null => (knownHarness(login, bases) ? rootOf(login, bases) : null);
-const basesOf = async (port: GatePort, workspace?: string): Promise<Bases> => port.providerBases?.(workspace).catch(() => undefined);
+/** A read of a daemon that stands does not hold a start: after ms it counts as one that did not read. */
+const soon = async <T>(read: Promise<T> | undefined, ms = 15_000): Promise<T | undefined> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([read?.catch(() => undefined), new Promise<undefined>((done) => { timer = setTimeout(done, ms, undefined); })]).finally(() => clearTimeout(timer));
+};
+/** claude and codex say their kind by name: the daemon's config is asked only for another login, and shortly */
+const basesOf = async (port: GatePort, logins: string[], workspace?: string): Promise<Bases> =>
+  logins.every((l) => providerFamily(l) !== null) ? undefined : soon(port.providerBases?.(workspace), 2000);
 
 /** "" when the start may go; else what was wanted, what would have run, why not, and the one next step. */
 export async function startGate({ role, wanted, run, on, workspace, dir }: Start): Promise<string> {
   const [login, model] = split(run.provider), [asked, askedModel] = split(wanted.provider), mode = run.mode ?? "";
-  const [have, bases, there] = await Promise.all([on.providers?.(workspace).catch(() => null), basesOf(on, workspace), wanted.from ? basesOf(wanted.from) : undefined]);
+  const [have, bases, there] = await Promise.all([soon(on.providers?.(workspace)), basesOf(on, wanted.from ? [login] : [login, asked], workspace), wanted.from ? basesOf(wanted.from, [asked]) : undefined]);
   const kind = kindOf(login, bases), askedKind = kindOf(asked, wanted.from ? there : bases);
   // a name alone does not make a login of another daemon the wanted one: not one whose kind reads as another there than
   // where the name is meant, nor one whose kind does not read there unless the lead runs on it. The caller's own word does
@@ -69,8 +76,8 @@ export async function startGate({ role, wanted, run, on, workspace, dir }: Start
   // an automatic change needs proof; what the caller asked for starts as before when a list does not read
   const proof = moved || (model !== "" && model !== askedModel);
   if (model !== "" || moved) {
-    const cwd = (await on.workspaces?.("all").catch(() => []))?.find((w) => w.id === workspace)?.dir ?? dir;
-    const models: { id: string; names?: string[] }[] | null = await (on.moveModels ? on.moveModels(login, cwd) : on.providerModels?.(login, cwd, workspace))?.catch(() => null) ?? null;
+    const cwd = (await soon(on.workspaces?.("all")))?.find((w) => w.id === workspace)?.dir ?? dir;
+    const models: { id: string; names?: string[] }[] | undefined = await soon<{ id: string; names?: string[] }[]>(on.moveModels ? on.moveModels(login, cwd) : on.providerModels?.(login, cwd, workspace));
     if (models && model !== "" && !models.some((m) => m.id === model || m.names?.includes(model))) return no(`${login} does not list the model ${model}`, "model");
     if (!models && proof) return no(`the models of ${login} do not read there`, "model");
   }
