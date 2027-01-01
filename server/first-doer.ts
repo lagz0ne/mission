@@ -53,6 +53,8 @@ export interface KeepFirstDoers {
   launchMs?: number;
 }
 const EVERY_MS = 5_000, SLOW_MS = 60_000, LAUNCH_MS = 90_000, CLOSE_MS = 3_000;
+/** With rotation a usage read with no answer holds a first doer this long; then it goes as it does without rotation. */
+const USAGE_MS = 10 * 60_000;
 type Seen = PortAgent & { host: string };
 /** Every daemon of this look and every agent it lists. */
 interface Net { open: { id: string; port: PaseoPort; serverId: string | null }[]; rows: Seen[] }
@@ -173,8 +175,9 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     // on a host: the account its lead runs on there (the config's doer may be an account of this machine only)
     const { lead, port } = at, own = at.far && lead.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const requestedAt = now();
+    const holds = !!c.rotation && !(r.silentSince !== undefined && requestedAt - Date.parse(r.silentSince) >= USAGE_MS);
     const choice = c.roleStarts ? await selectRole(c, { key: w.key, role: "doer", given: r, port, workspace: lead.workspaceId ?? "", server: lead.host,
-      dir: lead.cwd ?? c.projects[w.p] ?? "", now: requestedAt, home: at.far ? at.open.find((x) => x.id === "home")?.port : undefined,
+      dir: lead.cwd ?? c.projects[w.p] ?? "", now: requestedAt, late: !holds, home: at.far ? at.open.find((x) => x.id === "home")?.port : undefined,
       extra: (usage) => [...(o.models?.(lead.host) ?? []), ...(o.full?.(lead.host, usage, requestedAt) ?? [])] }) : null;
     // what was asked for, before any pick: the request, else the row of roleStarts, else the config's words (shared/start-gate.ts)
     // on a host the doer runs on its lead's login: that is a pick too, so the config's word stays what was asked
@@ -209,8 +212,8 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
     if (have && !have.includes(account)) return no("account_out", `the account ${account} is not on this host, or is turned off there`);
     const model = provider.split("/").slice(1).join("/"), hit = layered ? undefined : o.models?.(lead.host).find((l) => l.id === account && sameModel(l.model ?? "", model));
     if (hit) return no("account_out", `the account ${account} is at its ${hit.model} limit until ${new Date(hit.until).toISOString()}`);
-    // with rotation a usage read with no answer is not "room": the request waits (shared/no-answer.ts)
-    const asked = now(), usage = !layered && port.usage ? await port.usage(!!c.rotation).catch((e: unknown) => (c.rotation && noAnswer(e) ? null : [])) : [];
+    // with rotation a usage read with no answer is not "room": the request waits, for so long (shared/no-answer.ts)
+    const asked = now(), usage = !layered && port.usage ? await port.usage(holds).catch((e: unknown) => (holds && noAnswer(e) ? null : [])) : [];
     if (!usage) return { wait: { code: "lead_unconfirmed", message: SILENT } };
     // full now, or kept as full: the last that ends says until when. One with no reset time runs, one whose reset has passed is over
     const full = [...(usage.find((u) => u.id === account)?.windows ?? []).filter((x) => (x.usedPct ?? 0) >= 100 && windowCounts(x.id, model) && !(Date.parse(x.resetsAt) <= now()))
@@ -302,7 +305,10 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         if ("no" in go) { say(`${w.key} is blocked: ${go.no.message}`); return F.block(go.no, iso()); }
         if ("wait" in go) {
           // a silent daemon is said when it begins, not at each look
-          if (go.wait.message.endsWith(SILENT) && !r.reason?.message.endsWith(SILENT)) say(`${w.key}: ${SILENT}`);
+          if (go.wait.message.endsWith(SILENT)) {
+            if (!r.reason?.message.endsWith(SILENT)) say(`${w.key}: ${SILENT}`);
+            F.silent(iso());
+          }
           return F.wait(go.wait, iso());
         }
         for (const x of go.said) say(`${w.key}: ${x}`);

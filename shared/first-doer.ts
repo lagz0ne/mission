@@ -53,6 +53,8 @@ export interface FirstDoer {
   attempts: Attempt[];
   /** null: no look yet */
   seen: Look | null;
+  /** when a daemon first gave no answer to a read that its start needs; none: every one answered */
+  silentSince?: string;
 }
 export interface Ask { model: string | null; effort: string | null; mode: string | null }
 export type Placed = { leadId: string; serverId: string | null; workspaceId: string };
@@ -204,6 +206,11 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
     wait(reason: Reason | null, now: string): void {
       const r = read();
       if (r !== null && (r.reason?.code !== reason?.code || r.reason?.message !== reason?.message)) move(r, r.state, reason, now);
+    },
+    /** a daemon gave no answer: the first time is kept, so the wait for its usage has an end */
+    silent(now: string): void {
+      const r = read();
+      if (r !== null && r.silentSince === undefined) save({ ...r, silentSince: now });
     },
     /** what became of an attempt that is not the one waited for: its doer came after all, or surely none was made */
     settle(attempt: string, end: "late" | "no_create", reason: Reason | null, now: string): void {

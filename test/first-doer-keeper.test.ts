@@ -1010,6 +1010,18 @@ for (const place of BOTH) test(place + ": with rotation a first doer with no rol
   expect([w.runs().length, (await w.status()).state]).toEqual([1, "confirmed"]);
 });
 
+for (const place of BOTH) for (const roles of [false, true]) test(place + ": with rotation a first doer " + (roles ? "with" : "with no") + " roleStarts waits at most 10 minutes for a usage read, then goes as before", async () => {
+  const w = await world(place), silence = "not started: the daemon's config does not read: try again in a minute";
+  w.cfg.rotation = { accounts: ["claude", "codex"], switchAt: 95 };
+  if (roles) w.cfg.roleStarts = { missions: { [KEY]: { doer: { model: "claude/opus" } } } };
+  w.over[place] = { providerModes: async () => ({ claude: ["auto"] }), usage: () => Promise.reject(Object.assign(new Error("No response to provider.usage.list.request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" })) };
+  // each look is a controller that has just started: the time of the first silence is on disk
+  for (let i = 0; i < 10; i++) { await w.look(); w.now += 60_000; }
+  expect([w.runs().length, (await w.status()).state, (await w.status()).reason?.message.includes(silence)]).toEqual([0, "pending", true]);
+  await w.look();
+  expect([w.runs().length, (await w.status()).state]).toEqual([1, "confirmed"]);
+});
+
 for (const place of BOTH) test(place + ": scoped first doer uses the requested login on the lead's daemon once", async () => {
   const w = await world(place);
   w.cfg.roleStarts = { missions: { [KEY]: { doer: { model: "claude/next" } } } };

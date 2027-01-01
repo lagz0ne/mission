@@ -16,6 +16,8 @@ export interface RoleRequest {
   key: string; role: StartRole; port: PaseoPort; workspace?: string; dir: string; now: number;
   server?: string; home?: PaseoPort; given?: { model?: string | null; mode?: string | null; effort?: string | null };
   extra?: (usage: PortUsage[]) => Limit[];
+  /** a usage read with no answer no longer stops this pick: a first doer has waited for it long enough */
+  late?: boolean;
 }
 export interface Selected { provider: string; thinking: string; mode: string }
 /** row: what the config's roleStarts asks for, picked or not (shared/start-gate.ts judges the start against it) */
@@ -58,9 +60,9 @@ export const rolePick = operation({
     if (!target) return { why: "Cannot read the workspace's logins" + fallback, row: asked };
     const on = input.server ?? (workspace && port.workspaceHost ? await port.workspaceHost(workspace).catch(() => "") : "home");
     // with rotation a read with no answer stops the start, as this pick changes account (src/mission/answer.ts)
-    const or = c.rotation ? unlessSilent : orElse;
+    const or = c.rotation ? unlessSilent : orElse, usageOr = input.late ? orElse : or;
     const [have, reported, agents, bases] = await Promise.all([
-      target.providers?.().catch(or(null)), target.usage?.(!!c.rotation).catch(or(null)),
+      target.providers?.().catch(or(null)), target.usage?.(!!c.rotation && !input.late).catch(usageOr(null)),
       // the config within the time a start gives it, with rotation or not
       target.agents("all").catch(or([])), configAnswer(target),
     ]);
@@ -76,7 +78,7 @@ export const rolePick = operation({
     const ids = [login, ...others];
     // Only rotation and fallback logins may substitute when a rotation is configured.
     const rotation = { accounts: ids, switchAt: c.rotation?.switchAt ?? 95 };
-    const usage = await d.host.get().tokenRoom?.(target, rotation, reported ?? null, now).catch(or(null)) ?? reported ?? null;
+    const usage = await d.host.get().tokenRoom?.(target, rotation, reported ?? null, now).catch(usageOr(null)) ?? reported ?? null;
     const at = { host: on, now }, answered = d.heartbeatAnswers.run({ input: at });
     const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: at }), ...d.modelOuts.run({ input: at }),
       ...d.refusalOuts.run({ input: at }), ...d.fullOuts.run({ input: { ...at, usage } }), ...(input.extra?.(usage ?? []) ?? [])];
