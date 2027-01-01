@@ -1,6 +1,7 @@
 // Which provider for doers only (config "doerOnly", such as Pi) Mission started a doer on, by what it wrote before it asked Paseo for the agent:
 // the place of the doer (shared/crew.ts), or the request of a first doer (shared/first-doer.ts). So it holds from the agent's first
 // breath, before the ledger has the line of its start. The guard of such a provider opens for nobody else (server/pi-guard.ts).
+import { realpathSync } from "node:fs";
 import { pageIds } from "./doer-slots.ts";
 import { crewBook } from "./crew.ts";
 import { firstDoer } from "./first-doer.ts";
@@ -19,6 +20,15 @@ type Line = Record<string, unknown>;
 type CheckMission = { p: string; s: string; dir: string; wt?: string };
 export type CheckFolder = { checkDir: string; checkDoer?: string };
 
+/** The folder that Paseo's record of an agent says it works in; "" where it says none. */
+const cwdOf = (record: unknown): string =>
+  (record && typeof record === "object" && "cwd" in record && typeof record.cwd === "string" ? record.cwd : "");
+
+/** One folder on this disk, by its real path. One that does not resolve is not known to be it. */
+function sameFolder(a: string, b: string): boolean {
+  try { return realpathSync(a) === realpathSync(b); } catch { return false; }
+}
+
 /** Before crew files the page named the first doer, and the ledger named the
  *  holders of sibling trees. A birth alone says nothing about slot order. */
 function earlier(m: CheckMission, id: string, lines: readonly Line[], record: unknown, page: string): string {
@@ -36,7 +46,7 @@ function earlier(m: CheckMission, id: string, lines: readonly Line[], record: un
   }
   const own = [...trees].filter(([, holder]) => holder === id);
   if (own.length) return own.length === 1 ? own[0]?.[0] ?? "" : "";
-  const cwd = obj(record) && typeof record.cwd === "string" ? record.cwd : "";
+  const cwd = cwdOf(record);
   if (cwd && cwd !== m.dir) return cwd.startsWith("/") && !trees.has(cwd) ? cwd : "";
   return slot === 0 || (born && cwd === m.dir && slot < 0) ? m.dir : "";
 }
@@ -51,11 +61,14 @@ export function checkTree(store: LaunchStore, dir: string, m: CheckMission, id: 
     const place = places.find(p => p.agentId === id);
     if (place?.serverId) return "";
     if (place?.dir) return place.dir;
-    // A start with no branch is the first place, in the mission workspace: also
-    // a later doer that fills it, whose place has a reason. An adoption records
-    // no directory even when the agent has its own worktree.
-    if (place?.how === "start" && !place.branch) return m.dir;
-    return earlier(m, id, lines, record(), page());
+    // A start with no branch is the first place, in the mission's workspace. That
+    // is not always the mission folder (mission adopt takes the chat's own), so
+    // the folder is given where Paseo's record says the doer works in it. With no
+    // folder in the record only a first start, with no reason, is taken to. An
+    // adoption records no directory even when the agent has its own worktree.
+    const said = record(), cwd = cwdOf(said);
+    if (place?.how === "start" && !place.branch && (cwd ? sameFolder(cwd, m.dir) : !place.reason)) return m.dir;
+    return earlier(m, id, lines, said, page());
   } catch { return ""; }
 }
 

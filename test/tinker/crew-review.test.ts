@@ -2,7 +2,7 @@
 // Paseo that writes the records who.ts reads, and a real git repo with the mission's worktree.
 import { afterAll, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -958,6 +958,59 @@ test("second tree", () => expect(process.cwd()).toBe(${JSON.stringify(dir)}));`)
   }
 });
 
+/** Paseo's record of an agent says the folder it works in; none said: the record does not tell. */
+const says = (w: ReturnType<typeof world>, id: string, cwd?: string): void => {
+  const file = join(w.dir, "ph", "agents", "w", id + ".json"), { cwd: _, ...rest } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify(cwd === undefined ? rest : { ...rest, cwd }));
+};
+/** The page names each doer that has a place, each extra one with its own reason. */
+const named = (w: ReturnType<typeof world>): void => {
+  const ords = ["Doer", "second", "third", "fourth", "fifth"];
+  writeFileSync(join(w.wt, "docs/handoff/one.md"), w.places("crew").map((p, n) => ords[n] + ": " + p.agentId + (n ? " the " + ords[n] + " part" : "")).join("; ") + "\n");
+  git(w.wt, "commit", "-qam", "name each doer");
+};
+
+// mission adopt tags the adopting chat's own workspace: a project checkout can be the mission's workspace while the
+// ledger names another worktree. A first start there does not work in the mission folder.
+for (const core of ["app", "core"] as const) test(core + ": a first place in a project checkout proves its own folder, not the mission's", async () => {
+  const w = world(), run = w[core], boss = "ad0b0000-0000-4000-8000-000000000000", tool = { tool: true };
+  writeFileSync(join(w.proj, "own.test.ts"), 'import { test } from "bun:test"; test("own", () => {});');
+  git(w.proj, "add", "own.test.ts");
+  git(w.proj, "commit", "-qm", "check");
+  git(w.wt, "merge", "-q", "main");
+  git(w.wt, "update-ref", "refs/remotes/origin/main", "HEAD");
+  const old = w.agents.find(a => a.id === LEAD)!;
+  old.status = "archived"; w.record(old);
+  w.spaces[0].gone = true;
+  w.spaces.push({ id: "ws-proj", name: "proj", dir: w.proj, createdAt: T, metadata: {}, background: false });
+  w.add(boss, {}, {}, "ws-proj", w.proj);
+  well(await w.app(boss, ["adopt", KEY], tool));
+
+  const proof = async (id: string, leg: string): Promise<unknown[]> => {
+    says(w, id, w.proj);
+    well(await run(id, ["leg", KEY, leg, "now"]));
+    says(w, id, w.proj);
+    well(await run(id, ["open", KEY, leg + "-proof", "my work", "--leg", leg, "--check", "nice bun test ./own.test.ts", "--baseline-ok", "green control"]));
+    const dir = w.lines().at(-1)?.checkDir;
+    well(await run(id, ["close", KEY, leg + "-proof", "checked"]));
+    return [dir, w.lines().at(-1)?.checkedSha];
+  };
+  const sha = w.work("second"), own = git(w.proj, "rev-parse", "HEAD");
+  well(await w.app(boss, ["doer", "start", KEY, "build it"], tool));
+  const one = w.places("crew")[0]!.agentId;
+  const first = await proof(one, "build");
+  for (const n of ["second", "third", "fourth", "fifth"]) well(await w.app(boss, ["doer", "start", KEY, n + " tests", "--" + n, n + " independent tests"], tool));
+  well(await w.app(boss, ["doer", "stop", KEY, "done", "--id", one], tool));
+  well(await w.app(boss, ["doer", "start", KEY, "go on", "--fifth", "take the first place over"], tool));
+  const id = w.places("crew").find(p => p.reason === "take the first place over")!.agentId;
+  expect(w.agents.find(a => a.id === id)!.cwd).toBe(w.proj);
+  named(w);
+  well(await w.app(boss, ["leg", KEY, "more", "next", "more work"], tool));
+  const fifth = await proof(id, "more");
+  expect({ first, fifth }).toEqual({ first: [w.proj, own], fifth: [w.proj, own] });
+  expect((await run(id, ["leg", KEY, "more", "now", "ready for check " + sha])).code).toBe(1);
+});
+
 // A fifth doer takes the first place again when the first doer is stopped: its place has a reason and no branch.
 for (const core of ["app", "core"] as const) test(core + ": a doer that fills the first place again proves the mission folder", async () => {
   const w = world(), run = w[core];
@@ -972,18 +1025,24 @@ for (const core of ["app", "core"] as const) test(core + ": a doer that fills th
   well(await w.app(LEAD, ["doer", "start", KEY, "go on", "--fifth", "take the first place over"]));
   const place = w.places("crew").find(p => p.reason === "take the first place over")!;
   expect([place.dir, place.branch, place.serverId]).toEqual(["", "", ""]);
-  const id = place.agentId, names = w.places("crew").map(p => p.agentId);
-  writeFileSync(join(w.wt, "docs/handoff/one.md"), "Doers: " + names.join(", ") + "\n");
-  git(w.wt, "commit", "-qam", "name the doers");
+  const id = place.agentId;
+  named(w);
   const before = git(w.wt, "rev-parse", "HEAD"), sha = w.work("second");
   well(await run(id, ["leg", KEY, "build", "now"]));
   const ready = (at: string) => run(id, ["leg", KEY, "build", "now", "ready for check " + at]);
-  const proof = async (stream: string): Promise<unknown> => {
+  const proof = async (stream: string, dir = w.wt): Promise<unknown> => {
     well(await run(id, ["open", KEY, stream, "my work", "--leg", "build", "--check", "nice bun test ./own.test.ts", "--baseline-ok", "green control"]));
-    expect(w.lines().at(-1)?.checkDir).toBe(w.wt);
+    expect(w.lines().at(-1)?.checkDir).toBe(dir);
     well(await run(id, ["close", KEY, stream, "checked"]));
     return w.lines().at(-1)?.checkedSha;
   };
+  // its record says no folder: nothing proves where it works
+  expect(await proof("unknown", "")).toBeUndefined();
+  expect((await ready(sha)).code).toBe(1);
+  // the same real path by another name is the mission folder
+  const link = join(w.dir, "link");
+  symlinkSync(w.wt, link);
+  says(w, id, link);
   writeFileSync(join(w.wt, "code.ts"), "unfinished");
   expect(await proof("dirty")).toBeUndefined();
   git(w.wt, "checkout", "-q", "--", "code.ts");
@@ -993,12 +1052,6 @@ for (const core of ["app", "core"] as const) test(core + ": a doer that fills th
   well(await ready(sha));
 
   // the same place on another host has no folder on this machine
-  const ords = ["Doer", "second", "third", "fourth", "fifth"];
-  const name = (): void => {
-    writeFileSync(join(w.wt, "docs/handoff/one.md"), w.places("crew").map((p, n) => ords[n] + ": " + p.agentId + (n ? " the " + ords[n] + " part" : "")).join("; ") + "\n");
-    git(w.wt, "commit", "-qam", "name each doer");
-  };
-  name();
   const crew = join(w.ledgers, "proj", ".one.crew"), book = JSON.parse(readFileSync(crew, "utf8"));
   const on = (serverId: string): void => writeFileSync(crew, JSON.stringify({ ...book, places: book.places.map((p: Place) => (p.agentId === id ? { ...p, serverId } : p)) }));
   const folder = async (by: string, stream: string, leg = "build"): Promise<unknown> => {
@@ -1017,7 +1070,7 @@ for (const core of ["app", "core"] as const) test(core + ": a doer that fills th
   well(await w.app(LEAD, ["doer", "adopt", KEY, "helper", "--id", other, "--fifth", "a helper from outside"]));
   const adopted = w.places("crew").find(p => p.agentId === other)!;
   expect([adopted.how, adopted.branch, adopted.dir, adopted.serverId]).toEqual(["adopt", "", "", ""]);
-  name();
+  named(w);
   well(await w.app(LEAD, ["leg", KEY, "more", "next", "more work"], { tool: true }));
   well(await run(other, ["leg", KEY, "more", "now"]));
   expect(await folder(other, "theirs", "more")).not.toBe(w.wt);
