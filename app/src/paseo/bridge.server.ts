@@ -1691,6 +1691,7 @@ export const farMirror = resource({
       },
       /** A host's watch stops; the next read of the hosts opens a new one. */
       drop: (server: string) => {
+        turnEnds.away(server);
         watched.get(server)?.stop();
         watched.delete(server);
         turns.set(server, (turns.get(server) ?? 0) + 1);

@@ -85,7 +85,15 @@ async function lab(
 ) {
   const clock = makeTestClock({ now: Date.UTC(2027, 0, 1) });
   const far = place !== "home";
-  const now = { status: "idle", due: at && "finished", at, turn: "", asks: 0, minute };
+  const now = {
+    status: "idle",
+    due: at && "finished",
+    at,
+    turn: "",
+    asks: 0,
+    minute,
+    archived: "",
+  };
   Object.assign(now, state);
   // how the daemon answers a page: as it has it, not at all, or with an error; `gate`: one wait for each page
   // `before`: what happens at the daemon before it answers a page
@@ -108,6 +116,7 @@ async function lab(
           cwd: "/repo",
           createdAt: "2027-01-01T00:00:00Z",
           updatedAt: new Date(Date.UTC(2027, 0, 1, 0, now.minute)).toISOString(),
+          archivedAt: now.archived || null,
           requiresAttention: now.due !== "",
           attentionReason: now.due || null,
           attentionTimestamp: now.due ? now.at : null,
@@ -219,6 +228,11 @@ async function lab(
       const told: Told = { kind: "remove", id: "lead" };
       if (far) tell.far(told);
       else fake.tell(told);
+      await Bun.sleep(5);
+    },
+    /** A linked host's watch drops: its rows stay, and nothing new is told of them. */
+    lose: async () => {
+      tell.far({ kind: "reach", reach: "out" });
       await Bun.sleep(5);
     },
     /** A linked host's watch begins again: the daemon tells its whole list, `later` changes after the last row. */
@@ -1981,3 +1995,89 @@ for (const [place, seed] of [
     }
   }, 30_000);
 }
+
+// No page is asked of an agent Paseo could start, or of one not known of now. Its end is then told by its row.
+for (const place of places) {
+  test(`${place}: a run that ends with its agent closed or archived asks no page, and is told`, async () => {
+    for (const gone of [
+      { status: "closed" },
+      { status: "idle", archived: "2027-01-01T00:30:00Z" },
+    ]) {
+      const w = await lab(place);
+      try {
+        await w.start("t1", [peer, quiet]);
+        const at = "2027-01-01T01:00:00.000Z";
+        await w.now({ turn: "", due: "finished", at, ...gone });
+        await w.rest();
+
+        await expect.poll(w.pushes).toBe(1);
+        expect([w.daemon.reads, w.waits()]).toEqual([0, true]);
+      } finally {
+        await w.close();
+      }
+    }
+  });
+
+  test(`${place}: a closed agent's end that no row showed running is told once; a quiet one closed later is not`, async () => {
+    const w = await lab(place);
+    try {
+      await w.turn("t1", peer, quiet);
+      await w.rest();
+      const before = w.daemon.reads;
+
+      // closed after its quiet turn was read: nothing can read the change, so its mark shows, with no push
+      await w.now({ status: "closed" });
+      await w.rest();
+      expect([w.pushes(), w.waits(), w.daemon.reads]).toEqual([0, true, before]);
+
+      w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
+      await w.now({ due: "finished", at: "2027-01-01T03:00:00.000Z" });
+      await w.rest();
+      await expect.poll(w.pushes).toBe(1);
+
+      await w.now({});
+      await w.rest();
+      expect([w.pushes(), w.waits(), w.daemon.reads]).toEqual([1, true, before]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: an agent that closes between two pages is asked no further page, and its end is told`, async () => {
+    const w = await lab(place);
+    try {
+      const held = Promise.withResolvers<void>();
+      w.daemon.hold = held.promise;
+      await w.turn("t1", peer, ...Array.from({ length: 200 }, (_, at) => tool(at)), quiet);
+      await expect.poll(() => w.daemon.reads).toBe(1);
+
+      await w.now({ status: "closed" });
+      held.resolve();
+      await w.rest();
+
+      await expect.poll(w.pushes).toBe(1);
+      expect([w.daemon.reads, w.waits()]).toEqual([1, true]);
+    } finally {
+      await w.close();
+    }
+  });
+}
+
+test("a linked host that drops between two pages is asked no further page, and the end is told", async () => {
+  const w = await lab("a linked host");
+  try {
+    const held = Promise.withResolvers<void>();
+    w.daemon.hold = held.promise;
+    await w.turn("t1", peer, ...Array.from({ length: 200 }, (_, at) => tool(at)), quiet);
+    await expect.poll(() => w.daemon.reads).toBe(1);
+
+    await w.lose();
+    held.resolve();
+    await w.rest();
+
+    await expect.poll(w.pushes).toBe(1);
+    expect(w.daemon.reads).toBe(1);
+  } finally {
+    await w.close();
+  }
+});

@@ -232,8 +232,16 @@ const rowJudge = operation({
       if (!raw.due) return ended || unseen() ? "cover" : "none";
       return mark.held?.at === raw.at ? "none" : "told";
     };
+    /** A closed agent's end that no row showed as a run: it can not be read, so its row tells it, once. */
+    const unheard = () =>
+      agent.status === "closed" &&
+      raw.due &&
+      raw.finished &&
+      (!mark.up || mark.again) &&
+      mark.quiet !== raw.at &&
+      !mark.asked?.endsWith(` ${raw.at}`);
     const later = () => {
-      if (plain()) return "none";
+      if (plain()) return unheard() ? "told" : "none";
       if (!raw.due) return unseen() ? "cover" : "none";
       return open() ? "read" : "none";
     };
@@ -277,6 +285,8 @@ export const turnEnds = resource({
   factory: async (d, { closing, clock }) => {
     const { run, step, judged, shows, stateFile, stateWrite, textOf, jsonOf } = d;
     const marks = new Map<string, Mark>();
+    // the linked hosts that are not watched now: nothing says which of their agents closed
+    const away = new Set<string>();
     const queues = new Map<string, Queue>();
     const disk = { text: "", writes: Promise.resolve() };
     // one count for all agents: one that left and came back never counts down; `reads`: how many began
@@ -478,9 +488,11 @@ export const turnEnds = resource({
         const turns = await from();
 
         const stop = { over: false };
-        // no further page is asked for once the end was told
+        // no further page is asked for once the end was told, nor of an agent that closed or left
         const read: ReadPage = (limit, before) =>
-          stop.over ? Promise.reject(new Error("Too late")) : came.read(limit, before);
+          stop.over || self.asleep(came)
+            ? Promise.reject(new Error("Not read"))
+            : came.read(limit, before);
         const reading = self.read({ ...came, read }, turns, saw).catch(() => false);
         // the place is free once the page asked for is answered, so no more than AT_ONCE are ever out
         const free = () => self.free(server);
@@ -490,6 +502,15 @@ export const turnEnds = resource({
           return false;
         });
         return Promise.race([reading, late]);
+      },
+
+      /**
+       * Whether no page may be asked of the agent: closed or archived by its newest row, gone from the list, or on a
+       * host not watched now. Paseo could start it by a read.
+       */
+      asleep: ({ server, entry }: Came) => {
+        const row = marks.get(`${server} ${entry.agent.id}`)?.came?.entry.agent;
+        return away.has(server) || !row || row.status === "closed" || !!row.archivedAt;
       },
 
       /** A place among a server's reads, now or when one is free; false after too long a wait. */
@@ -565,6 +586,7 @@ export const turnEnds = resource({
 
       /** The agents a server lists now: a mark of one that left goes. */
       only: (server: string, ids: ReadonlySet<string>) => {
+        away.delete(server);
         for (const [key, one] of marks) {
           if (one.server !== server) continue;
           // A whole list comes as a watch begins, so rows may have been missed before it: a read that is out
@@ -576,6 +598,9 @@ export const turnEnds = resource({
         }
         self.save();
       },
+
+      /** A linked host is not watched: none of its agents is read until its whole list comes again. */
+      away: (server: string) => void away.add(server),
 
       forget: (server: string, agent: string) => {
         marks.delete(`${server} ${agent}`);
