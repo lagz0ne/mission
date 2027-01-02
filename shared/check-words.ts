@@ -53,20 +53,24 @@ export const inside = (w: string[]): string[] => {
 /** With --help a script prints and runs no test. */
 export const helps = (args: string[]): boolean => args.some((a) => a === "-h" || a === "--help");
 /** The options by which a package runner runs a script of another folder or workspace; each takes a value. */
-const ELSEWHERE: Record<string, readonly string[] | undefined> = { bun: ["--cwd", "--filter"], npm: ["--prefix", "-C"], pnpm: ["--prefix", "-C"] };
+const ELSEWHERE: Record<string, readonly string[] | undefined> = { bun: ["--cwd", "--filter"], npm: ["--prefix", "-C"], pnpm: ["--prefix", "-C", "--filter"] };
 /** Options of theirs with no value that do not change what runs. */
-const QUIET = new Set(["run", "-s", "--silent", "--quiet", "--bun", "--if-present"]);
+const QUIET = new Set(["-s", "--silent", "--quiet", "--bun"]);
+/** With one of these anywhere in its words a runner prints and runs no test. */
+const runsNothing = (w: string[]): boolean => helps(w) || w.some((a) => a === "-v" || a === "--version" || a === "--dry-run");
 /** Whether a command runs the script "test" of another folder or workspace, also inside podman run or docker run. An
  *  option that is not listed here, or a script of another name, leaves it to the rest of the rules. */
 const runsTest = (w: string[]): boolean => {
   const prog = (w[0] ?? "").replace(/.*\//, "");
   if (/^(docker|podman)$/.test(prog)) return w[1] === "run" && runsTest(program(inside(w)));
   const moves = Object.hasOwn(ELSEWHERE, prog) ? ELSEWHERE[prog] : undefined;
-  if (moves === undefined || helps(w)) return false;
-  let moved = false;
+  if (moves === undefined || runsNothing(w)) return false;
+  let moved = false, ran = false;
   for (let i = 1; i < w.length; i++) {
     const x = w[i] ?? "";
     if (QUIET.has(x)) continue;
+    // the first "run" is the runner's own word; a second one is the name of a script
+    if (x === "run" && !ran) { ran = true; continue; }
     const eq = x.indexOf("=");
     if (moves.includes(eq < 0 ? x : x.slice(0, eq))) { if (eq < 0) i++; moved = true; continue; }
     return moved && x === "test";

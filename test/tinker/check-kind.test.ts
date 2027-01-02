@@ -56,6 +56,25 @@ test("a script of another name there, --help and a quoted word stay a proxy, in 
   expect(NOT_ELSEWHERE.map((c) => `${corePkind(c)} ${c}`)).toEqual(NOT_ELSEWHERE.map((c) => `proxy ${c}`));
 });
 
+const both = async (cmds: string[], kind: string) => {
+  expect(await kinds(cmds)).toEqual(cmds.map((c) => `${kind} ${c}`));
+  expect(cmds.map((c) => `${corePkind(c)} ${c}`)).toEqual(cmds.map((c) => `${kind} ${c}`));
+};
+
+test("with --if-present a script that is not there passes, so it stays a proxy", () =>
+  both(["npm --prefix web run --if-present test", "bun run --cwd a --if-present test"], "proxy"));
+
+test("only one run is skipped: a second one is the script that runs", () =>
+  both(["bun run --cwd a run test", "npm --prefix web run run test"], "proxy"));
+
+test("--version, -v and --dry-run anywhere mean no test run", () =>
+  both(["bun --version run --cwd a test", "npm -C web test -v", "bun run --cwd a test --dry-run", "pnpm -v -C web test"], "proxy"));
+
+test("pnpm --filter <name> test counts as behavior, another script there does not", async () => {
+  await both(["pnpm --filter web test", "pnpm --filter=web run test"], "behavior");
+  await both(["pnpm --filter web build"], "proxy");
+});
+
 test("a stored result keeps its stored proof; the check of the stream reads as its kind is now", async () => {
   const lines = [
     { t: "2026-12-01T00:00:00Z", by: "a", stream: "s", kind: "open", text: "x", check: REAL, proof: "proxy", baseline: "fail" },
