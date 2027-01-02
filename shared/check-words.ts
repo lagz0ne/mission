@@ -34,7 +34,7 @@ const VALUED = new Set(["-a", "-c", "-e", "-h", "-l", "-m", "-p", "-u", "-v", "-
 export const inside = (w: string[]): string[] => {
   let entry: string[] = [];
   for (let i = 2; i < w.length; i++) {
-    const x = w[i]!;
+    const x = w[i] ?? "";
     if (!x.startsWith("-")) return [...entry, ...w.slice(i + 1)];
     if (x.startsWith("--")) {
       const eq = x.indexOf("="), name = eq < 0 ? x : x.slice(0, eq);
@@ -65,7 +65,7 @@ const runsTest = (w: string[]): boolean => {
   if (moves === undefined || helps(w)) return false;
   let moved = false;
   for (let i = 1; i < w.length; i++) {
-    const x = w[i]!;
+    const x = w[i] ?? "";
     if (QUIET.has(x)) continue;
     const eq = x.indexOf("=");
     if (moves.includes(eq < 0 ? x : x.slice(0, eq))) { if (eq < 0) i++; moved = true; continue; }
