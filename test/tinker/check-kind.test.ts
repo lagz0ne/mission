@@ -1,5 +1,6 @@
-// The kind of a check (src/mission/ledger.ts pkind): Python's own unittest, a shell test script, and the script "test"
-// of another folder or workspace (in both cores), count as behavior only when a command runs them. Pure: no check is run here.
+// The kind of a check (pkind, in src/mission/ledger.ts and server/core/ledger.ts): Python's own unittest, a shell test
+// script, and the script "test" of another folder or workspace count as behavior only when a command runs them, in both
+// cores. Pure: no check is run here.
 import { afterAll, expect, test } from "bun:test";
 
 import { createScope } from "@tinkered/core";
@@ -10,6 +11,11 @@ import { lstate, pkind } from "../../src/mission/ledger.ts";
 const scope = createScope();
 afterAll(() => scope.close());
 const kinds = async (checks: readonly string[]) => Promise.all(checks.map(async (c) => `${await scope.run(pkind, { input: c })} ${c}`));
+/** The same kind in both cores: src/mission for the command line, server/core for the mission tools of the plugin. */
+const both = async (cmds: string[], kind: string) => {
+  expect(await kinds(cmds)).toEqual(cmds.map((c) => `${kind} ${c}`));
+  expect(cmds.map((c) => `${corePkind(c)} ${c}`)).toEqual(cmds.map((c) => `${kind} ${c}`));
+};
 
 /** The case that asked for it: create's image has no pytest. */
 const REAL = "podman run --rm --network none --cpus 3 --security-opt label=disable -e PYTHONDONTWRITEBYTECODE=1 -v /srv/media:/app:ro -w /app localhost/scan-bench:1 python3 test/scan_scraps_test.py";
@@ -23,7 +29,7 @@ test("python's own unittest counts as behavior when a command runs it", async ()
     "podman run --entrypoint=/usr/bin/python3 img test/a_test.py", "timeout 90 podman run --rm img python -m unittest",
     "podman run --rm -v \"$PWD:/app:ro\" img python3 test_scan.py", "podman run -v $(pwd):/app img python3 -m unittest", "podman run --rm \\\n  img python3 test_a.py",
     "python3 \"$dir\"/a_test.py", "# it's a note\npython3 -m unittest", "python3 -- test_a.py", "python3 -m unittest # all of them", "cat <<EOF > x\nhi\nEOF\npython3 -m unittest", "cat <<'A' <<<b; python3 -m unittest\nA"];
-  expect(await kinds(runs)).toEqual(runs.map((c) => `behavior ${c}`));
+  await both(runs, "behavior");
 });
 
 test("a word in quotes, a search, a print, a read or python -c stays a proxy", async () => {
@@ -34,7 +40,7 @@ test("a word in quotes, a search, a print, a read or python -c stays a proxy", a
     "docker run --rm img sh -c 'python3 -m unittest'", "podman run --unknown-option value img python3 -m unittest",
     "python3 \"helper.py\" test_scan.py", "echo hello \\| python3 -m unittest", "python3 --version test_scan.py", "python3 -V test_a.py", "python3 -h test_a.py",
     "python3 \"-c\" test_a.py", "python3 -m \"unittest\"", "echo ok # ; python3 -m unittest", "echo \\n python3 -m unittest", "python3 --\"version\" test_a.py", "cat <<'EOF'\npython3 -m unittest\nEOF", "echo \"note\\\n; python3 -m unittest ;\"", "python3 -- -m unittest", "docker run --help img python3 -m unittest", "python3 -m unittest --help", "python3 tests/test_scan.py --help", "cat <<'EOF'\n    EOF\npython3 -m unittest\nEOF"];
-  expect(await kinds(not)).toEqual(not.map((c) => `proxy ${c}`));
+  await both(not, "proxy");
 });
 
 test("a shell test script counts as behavior when bash, sh or the file itself runs it", async () => {
@@ -43,7 +49,7 @@ test("a shell test script counts as behavior when bash, sh or the file itself ru
     "cd sub && CI=1 timeout 60 bash a_test.sh", "bash $DIR/a.test.sh 2>&1", "bash a.test.sh > out.log", "if ./a_test.sh; then true; fi",
     "docker run --rm -v /a:/b img bash test_a.sh", "podman run --rm img ./a.test.sh", "podman run --entrypoint sh img a_test.sh",
     "bash $(dirname $0)/a.test.sh", "out=$(bash a.test.sh)", "cd $(git rev-parse --show-toplevel) && ./ci/a_test.sh", "echo `./a_test.sh`"];
-  expect(await kinds(runs)).toEqual(runs.map((c) => `behavior ${c}`));
+  await both(runs, "behavior");
 });
 
 test("a shell script that is only read, parsed, asked for help or not named as a test stays a proxy", async () => {
@@ -55,7 +61,21 @@ test("a shell script that is only read, parsed, asked for help or not named as a
     "bash latest.sh", "bash a.test.sh.bak", "bash deploy.sh a.test.sh", "echo bash a.test.sh", "echo './a.test.sh'", "bash \"a.test.sh\"", "\"./a.test.sh\"",
     "zsh a.test.sh", "source a.test.sh", "bash -o -n a.test.sh",
     "cat $(mktemp -d)/a.test.sh", "test -x $(dirname $0)/a.test.sh", "grep -q set `git root`/a.test.sh", "echo $(date) a_test.sh", "diff <(sort x) a_test.sh", "podman run img echo bash a.test.sh", "docker run --help img bash a.test.sh", "# bash a.test.sh\ntrue"];
-  expect(await kinds(not)).toEqual(not.map((c) => `proxy ${c}`));
+  await both(not, "proxy");
+});
+
+test("a redirection glued to a word is no part of it, and the run stays a run", () =>
+  both(["bash a.test.sh>out.log", "bash a.test.sh >>log 2>&1", "bash 2>/dev/null a.test.sh", "sh a.test.sh &>log", "./a.test.sh>log", "bash a.test.sh >\"$out\"",
+    "bash a.test.sh <<<yes", "python3 test_a.py>out.log", "python3 -m unittest>log"], "behavior"));
+
+test("help or a list asked for in quotes or before a redirection, and a test file only written to, stay a proxy", () =>
+  both(["bash ci/a.test.sh --help>/dev/null", "sh ci/a.test.sh --list>tests.txt", "bash a.test.sh --help&>log", "bash a.test.sh '--help'", "sh a.test.sh \"--version\"",
+    "./a.test.sh '-l'", "bash <a.test.sh", "bash >a.test.sh", "echo ok >a.test.sh", "python3 -m unittest --help>/dev/null", "python3 test_a.py \"--help\""], "proxy"));
+
+test("a check of any length is read: many substitutions do not overflow the stack", async () => {
+  const long = "``".repeat(20_000);
+  await both([long], "proxy");
+  await both([long + "; bash a.test.sh", "$(".repeat(200) + ")".repeat(200) + "\nbash a.test.sh"], "behavior");
 });
 
 const ELSEWHERE = ["bun run --cwd apps/app test", "bun --cwd apps/app test", "bun --cwd=apps/app run test", "bun run --filter app test",
@@ -77,10 +97,6 @@ test("a script of another name there, --help and a quoted word stay a proxy, in 
   expect(NOT_ELSEWHERE.map((c) => `${corePkind(c)} ${c}`)).toEqual(NOT_ELSEWHERE.map((c) => `proxy ${c}`));
 });
 
-const both = async (cmds: string[], kind: string) => {
-  expect(await kinds(cmds)).toEqual(cmds.map((c) => `${kind} ${c}`));
-  expect(cmds.map((c) => `${corePkind(c)} ${c}`)).toEqual(cmds.map((c) => `${kind} ${c}`));
-};
 
 test("with --if-present a script that is not there passes, so it stays a proxy", () =>
   both(["npm --prefix web run --if-present test", "bun run --cwd a --if-present test"], "proxy"));
