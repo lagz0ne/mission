@@ -1072,3 +1072,50 @@ for (const place of BOTH) test(place + ": scoped first doer uses the requested l
   expect(w.runs()).toHaveLength(1);
   expect(w.runs()[0]).toMatchObject({ provider: "claude/next", labels: { startLogin: "claude" } });
 });
+
+
+// codex-vibea: a start that Paseo answers with "the program did not come up in time" and no agent is tried once more
+const COLD = { phase: "failed", failedStage: "agent", outcomeUnknown: false, error: "Timed out initializing Codex app-server" };
+const ONE_MORE = "did not start in time (Timed out initializing Codex app-server), and Paseo made no agent: one more try";
+/** The first `times` starts end as Paseo ends such a start, with its record of the key; the ones after as `then` has it. Gives
+ *  what each start sent. */
+function coldRuns(w: Awaited<ReturnType<typeof world>>, times = 1, then?: PaseoPort["run"]): Parameters<PaseoPort["run"]>[0][] {
+  const real = w.port("home").run, sent: Parameters<PaseoPort["run"]>[0][] = [];
+  w.over.home = { startsOnce: async () => true, run: async (r) => {
+    sent.push(r);
+    if (sent.length > times) return (then ?? real)(r);
+    w.creations[r.birth!.key] = { ...COLD, agentId: r.birth!.agentId };
+    throw new Error("Failed to create agent: " + COLD.error);
+  } };
+  return sent;
+}
+const births = (sent: Parameters<PaseoPort["run"]>[0][]) => new Set(sent.map((r) => r.birth!.key + " " + r.birth!.agentId)).size;
+
+test("the first doer's start that timed out in Paseo is tried once more, with the same key and id", async () => {
+  const w = await world(), sent = coldRuns(w);
+  await w.look();
+  expect([sent.length, births(sent), w.runs().length, (await w.status()).state]).toEqual([2, 1, 1, "confirmed"]);
+  expect(w.said.filter((l) => l.includes(ONE_MORE))).toEqual([`first doer: ${KEY}: the doer ${ONE_MORE}`]);
+});
+
+test("the first doer gets one more try only, and none after a lost answer or another failure", async () => {
+  const twice = await world(), two = coldRuns(twice, 2);
+  await twice.look();
+  await twice.look();
+  expect([two.length, twice.runs().length, (await twice.status()).reason?.code]).toEqual([2, 0, "launch_refused"]);
+  // the second try had no answer: the record is still the first one's, and says nothing of it
+  const lost = await world(), once = coldRuns(lost, 1, async () => { throw new Error("the connection closed"); });
+  await lost.look();
+  expect([once.length, await lost.status()]).toEqual([2, expect.objectContaining({ state: "pending", reason: expect.objectContaining({ code: "launch_unknown" }) })]);
+  // the first answer was lost: no second try, whatever the record says
+  const unheard = await world();
+  let tries = 0;
+  unheard.over.home = { run: async (r) => { tries++; unheard.creations[r.birth!.key] = { ...COLD, agentId: r.birth!.agentId }; throw new Error("the connection closed"); } };
+  await unheard.look();
+  expect([tries, unheard.said.some((l) => l.includes("one more try"))]).toEqual([1, false]);
+  const other = await world();
+  let asks = 0;
+  other.over.home = { run: async (r) => { asks++; other.creations[r.birth!.key] = { ...COLD, error: "no such model", agentId: r.birth!.agentId }; throw new Error("Failed to create agent: no such model"); } };
+  await other.look();
+  expect(asks).toBe(1);
+});
