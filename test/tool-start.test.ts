@@ -541,3 +541,15 @@ test("the installed command's pick passes over a host this command holds no link
   const r = await installed(w, ["new", "p/n", "a goal"], [], [], [load("here", true, 2), load("hostb", false, 0)]);
   expect([r.code, r.text.includes("host: hostb is not linked by this command, passed over\n"), r.text.includes("picked hostb"), w.runs().length, r.ranOnB, w.ledger("n").includes("hostb")]).toEqual([0, true, false, 1, 0, false]);
 });
+
+// the pick chose a linked host, and the start there fails before a lead is sent: "picked" stands above, so the fallback is said
+test("the installed command's pick says in one line that the lead starts here when the picked host did not take it", async () => {
+  const w = world();
+  writeFileSync(join(w.dir, "config.json"), JSON.stringify({ projects: { p: w.proj }, ledgerDir: w.led, paseoHome: join(w.dir, "paseo"), hosts: { hostb: { serverId: "srv-b", projects: {} } } }));
+  w.tokens.mint(lead("p/other"));
+  const load = (name: string, home: boolean, n: number) => ({ name, home, load: n, cpus: 1, agents: 0, down: false });
+  const r = await installed(w, ["new", "p/n", "a goal"], [], [], [load("here", true, 2), load("hostb", false, 0)]);
+  const lines = r.text.split("\n");
+  expect([r.code, lines.filter((l) => l.startsWith("host: picked hostb")).length, lines.filter((l) => l.includes("the lead starts here")), w.runs().length, r.ranOnB]).toEqual([0, 1,
+    [expect.stringMatching(/^host: the start on hostb did not go \(.*no clone of p.*\): the lead starts here$/)], 1, 0]);
+});

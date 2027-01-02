@@ -850,13 +850,14 @@ export const hostStart = operation({
  *  a different error, so neither the exception type nor the returned ID is the boundary. */
 export const placedLaunch = operation({
   label: "lead.placedLaunch",
-  depends: { hostStart },
+  depends: { hostStart, host: host.required },
   run: async (d, { input: { picked, ...launch } }: Operation.Ctx<HostLaunch & { picked: boolean }>): Promise<number | null> => {
     let attempted = false;
     try {
       return await d.hostStart.run({ input: { ...launch, attempt: () => { attempted = true; } } });
     } catch (err) {
       if (!picked || attempted) throw err;
+      d.host.get().err(`host: the start on ${launch.name} did not go (${(err instanceof Error ? err.message : String(err)).split("\n")[0]}): the lead starts here\n`);
       return null;
     }
   },
