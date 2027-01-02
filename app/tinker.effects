@@ -951,7 +951,9 @@ paseo.terminals.routeKey none writes{}
 paseo.terminals.routeKey send writes{}
 paseo.terminals.routeKey xterm writes{}
 paseo.terminals.type failed writes{}
+paseo.turnEnds.judge value writes{}
 paseo.turnEnds.run value writes{}
+paseo.turnEnds.shows value writes{}
 paseo.turnEnds.step value writes{}
 push.key off writes{}
 push.key on writes{}
