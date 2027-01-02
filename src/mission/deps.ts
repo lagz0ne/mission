@@ -21,7 +21,9 @@ export const paseo = tag<Data.Built<PaseoLink>>({ label: "mission.paseo" });
  *  agent id is MISSION_FAR_DOER, a doer on its lead's token (x-mission-doer): a doer, not the lead. farReviewer: its host
  *  says that one is the reviewer (x-mission-role): it only narrows it to the reviewer's rules. tool: the plugin runs
  *  it for the mission tool, with the id the daemon gives (server/send-app.ts): steer and gate may run. */
-export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string; checkout?: RemoteCheckout }; sender?: string; tty?: boolean; farDoer?: boolean; farReviewer?: boolean; tool?: boolean; boxed?: string }
+export interface Caller { agentId: string; taskActor: string; cwd: string; remote?: { mission: string; host: string; name: string; checkout?: RemoteCheckout }; sender?: string; tty?: boolean; farDoer?: boolean; farReviewer?: boolean; tool?: boolean; boxed?: string;
+  /** the checkout's command line: it opens the daemons of this machine and has no link to another host */
+  oneMachine?: boolean }
 /** The ids of a note's lines (mission send, mediator shadow and on): random; a golden test presets them, so its ledgers
  *  are the same each run (test/tinker/run-app.ts). */
 export const ids = resource({ label: "mission.ids", factory: () => ({ next: (): string => crypto.randomUUID() }) });

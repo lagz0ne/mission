@@ -214,6 +214,9 @@ export function pageOnlyCap(local: readonly Entry[], page: string, me: string) {
   return i >= local.length ? "" : `the Doer line conflicts with the active doers: at most ${MAX_DOERS} doers`;
 }
 
+/** The line for a mission whose lead runs on another host. */
+export const farSays = (key: string): string =>
+  `the lead of ${key} runs on another host: from here mission doer runs a doer at home only. Its lead starts the doer there with its doer tool. Tell it: mission send ${key} "<the work>"`;
 export function managementRefusal(remote: Entry[], sub: string, id = "") {
   if (sub === "start" || !remote.length) return "";
   if (!id) return "give --id for a local doer when a remote doer is assigned";

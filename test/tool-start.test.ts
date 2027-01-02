@@ -324,3 +324,52 @@ test("a daemon connection that goes refuses a start both ways, also when its wor
     } finally { p.done(); }
   }
 });
+
+// doer-start-app: the checkout's doer start runs on the app too, on daemons it opens itself
+const ways = { rotation, lead: "claude/claude-opus-5-6", roleStarts: { machine: { doer: { model: "claude/claude-opus-5-6" } } } };
+const START_DOER = ["doer", "start", "p/a", "a brief"];
+const full = "claude-b/claude-opus-5-6";
+
+test("with the usual login full, the checkout's doer start takes the account with room", async () => {
+  const w = world(ways), p = await plugin(w, daemon(w));
+  try {
+    expect((await p.tool("start", { mission: "p/a" })).isError ?? false).toBe(false);
+    const r = await p.checkout(START_DOER);
+    expect([r.isError, w.runs().map((c) => c.provider)]).toEqual([false, [full, full]]);
+  } finally { p.done(); }
+});
+
+test("with two daemons on this machine the checkout's doer start goes to the one that holds the lead", async () => {
+  const w = world(ways), b = beside(w);
+  // the plugin runs with the home alone, which a doer start must not ask
+  const p = await plugin(w, daemon(w, new Set(), w.port, "claude-b"));
+  try {
+    for (const argv of [["start", "p/a"], START_DOER]) expect((await checkout({ ...p.env, ...b.env }, argv, b.open)).isError).toBe(false);
+    expect(b.runs()).toEqual([0, [full, full]]);
+  } finally { p.done(); }
+});
+
+test("the checkout's doer start waits while the daemon beside runs but does not answer", async () => {
+  const w = world(), b = beside(w);
+  const r = await checkout({ HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json"), MISSION_SOCKET: "off", PASEO_HOME: join(w.dir, "paseo"), ...b.env }, START_DOER,
+    async (cfg) => { if (cfg.paseoHome === b.other) throw new Error("connect timed out"); return opened(daemon(w)); });
+  expect([r.isError, r.text.includes("runs but does not answer, so its leads are not seen: mission doer waits"), ...b.runs()]).toEqual([true, true, 0, []]);
+});
+
+test("the checkout's doer start refuses in the words it had: a far lead, an agent that is not the lead, a mode above the cap", async () => {
+  const w = world(ways), p = await plugin(w, daemon(w));
+  try {
+    const said = async (argv: string[], env: Record<string, string> = {}) => (await checkout({ ...p.env, ...env }, argv, async () => opened(daemon(w)))).text;
+    const mode = await said([...START_DOER, "--mode", "bypassPermissions"]);
+    const other = await said(START_DOER, { PASEO_AGENT_ID: CALLER });
+    w.tokens.mint(lead("p/a"));
+    const far = [await said(START_DOER), await said(START_DOER, { PASEO_AGENT_ID: CALLER })];
+    const level = "mission: this ledger is p/a. Your mission is none. Do not take its work. Ask its lead: mission send p/a \"...\"\n";
+    expect([mode, other, ...far, w.runs().length]).toEqual([
+      "mission: mode bypassPermissions is above the doer cap (auto, acceptEdits, auto-review): it is the human's. Add an ask leg: mission leg p/a ask-mode ask \"doer mode bypassPermissions: <why>\"\n",
+      level,
+      "mission: the lead of p/a runs on another host: from here mission doer runs a doer at home only. Its lead starts the doer there with its doer tool. Tell it: mission send p/a \"<the work>\"\n",
+      level, 0,
+    ]);
+  } finally { p.done(); }
+});

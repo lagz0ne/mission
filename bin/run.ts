@@ -43,11 +43,12 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
       }
     }
     // send, inbox, pin, unpin and profile are the app's (quiet-mail: held notes, --fyi and --now, no acks), and start, new and reporter
-    // (tool-start), as the bin and the mission tool run them (server/tools.ts runTool; codex round 5). At a terminal, or MISSION_HUMAN=1 with no agent id: the human
-    const starts = ["start", "new", "reporter"].includes(argv[0] ?? "");
+    // (tool-start) and doer start, as the bin and the mission tool run them (server/tools.ts runTool; codex round 5). At a terminal, or MISSION_HUMAN=1 with no agent id: the human
+    // doer start is a start too (doer-start-app): the app picks its account, on daemons it opens itself
+    const doerStart = argv[0] === "doer" && argv[1] === "start", starts = doerStart || ["start", "new", "reporter"].includes(argv[0] ?? "");
     if (starts || ["send", "inbox", "pin", "unpin", "profile"].includes(argv[0] ?? "")) {
       const [{ runOnApp }, dp, { runCheckProcess: check }, state] = await Promise.all([import("../server/send-app.ts"), import("../server/daemon-port.ts"), import("../server/core/check.ts"), import("../server/lead-state.ts")]);
-      const r = await runOnApp(argv, { cfg, ...who, tty, check, controllerVersion: () => state.controllerVersion(cfg.ledgerDir), ...(argv[0] === "profile" && env.MISSION_DOER_BOX ? { boxed: env.MISSION_DOER_BOX } : {}), ...(fixed ? { now: () => fixed } : {}),
+      const r = await runOnApp(argv, { cfg, ...who, tty, check, controllerVersion: () => state.controllerVersion(cfg.ledgerDir), ...((doerStart || argv[0] === "profile") && env.MISSION_DOER_BOX ? { boxed: env.MISSION_DOER_BOX } : {}), ...(fixed ? { now: () => fixed } : {}),
         // a start never goes over the socket: it opens the daemons itself, as the installed command does, so it reads the
         // accounts of the one that holds the workspace, and it waits while the daemon beside does not answer (server/both-port.ts)
         paseo: async () => {
@@ -60,7 +61,7 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
           if (half !== "") throw new Error(half);
           return d.port;
         },
-        onOut: o, onErr: e }, { tool: false, ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}) });
+        onOut: o, onErr: e }, { tool: false, ...(doerStart ? { oneMachine: true } : {}), ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}) });
       return r.code;
     }
     const [{ runCli }, { runCheckProcess }, { farLeadIdOf }, { controllerVersion }] = await Promise.all([import("../server/core/cli.ts"), import("../server/core/check.ts"), import("../server/lead-tokens.ts"), import("../server/lead-state.ts")]);

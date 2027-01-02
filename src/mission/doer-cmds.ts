@@ -2,7 +2,7 @@ import { rolePick } from "./role-pick.ts";
 import { roleStart, startSays as roleSays } from "../../shared/role-starts.ts";
 import { hostChildSession, ownHome, toolSession } from "../../shared/tool-session.ts";
 import { pageText } from "./doer-cap.ts";
-import { ADOPT_USE, asked, bornAs, doerSince, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, reviewerBranch, stopLine, siblingSlot, startRefusal, treeOf } from "../../shared/doer-slots.ts";
+import { ADOPT_USE, asked, bornAs, doerSince, farSays, modelSays, remoteSlots, managementRefusal, doerLine, pageIds, MAX_DOERS, ORDINALS, PLACE_FLAGS, PLACE_USE, priorReasons, reviewerBranch, stopLine, siblingSlot, startRefusal, treeOf } from "../../shared/doer-slots.ts";
 // mission doer start|stop|set (roles-build.4; docs/research/mediator-2/roles.md, level 2; the lead's shape, 12-22 09:0x):
 // the lead runs its doer's life inside the grants. start makes a doer in the mission's workspace, tagged by birth
 // (metadata mission.role doer), at a mode inside the cap (config doerModes); up to MAX_DOERS, each further one with its flag (--second to --fifth). stop logs each open stream of the doer's legs, ends its turn, revokes it (label role retired, tag
@@ -1156,6 +1156,8 @@ export const cmdDoer = operation({
     // a far mission: its lead's token (the lead calls), or its lead on another host here (the human calls; server/host-start.ts)
     const fl = d.caller.remote ? null : d.host.get().farLeadOf?.(key) ?? null;
     const far: Far | null = d.caller.remote ? { serverId: d.caller.remote.host, name: d.caller.remote.name, lead: d.caller.agentId } : fl !== null ? { serverId: fl.serverId, name: fl.name, lead: fl.agentId } : null;
+    // the checkout's command line has no link to another host (bin/run.ts): it says so in its own words
+    if (fl !== null && d.caller.oneMachine) throw new Die(farSays(key));
     // its lead runs there: an agent here (a lead's record left here) is not that lead. The human, and the far lead by its token
     if (fl !== null && d.caller.agentId !== "") throw new Die(d.levelSays.run({ input: { w: { level: 0, role: "other", why: `agent ${d.caller.agentId.slice(0, 7)} is not the lead or a doer of ${key}: read only. Ask its lead: mission send ${key} "..."` }, key, a: { cmd: "doer", state: sub } } }));
     if (f.mode !== undefined && !cap.includes(f.mode)) throw new Die(`mode ${f.mode} is above the doer cap (${cap.join(", ")}): it is the human's. Add an ask leg: mission leg ${key} ask-mode ask "doer mode ${f.mode}: <why>"`);
