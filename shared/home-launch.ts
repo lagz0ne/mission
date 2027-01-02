@@ -13,33 +13,10 @@ export interface Creation { phase: string; agentId: string | null; error: string
 export const noneMade = (c: Creation | null | undefined): boolean => c?.phase === "failed" && !c.outcomeUnknown && c.failedStage === "agent";
 
 /** The words Paseo ends a start with when the program did not come up in the time of its one try (Codex: "Timed out
- *  initializing Codex app-server", 30 s). On a cold host that try warms the cache, and a second one comes up (codex-vibea). */
-const COLD = "Timed out initializing ";
-const neverSent = (e: unknown): boolean => e instanceof BeforeCreate || (e instanceof Error && e.cause instanceof BeforeCreate);
-/** The daemon's words when it answered this very try that it made no agent; else "". e: what the run threw; c: its record of
- *  the key, read after. A lost answer carries other words, and then the record may be of an earlier try. */
-const answeredNone = (e: unknown, c: Creation | null | undefined): string => (noneMade(c) && c?.error && e instanceof Error && e.message.includes(c.error) ? c.error : "");
+ *  initializing Codex app-server", 30 s). On a cold host that try warms the cache, and a second one comes up (codex-vibea).
+ *  why: the error of the record of a key, which must be a key that was sent once: else it can be of an earlier try. */
+export const isCold = (why: string): boolean => why.startsWith("Timed out initializing ");
 export const coldSays = (who: string, why: string): string => `${who} did not start in time (${why}), and Paseo made no agent: one more try`;
-/** The second try had no answer of its own: nothing is known of it, and the record may still be the first one's. */
-export class Unheard extends Error {}
-
-/** run, and once more by itself when the daemon answers that it made no agent because the program did not come up in time.
- *  The second try sends the same request, so it has the same key and id: Paseo runs a failed creation with no agent again.
- *  creation: what the daemon says of that key. again: says so, before the second try. */
-export async function coldRetry<T>(run: () => Promise<T>, creation: () => Promise<Creation | null | undefined>, again: (why: string) => void): Promise<T> {
-  const read = (): Promise<Creation | null | undefined> => creation().catch(() => undefined);
-  try { return await run(); }
-  catch (first) {
-    const why = answeredNone(first, await read());
-    if (!why.startsWith(COLD)) throw first;
-    again(why);
-    try { return await run(); }
-    catch (e) {
-      if (neverSent(e) || answeredNone(e, await read())) throw e;
-      throw new Unheard(e instanceof Error ? e.message : String(e), { cause: e });
-    }
-  }
-}
 
 /** What a human gives to free a launch that nobody can speak for, and how old it must be. */
 export const RISK = "--accept-late-risk", RELEASE_MS = 90_000;

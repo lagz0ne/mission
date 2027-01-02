@@ -16,7 +16,7 @@ import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shar
 import { base, cameAfterAll, type CrewBook, crewBook, cutAdopts, doersIn, type Hand, holders, leadsIn, mend, noAgent, NONE_CAME, PARENT, type Place, placedDoer, placeOf as holds, PLACED, REST, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
-import { BeforeCreate, coldRetry, coldSays, Unheard } from "../../shared/home-launch.ts";
+import { BeforeCreate, coldSays, isCold } from "../../shared/home-launch.ts";
 import { NO_MODE } from "../../shared/boxed-check.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { sameModel } from "../../shared/model-window.ts";
@@ -674,7 +674,7 @@ export const reviewerModel = operation({
 export const doerStart = operation({
   label: "doer.start",
   depends: { caller, cfg, host: host.required, paseo: paseo.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, lock, farPlace, farMission, doerCame, cameAgain, placeBack, siteHere, siteOn, modelOuts, wsFind, reviewerModel, rolePick },
-  run: async (d, { input: { m, brief, f, why, far, port }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
+  run: async (d, { input: { m, brief, f, why, far, port, second }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort; second?: boolean }>): Promise<"cold" | void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     const hand: Hand = f.reviewer !== undefined ? "reviewer" : "doer", reads = hand === "reviewer";
     if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
@@ -846,19 +846,21 @@ export const doerStart = operation({
     // the ledger says for good that its checks run in a box: before there is a doer, so nothing that is cut can lose it
     if (runs !== undefined) note(p.agentId);
     let id = "";
-    const send = (): Promise<string> => P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(session ? { session } : {}), ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) });
-    // with a key of its own the daemon says for sure what a try made, so a start that timed out in Paseo goes once more
-    try { id = await (once ? coldRetry(send, () => Promise.resolve(P.creation?.(p.request, w)), (no) => h.err(`mission: ${coldSays(`the ${hand} of ${key}`, no)}\n`)) : send()); }
+    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(session ? { session } : {}), ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
     catch (err) {
-      h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
       // did it surely make none? What the daemon says of the key, and then its list. An earlier try of this place may
       // still make its doer: then that this try was refused before the create says nothing of it
       const first = open?.state !== "starting";
-      const word = err instanceof Unheard ? "runs" as const : first && (!once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate)) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then(wordOf, () => "runs" as const);
+      let said = "";
+      const word = first && (!once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate)) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then((c) => { said = c?.error ?? ""; return wordOf(c); }, () => "runs" as const);
+      // the program did not come up in Paseo's time, and this key, sent once, made none: the same start once more, as a
+      // start of its own (cmdDoer)
+      const cold = word === "none" && first && !second && isCold(said);
+      h.err(cold ? `mission: ${coldSays(`the ${hand} of ${key}`, said)}\n` : `Error: ${err instanceof Error ? err.message : String(err)}\n`);
       // a list that does not read is no list without it: the place stays
       const rows = word === "none" ? [] : await P.agents("all").catch(() => null);
       if (rows?.some((a) => a.id === p.agentId)) id = p.agentId;
-      else if (word === "none" || (word === "over" && rows !== null)) { back(word === "over"); throw new Die(`paseo run failed for the ${hand} of ${key}`); }
+      else if (word === "none" || (word === "over" && rows !== null)) { back(word === "over"); if (cold) return "cold"; throw new Die(`paseo run failed for the ${hand} of ${key}`); }
       else throw new Die(`${far === null ? "Paseo" : `host ${far.name}`} did not say whether the ${hand} of ${key} started: its place is kept (${p.agentId.slice(0, 7)}). Run the same start again: it goes on with that one and makes no second`);
     }
     book.change(p.request, { agentId: id });
@@ -1180,7 +1182,9 @@ export const cmdDoer = operation({
     const no = managementRefusal(remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), sub, f.id);
     if (no) throw new Die(no);
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead"), on = port !== undefined ? { port } : {};
-    if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, far, ...on } });
+    const start = { m, brief: said, f, why, far, ...on };
+    // "cold": its place is free again, so the second is a start like any other, with its own key and id; never a third
+    if (sub === "start") { if (await d.doerStart.run({ input: start }) === "cold") await d.doerStart.run({ input: { ...start, second: true } }); }
     else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, far, ...on } });
     else if (sub === "adopt") await d.doerAdopt.run({ input: { m, f, why: said, far, ...on } });
     else if (sub === "close") await d.strayClose.run({ input: { m, id: f.id ?? "", why: said, far } });

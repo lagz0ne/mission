@@ -55,6 +55,8 @@ export interface FirstDoer {
   seen: Look | null;
   /** when a daemon first gave no answer to a read that its start needs; none: every one answered */
   silentSince?: string;
+  /** the request that had its one more try, after a start that timed out in Paseo */
+  oneMore?: string;
 }
 export interface Ask { model: string | null; effort: string | null; mode: string | null }
 export type Placed = { leadId: string; serverId: string | null; workspaceId: string };
@@ -218,6 +220,14 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
     settle(attempt: string, end: "late" | "no_create", reason: Reason | null, now: string): void {
       const r = read();
       if (r !== null) move({ ...r, attempts: ended(r, end, now, (a) => a.id === attempt) }, r.state, reason, now);
+    },
+    /** surely nothing was made, and a second try may well make it: the attempt ends, and the request stays pending for the
+     *  next look to send an ordinary new one. False: this request had that. One write, so a restart makes no second one. */
+    again(attempt: string, now: string): boolean {
+      const r = read();
+      if (r?.state !== "pending" || r.oneMore === r.requestId) return false;
+      move({ ...r, attempts: ended(r, "no_create", now, (a) => a.id === attempt), oneMore: r.requestId }, "pending", null, now);
+      return true;
     },
     /** surely nothing was made (attempt: the one that proved it): it waits for the human */
     block(reason: Reason, now: string, attempt?: string): void {

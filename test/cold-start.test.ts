@@ -1,8 +1,8 @@
 // mission doer start and a reviewer's start (src/mission/doer-cmds.ts) when Paseo answers that the program did not come up in
-// its time and no agent was made (codex-vibea): one more try, by itself, under the same key and id. Anything less sure stays
-// as it was. The controller's first doer: test/first-doer-keeper.test.ts.
+// its time and no agent was made (codex-vibea): the place comes back and the same start runs once more, as a start of its own,
+// with a new key and id. The controller's first doer: test/first-doer-keeper.test.ts.
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -23,7 +23,7 @@ afterEach(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, 
 
 const COLD = "Timed out initializing Codex app-server";
 /** One mission with a worktree and its lead. cold: how many of the next starts Paseo ends that way; after: what the ones past
- *  them do instead of starting. sent: what each start sent. */
+ *  them do instead of starting. sent: what each start sent; booked: whether its places file named that key then. */
 async function world() {
   const dir = mkdtempSync(join(tmpdir(), "cold-"));
   roots.push(dir);
@@ -36,8 +36,9 @@ async function world() {
   writeFileSync(state, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
   const now = Date.parse("2026-12-31T10:00:00Z"), creations: Record<string, Awaited<ReturnType<NonNullable<PaseoPort["creation"]>>>> = {};
   const w = {
-    cold: 0, after: undefined as undefined | (() => never), sent: [] as RunRequest[],
+    cold: 0, after: undefined as undefined | ((r: RunRequest) => never), sent: [] as RunRequest[], booked: [] as boolean[], creations,
     runs: () => loadState(state).calls.filter((c) => c.op === "run"),
+    calls: (op: string) => loadState(state).calls.filter((c) => c.op === op) as unknown as { branch: string }[],
     async run(...argv: string[]) {
       let said = "";
       const port = (): PaseoPort => {
@@ -50,7 +51,9 @@ async function world() {
           run: async (r) => {
             if (r.labels.role === "lead") return real.run(r);
             w.sent.push(r);
-            if (w.sent.length > w.cold) return w.after ? w.after() : real.run(r);
+            const places = readFileSync(join(ledgers, "proj", `.one.${r.labels.role === "doer" ? "crew" : "reviewer"}`), "utf8");
+            w.booked.push(places.includes(r.birth!.key) && places.includes(r.birth!.agentId));
+            if (w.sent.length > w.cold) return w.after ? w.after(r) : real.run(r);
             creations[r.birth!.key] = { phase: "failed", failedStage: "agent", outcomeUnknown: false, agentId: r.birth!.agentId, error: COLD };
             throw new Error("Failed to create agent: " + COLD);
           },
@@ -67,31 +70,77 @@ async function world() {
   expect((await w.run("start", "proj/one")).code).toBe(0);
   return w;
 }
-const births = (sent: RunRequest[]) => new Set(sent.map((r) => r.birth!.key + " " + r.birth!.agentId)).size;
+const births = (sent: RunRequest[]) => [new Set(sent.map((r) => r.birth!.key)).size, new Set(sent.map((r) => r.birth!.agentId)).size];
 const HANDS = [["doer", []], ["reviewer", ["--reviewer"]]] as const;
+const LOST = () => { throw new Error("the connection closed"); };
+const trees = (w: Awaited<ReturnType<typeof world>>) => w.runs().length;
 
 for (const [hand, more] of HANDS) {
   const start = ["doer", "start", "proj/one", "brief", ...more];
+  const kept = `did not say whether the ${hand} of proj/one started: its place is kept`, failed = `paseo run failed for the ${hand} of proj/one`;
 
-  test("a " + hand + "'s start that timed out in Paseo is tried once more, with the same key and id", async () => {
+  test("a " + hand + "'s start that timed out in Paseo is made once more, as a new start with its own key and id", async () => {
     const w = await world();
     w.cold = 1;
     const r = await w.run(...start);
-    expect([r.code, r.said.split("\n").filter((l) => l.includes("one more try")), w.sent.length, births(w.sent), w.runs().length]).toEqual([0,
-      [`mission: the ${hand} of proj/one did not start in time (${COLD}), and Paseo made no agent: one more try`], 2, 1, 2]);
+    expect([r.code, r.said.split("\n").filter((l) => l.includes("one more try")), w.sent.length, births(w.sent), w.booked, trees(w)]).toEqual([0,
+      [`mission: the ${hand} of proj/one did not start in time (${COLD}), and Paseo made no agent: one more try`], 2, [2, 2], [true, true], 2]);
+    expect(r.said.includes("Error:")).toBe(false);
   });
 
-  test("a " + hand + "'s second timeout ends the start, its place given back; an unanswered second try keeps it", async () => {
+  test("a " + hand + "'s second timeout ends the start with no third, and a later start goes", async () => {
     const w = await world();
     w.cold = 2;
     const r = await w.run(...start);
-    expect([r.code, w.sent.length, r.said.includes(`paseo run failed for the ${hand} of proj/one`)]).toEqual([1, 2, true]);
+    expect([r.code, w.sent.length, r.said.includes(failed)]).toEqual([1, 2, true]);
     w.cold = 0;
-    expect([(await w.run(...start)).code, w.runs().length]).toEqual([0, 2]);
-    const lost = await world();
-    lost.cold = 1;
-    lost.after = () => { throw new Error("the connection closed"); };
-    const kept = await lost.run(...start);
-    expect([kept.code, lost.sent.length, kept.said.includes(`did not say whether the ${hand} of proj/one started: its place is kept`)]).toEqual([1, 2, true]);
+    expect([(await w.run(...start)).code, w.sent.length, births(w.sent)]).toEqual([0, 3, [3, 3]]);
+  });
+
+  // the reviewer's case: the first try's record is still there when the advised start runs
+  test("a " + hand + "'s second try with a lost answer keeps its own place: the advised start sends that key again", async () => {
+    const w = await world();
+    w.cold = 1;
+    w.after = LOST;
+    const r = await w.run(...start);
+    expect([r.code, w.sent.length, births(w.sent), r.said.includes(kept)]).toEqual([1, 2, [2, 2], true]);
+    expect(w.creations[w.sent[0]!.birth!.key]?.phase).toBe("failed");
+    w.after = undefined;
+    expect([(await w.run(...start)).code, w.sent.length, births(w.sent), w.sent[2]!.birth, trees(w)]).toEqual([0, 3, [2, 2], w.sent[1]!.birth, 2]);
+  });
+
+  test("a " + hand + "'s start with a lost answer is made once more only on its own key's record, and never for a key sent before", async () => {
+    // the answer is lost and the record of the key says it: made once more
+    const w = await world();
+    let tries = 0;
+    w.after = (r) => { if (++tries === 1) { w.creations[r.birth!.key] = { phase: "failed", failedStage: "agent", outcomeUnknown: false, agentId: r.birth!.agentId, error: COLD }; LOST(); } throw new Error("no such model"); };
+    const once = await w.run(...start);
+    expect([once.code, w.sent.length, births(w.sent)]).toEqual([1, 2, [2, 2]]);
+    // no record: the place is kept, and the start after it sends the same key; a cold record of that key may be of the earlier send
+    const held = await world();
+    held.after = LOST;
+    expect([(await held.run(...start)).said.includes(kept), held.sent.length]).toEqual([true, 1]);
+    held.cold = 2;
+    const again = await held.run(...start);
+    expect([again.code, held.sent.length, births(held.sent), again.said.includes("one more try"), again.said.includes(failed)]).toEqual([1, 2, [1, 1], false, true]);
+  });
+
+  test("a " + hand + "'s start that Paseo refuses for another reason is not made again", async () => {
+    const w = await world();
+    w.after = (r) => { w.creations[r.birth!.key] = { phase: "failed", failedStage: "agent", outcomeUnknown: false, agentId: r.birth!.agentId, error: "no such model" }; throw new Error("Failed to create agent: no such model"); };
+    const r = await w.run(...start);
+    expect([r.code, w.sent.length, r.said.includes(failed)]).toEqual([1, 1, true]);
+  });
+}
+
+// a tree of its own: the first try made it, the second finds and uses it
+for (const [hand, before, more, branch] of [["reviewer", false, ["--reviewer"], "-r"], ["second doer", true, ["--second", "apart"], "-d2"]] as const) {
+  test("the " + hand + "'s second try uses the worktree and the brief of the first", async () => {
+    const w = await world();
+    if (before) expect((await w.run("doer", "start", "proj/one", "brief")).code).toBe(0);
+    w.cold = w.sent.length + 1;
+    const r = await w.run("doer", "start", "proj/one", "the other brief", ...more), [a, b] = w.sent.slice(-2);
+    // the first of the two is the mission's own
+    expect([r.code, w.sent.length, w.calls("wt-create").map((c) => c.branch), b!.workspace, b!.prompt]).toEqual([0, before ? 3 : 2, ["m-one", "m-one" + branch], a!.workspace, a!.prompt]);
   });
 }

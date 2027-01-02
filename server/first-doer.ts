@@ -17,7 +17,7 @@ import { cameAfterAll, crewBook, NONE_CAME, old, PLACED, placedDoer, placeOf as 
 import { DOER_ROLE } from "../shared/doer-brief.ts";
 import { MAX_DOERS, pageIds, remoteSlots } from "../shared/doer-slots.ts";
 import { type Attempt, type FirstDoer, firstBrief, firstDoer, firstNotice, isDue, isPast, madeNone, type Reason } from "../shared/first-doer.ts";
-import { BeforeCreate, coldRetry, coldSays, homeLaunch, OldHost, Unheard } from "../shared/home-launch.ts";
+import { BeforeCreate, coldSays, homeLaunch, isCold, OldHost } from "../shared/home-launch.ts";
 import { limitCounts, sameModel, windowCounts } from "../shared/model-window.ts";
 import { NO_MODE } from "../shared/boxed-check.ts";
 import { isLayer } from "../shared/profile.ts";
@@ -333,32 +333,26 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         const labels = { project: w.p, mission: w.s, role: "doer", ...(roleStart(c, w.key, "doer") ? { startLogin: go.provider.split("/")[0]! } : {}), ...(at.far ? { "paseo.parent-agent-id": at.lead.id } : {}) };
         const birth = { agentId: a.agentId, key: a.id, metadata: { mission: { key: w.key, project: w.p, slug: w.s, role: "doer", by: at.lead.id, workspace: a.workspaceId, ...PLACED, ...(go.runs ? { runs: go.runs } : {}) } } };
         const session = go.runs ? undefined : at.far ? hostChildSession(a.agentId, "doer") : toolSession(c, home, a.agentId, "doer");
+        let late: ReturnType<typeof setTimeout> | undefined;
         const since = await go.still();
         if (since) return blocked(since, a.id);
-        // a client whose connection went may never answer: the lock is not held for it
-        const send = async (): Promise<unknown> => {
-          let late: ReturnType<typeof setTimeout> | undefined;
-          try {
-            return await Promise.race([
-              at.port.run({ workspace: a.workspaceId, provider: go.provider, mode: go.mode, thinking: go.thinking, title: `d: ${w.key}`, labels, prompt: DOER_ROLE + firstBrief(w, r.goal), birth, ...(session ? { session } : {}) }),
-              new Promise((_, gone) => { late = setTimeout(() => gone(new Error("no answer in time")), o.launchMs ?? LAUNCH_MS); }),
-            ]);
-          } finally { clearTimeout(late); }
-        };
-        let unheard = false;
-        try { await coldRetry(send, () => Promise.resolve(at.port.creation?.(a.id)), (why) => say(`${w.key}: ${coldSays("the doer", why)}`)); }
-        catch (e) {
+        try {
+          // a client whose connection went may never answer: the lock is not held for it
+          await Promise.race([
+            at.port.run({ workspace: a.workspaceId, provider: go.provider, mode: go.mode, thinking: go.thinking, title: `d: ${w.key}`, labels, prompt: DOER_ROLE + firstBrief(w, r.goal), birth, ...(session ? { session } : {}) }),
+            new Promise((_, gone) => { late = setTimeout(() => gone(new Error("no answer in time")), o.launchMs ?? LAUNCH_MS); }),
+          ]);
+        } catch (e) {
           say(`${w.key}: ${words(e)}`);
           if (e instanceof BeforeCreate) return F.block({ code: e instanceof OldHost ? "place_unsupported" : "launch_refused", message: words(e) }, iso(), a.id);
-          unheard = e instanceof Unheard;
-        }
+        } finally { clearTimeout(late); }
         at.rows = [...at.rows.filter((x) => x.host !== at.lead.host), ...(await at.port.agents("all")).map((x) => ({ ...x, host: at.lead.host }))];
         got = await found(w, F.read()!, at, at);
-        // a second try with no answer, and no doer listed: "none made" would be the first try's record. A later look reads it
-        if (unheard && "none" in got) got = { why: "the second try of the doer's start had no answer", clear: false };
         F.look({ at: iso(), ok: true, clear: got.clear });
       }
       if ("none" in got && got.attempt.end !== null) return F.settle(got.attempt.id, "no_create", r.reason, iso());
+      // the program did not come up in Paseo's time: one more try, an attempt of its own, which the next look sends
+      if ("none" in got && isCold(got.none) && F.again(got.attempt.id, iso())) return say(`${w.key}: ${coldSays("the doer", got.none)}`);
       if ("none" in got) { say(`${w.key} is blocked: ${got.none}`); return F.block({ code: "launch_refused", message: words(got.none) }, iso(), got.attempt.id); }
       if ("why" in got) return F.wait({ code: r.state === "blocked" ? "late_doer" : "launch_unknown", message: got.why }, iso());
       if (typeof at === "string") return;

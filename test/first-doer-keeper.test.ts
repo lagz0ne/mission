@@ -1074,7 +1074,8 @@ for (const place of BOTH) test(place + ": scoped first doer uses the requested l
 });
 
 
-// codex-vibea: a start that Paseo answers with "the program did not come up in time" and no agent is tried once more
+// codex-vibea: a start that Paseo answers with "the program did not come up in time" and no agent gets one more try, an
+// attempt of its own that the next look sends
 const COLD = { phase: "failed", failedStage: "agent", outcomeUnknown: false, error: "Timed out initializing Codex app-server" };
 const ONE_MORE = "did not start in time (Timed out initializing Codex app-server), and Paseo made no agent: one more try";
 /** The first `times` starts end as Paseo ends such a start, with its record of the key; the ones after as `then` has it. Gives
@@ -1089,33 +1090,55 @@ function coldRuns(w: Awaited<ReturnType<typeof world>>, times = 1, then?: PaseoP
   } };
   return sent;
 }
-const births = (sent: Parameters<PaseoPort["run"]>[0][]) => new Set(sent.map((r) => r.birth!.key + " " + r.birth!.agentId)).size;
+const births = (sent: Parameters<PaseoPort["run"]>[0][]) => [new Set(sent.map((r) => r.birth!.key)).size, new Set(sent.map((r) => r.birth!.agentId)).size];
 
-test("the first doer's start that timed out in Paseo is tried once more, with the same key and id", async () => {
+// each look is a controller of its own, as after a restart
+test("the first doer's start that timed out in Paseo gets one more attempt, with its own key and id, from the next look", async () => {
   const w = await world(), sent = coldRuns(w);
   await w.look();
-  expect([sent.length, births(sent), w.runs().length, (await w.status()).state]).toEqual([2, 1, 1, "confirmed"]);
+  expect([sent.length, w.runs().length, (await w.status()).state, (await w.status()).canRetry]).toEqual([1, 0, "pending", false]);
   expect(w.said.filter((l) => l.includes(ONE_MORE))).toEqual([`first doer: ${KEY}: the doer ${ONE_MORE}`]);
+  await w.look();
+  await w.look();
+  expect([sent.length, births(sent), w.runs().length, (await w.status()).state]).toEqual([2, [2, 2], 1, "confirmed"]);
 });
 
-test("the first doer gets one more try only, and none after a lost answer or another failure", async () => {
-  const twice = await world(), two = coldRuns(twice, 2);
-  await twice.look();
-  await twice.look();
-  expect([two.length, twice.runs().length, (await twice.status()).reason?.code]).toEqual([2, 0, "launch_refused"]);
-  // the second try had no answer: the record is still the first one's, and says nothing of it
-  const lost = await world(), once = coldRuns(lost, 1, async () => { throw new Error("the connection closed"); });
-  await lost.look();
-  expect([once.length, await lost.status()]).toEqual([2, expect.objectContaining({ state: "pending", reason: expect.objectContaining({ code: "launch_unknown" }) })]);
-  // the first answer was lost: no second try, whatever the record says
-  const unheard = await world();
+test("the first doer's second timeout blocks it: no third, and a retry by the human gets no more of its own", async () => {
+  const w = await world(), sent = coldRuns(w, 9);
+  for (let i = 0; i < 4; i++) await w.look();
+  const at = await w.status();
+  expect([sent.length, at.state, at.reason?.code, at.canRetry]).toEqual([2, "blocked", "launch_refused", true]);
+  expect((await w.cli(["doer", "retry", KEY, "--request", at.requestId!, "--revision", String(at.revision), "--json"])).code).toBe(0);
+  for (let i = 0; i < 3; i++) await w.look();
+  expect([sent.length, births(sent), (await w.status()).state]).toEqual([3, [3, 3], "blocked"]);
+});
+
+// the reviewer's case: the second send is delayed past the timer while the first record still shows
+test("the first doer's second attempt with no answer opens no retry and is not sent again; it counts when it comes", async () => {
+  let late = async (): Promise<unknown> => "";
+  const w = await world(), real = w.port("home").run;
+  const sent = coldRuns(w, 1, (r) => { late = () => real(r); return new Promise(() => {}); });
+  await w.look();
+  await w.keeper({ launchMs: 20 }).look();
+  await w.look();
+  const at = await w.status();
+  expect([sent.length, at.state, at.reason?.code, at.canRetry, w.runs().length]).toEqual([2, "pending", "launch_unknown", false, 0]);
+  await late();
+  await w.look();
+  await w.look();
+  expect([sent.length, w.runs().length, (await w.status()).state]).toEqual([2, 1, "confirmed"]);
+});
+
+test("the first doer: a lost first answer gets the one more attempt on the key's own record; another failure gets none", async () => {
+  const w = await world(), real = w.port("home").run;
   let tries = 0;
-  unheard.over.home = { run: async (r) => { tries++; unheard.creations[r.birth!.key] = { ...COLD, agentId: r.birth!.agentId }; throw new Error("the connection closed"); } };
-  await unheard.look();
-  expect([tries, unheard.said.some((l) => l.includes("one more try"))]).toEqual([1, false]);
+  w.over.home = { startsOnce: async () => true, run: async (r) => { if (++tries > 1) return real(r); w.creations[r.birth!.key] = { ...COLD, agentId: r.birth!.agentId }; throw new Error("the connection closed"); } };
+  for (let i = 0; i < 3; i++) await w.look();
+  expect([tries, w.runs().length, (await w.status()).state]).toEqual([2, 1, "confirmed"]);
   const other = await world();
   let asks = 0;
   other.over.home = { run: async (r) => { asks++; other.creations[r.birth!.key] = { ...COLD, error: "no such model", agentId: r.birth!.agentId }; throw new Error("Failed to create agent: no such model"); } };
   await other.look();
-  expect(asks).toBe(1);
+  await other.look();
+  expect([asks, (await other.status()).state]).toEqual([1, "blocked"]);
 });
