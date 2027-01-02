@@ -13,23 +13,18 @@ import { chmodSync, existsSync, unlinkSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import type { Config } from "./core/config.ts";
 import type { PaseoPort } from "./core/port.ts";
-import { noAnswer } from "../shared/no-answer.ts";
 import { STAMP } from "./stamp.ts";
 
 /** Both ends say this first. Ends that differ do not talk: the bin then works alone. A new method is a new version: a
  *  plugin from before it answers "no such call". 7: creation. 8: silent. 9: startsOnce.
- *  10: providers, and providers and providerModels by the workspace that is said. 11: providerEntries and patchProviders.
- *  12: what a start reads to pick an account (usage, rotationProfiles, moveModels, providerModes, workspaceHost, serverId),
- *  and an error says that it was no answer. */
-export const VERSION = 12;
+ *  10: providers, and providers and providerModels by the workspace that is said. 11: providerEntries and patchProviders. */
+export const VERSION = 11;
 /** So many whole commands run in the plugin at one time. One more is refused, and the bin runs it itself. */
 export const MAX_RUNS = 4;
 const METHODS: readonly (keyof PaseoPort)[] = ["agents", "workspaces", "localAgent", "agentProviderBases", "providerBases", "providers", "providerModels", "run", "startsOnce", "creation", "send", "updateAgent", "setAgentMetadata", "archiveAgent", "createWorkspace",
-  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent", "silent", "usage", "rotationProfiles", "moveModels", "providerModes", "workspaceHost", "serverId",
+  "setWorkspaceMetadata", "setWorkspaceTitle", "archiveWorkspace", "createWorktree", "schedules", "pauseSchedule", "cancelAgent", "setAgent", "answerAgent", "silent",
   // the profiles of the login layer (mission profile, and a start on one)
   "providerEntries", "patchProviders"];
-/** JSON has no map: the token names of rotationProfiles go as pairs. */
-const toWire = (m: string, r: any): unknown => (m === "rotationProfiles" && r ? { bases: r.bases, keys: [...r.keys] } : r ?? null);
 
 /** A whole command for the plugin to run: its arguments, the config the bin read, and who asks. */
 export interface RunRequest { argv: string[]; cfg: Config; agentId: string; taskActor: string }
@@ -94,7 +89,7 @@ export async function serveSocket(path: string, port: () => Promise<PaseoPort>, 
       const m = q.m as keyof PaseoPort;
       if (!METHODS.includes(m)) { say(sock, { id: q.id, e: `no such call: ${String(q.m)}` }); return; }
       port().then((p) => { const f = p[m]; if (typeof f !== "function") throw new Error(`no such call: ${String(m)}`); return Reflect.apply(f, p, Array.isArray(q.a) ? q.a : []) as Promise<unknown>; })
-        .then((r) => say(sock, { id: q.id, r: toWire(m, r) }), (err) => say(sock, { id: q.id, e: words(err), silent: noAnswer(err), beforeCreate: m === "run" && err instanceof BeforeCreate }));
+        .then((r) => say(sock, { id: q.id, r: r ?? null }), (err) => say(sock, { id: q.id, e: words(err), beforeCreate: m === "run" && err instanceof BeforeCreate }));
     });
   });
   await new Promise<void>((ok, no) => { server.once("error", no); server.listen(path, () => { server.off("error", no); ok(); }); });
@@ -147,12 +142,8 @@ export function socketPort(path: string, waits: Waits | number = {}, stamp = STA
         // a plugin whose port has no such read keeps no record of a creation, as a port with none; a read that failed throws
         // one with no word of the daemons that did not answer gives none, as well
         const may = (m: string) => (...a: unknown[]): Promise<any> => call(m)(...a).catch((e: unknown) => { if (words(e) === `no such call: ${m}`) return undefined; throw e; });
-        // a port of one daemon has no word for which daemon holds a workspace: it is the home. Nor one for its own id
-        const workspaceHost = (id: string): Promise<string> => may("workspaceHost")(id).then((host) => host ?? "home");
-        const serverId = (): Promise<string | null> => may("serverId")().then((id) => id ?? null);
-        const profiles = (ids: string[]): Promise<any> => call("rotationProfiles")(ids).then((p) => p && { bases: p.bases, keys: new Map(p.keys) });
         done({
-          port: { ...Object.fromEntries(METHODS.map((m) => [m, call(m)])), startsOnce: may("startsOnce"), creation: may("creation"), silent: may("silent"), workspaceHost, serverId, rotationProfiles: profiles } as unknown as PaseoPort,
+          port: { ...Object.fromEntries(METHODS.map((m) => [m, call(m)])), startsOnce: may("startsOnce"), creation: may("creation"), silent: may("silent") } as unknown as PaseoPort,
           sameCode: r.core === stamp,
           run: (req, out, err) => new Promise((ok, no) => ask({ ok, no, out, err }, runMs, (id) => ({ id, run: req }))),
           close: async () => { sock.destroy(); },
@@ -164,9 +155,7 @@ export function socketPort(path: string, waits: Waits | number = {}, stamp = STA
       if (r.out !== undefined) { arm(r.id, runMs); w.out?.(String(r.out)); return; }
       if (r.err !== undefined) { arm(r.id, runMs); w.err?.(String(r.err)); return; }
       waiting.delete(r.id); clearTimeout(w.timer);
-      // an error loses its code on the way: a read with no answer must stay one, whatever its words (shared/no-answer.ts)
-      const failed = (): Error => (r.beforeCreate === true ? new BeforeCreate(String(r.e)) : new Error(String(r.e)));
-      if (r.e !== undefined) w.no(r.silent === true ? Object.assign(failed(), { code: "DAEMON_CONNECTION_LOST" }) : failed()); else if (r.code !== undefined) w.ok(r.code); else w.ok(r.r === null ? undefined : r.r);
+      if (r.e !== undefined) w.no(r.beforeCreate === true ? new BeforeCreate(String(r.e)) : new Error(String(r.e))); else if (r.code !== undefined) w.ok(r.code); else w.ok(r.r === null ? undefined : r.r);
     });
   });
 }

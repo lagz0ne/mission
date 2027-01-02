@@ -6,6 +6,7 @@ import { doerWords } from "../../shared/role-defaults.ts";
 import { isLayer } from "../../shared/profile.ts";
 import { roleStart, rowModel, type StartRole } from "../../shared/role-starts.ts";
 import { fullOuts, heartbeatAnswers, heartbeatOuts, modelOuts, refusalOuts, roomsAt, turnLimits, type Limit } from "./accounts.ts";
+import { noAnswer } from "../../shared/no-answer.ts";
 import { configAnswer, orElse, unlessSilent } from "./answer.ts";
 import { TAKES_SYSTEM } from "./place.ts";
 import { cfg, host } from "./deps.ts";
@@ -18,6 +19,8 @@ export interface RoleRequest {
   extra?: (usage: PortUsage[]) => Limit[];
   /** a usage read with no answer no longer stops this pick: a first doer has waited for it long enough */
   late?: boolean;
+  /** what a usage read, or the token names it goes with, did: answered (true) or no answer (false) */
+  usageHeard?: (answered: boolean) => void;
 }
 export interface Selected { provider: string; thinking: string; mode: string }
 /** row: what the config's roleStarts asks for, picked or not (shared/start-gate.ts judges the start against it) */
@@ -61,8 +64,11 @@ export const rolePick = operation({
     const on = input.server ?? (workspace && port.workspaceHost ? await port.workspaceHost(workspace).catch(() => "") : "home");
     // with rotation a read with no answer stops the start, as this pick changes account (src/mission/answer.ts)
     const or = c.rotation ? unlessSilent : orElse, usageOr = input.late ? orElse : or;
+    const unread = (e: unknown) => { if (noAnswer(e)) input.usageHeard?.(false); return usageOr(null)(e); };
+    const asks = target.usage?.(!!c.rotation && !input.late);
+    asks?.then(() => input.usageHeard?.(true), () => {});
     const [have, reported, agents, bases] = await Promise.all([
-      target.providers?.().catch(or(null)), target.usage?.(!!c.rotation && !input.late).catch(usageOr(null)),
+      target.providers?.().catch(or(null)), asks?.catch(unread),
       // the config within the time a start gives it, with rotation or not
       target.agents("all").catch(or([])), configAnswer(target),
     ]);
@@ -78,7 +84,7 @@ export const rolePick = operation({
     const ids = [login, ...others];
     // Only rotation and fallback logins may substitute when a rotation is configured.
     const rotation = { accounts: ids, switchAt: c.rotation?.switchAt ?? 95 };
-    const usage = await d.host.get().tokenRoom?.(target, rotation, reported ?? null, now).catch(usageOr(null)) ?? reported ?? null;
+    const usage = await d.host.get().tokenRoom?.(target, rotation, reported ?? null, now).catch(unread) ?? reported ?? null;
     const at = { host: on, now }, answered = d.heartbeatAnswers.run({ input: at });
     const limits = [...d.turnLimits.run({ input: { agents, now } }), ...d.heartbeatOuts.run({ input: at }), ...d.modelOuts.run({ input: at }),
       ...d.refusalOuts.run({ input: at }), ...d.fullOuts.run({ input: { ...at, usage } }), ...(input.extra?.(usage ?? []) ?? [])];

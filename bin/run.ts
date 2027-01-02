@@ -1,6 +1,7 @@
 // Runs one command as the command line does. A command that only reads goes to the running plugin, which has the
 // core loaded and a connection to the daemon. Each other command, and each command when no plugin answers, runs here.
 import { isAbsolute } from "node:path";
+import { halfWrite } from "../server/both-port.ts";
 import { type Config, loadConfig } from "../server/core/config.ts";
 import { readsOnly, type SocketClient, socketPort } from "../server/socket.ts";
 
@@ -43,10 +44,22 @@ export async function runCommand(argv: string[], env: Env, out: (text: string) =
     }
     // send, inbox, pin, unpin and profile are the app's (quiet-mail: held notes, --fyi and --now, no acks), and start, new and reporter
     // (tool-start), as the bin and the mission tool run them (server/tools.ts runTool; codex round 5). At a terminal, or MISSION_HUMAN=1 with no agent id: the human
-    if (["send", "inbox", "pin", "unpin", "profile", "start", "new", "reporter"].includes(argv[0] ?? "")) {
+    const starts = ["start", "new", "reporter"].includes(argv[0] ?? "");
+    if (starts || ["send", "inbox", "pin", "unpin", "profile"].includes(argv[0] ?? "")) {
       const [{ runOnApp }, dp, { runCheckProcess: check }, state] = await Promise.all([import("../server/send-app.ts"), import("../server/daemon-port.ts"), import("../server/core/check.ts"), import("../server/lead-state.ts")]);
       const r = await runOnApp(argv, { cfg, ...who, tty, check, controllerVersion: () => state.controllerVersion(cfg.ledgerDir), ...(argv[0] === "profile" && env.MISSION_DOER_BOX ? { boxed: env.MISSION_DOER_BOX } : {}), ...(fixed ? { now: () => fixed } : {}),
-        paseo: async () => { const p = await ask(); if (p) return p.port; const d = await dp.bothDaemons(cfg, cfg.otherHome ?? "", env); close = d.close; return d.port; },
+        // a start never goes over the socket: it opens the daemons itself, as the installed command does, so it reads the
+        // accounts of the one that holds the workspace, and it waits while the daemon beside does not answer (server/both-port.ts)
+        paseo: async () => {
+          const p = starts ? null : await ask();
+          if (p) return p.port;
+          let slow = false;
+          const d = await dp.bothDaemons(cfg, cfg.otherHome ?? "", env, undefined, () => { slow = true; });
+          close = d.close;
+          const half = halfWrite(argv[0]!, slow ? cfg.otherHome! : "", d.double);
+          if (half !== "") throw new Error(half);
+          return d.port;
+        },
         onOut: o, onErr: e }, { tool: false, ...(env.MISSION_FAR_SENDER ? { sender: env.MISSION_FAR_SENDER } : {}) });
       return r.code;
     }

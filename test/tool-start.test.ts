@@ -1,17 +1,19 @@
 // A manager's tools start, new and reporter (server/tools.ts) run on the app, as the bin does: with the rotation's room
 // and the daemon's answers, and with what the core knew of leads on other hosts.
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { runCommand } from "../bin/run.ts";
+import * as daemons from "../server/daemon-port.ts";
 import { loadConfig } from "../server/core/config.ts";
 import { leadStateFile } from "../server/lead-state.ts";
 import { leadTokensFile, tokenStore } from "../server/lead-tokens.ts";
+import { missionPort } from "../server/mission-port.ts";
 import { startPlugin } from "../server/plugin.ts";
-import { serveSocket, socketPort } from "../server/socket.ts";
-import { runTool, TOOLS } from "../server/tools.ts";
+import { runOnApp } from "../server/send-app.ts";
+import * as tools from "../server/tools.ts";
 import type { PaseoPort } from "../server/core/port.ts";
 import { fakePort, loadState } from "./fake-paseo.ts";
 
@@ -33,9 +35,9 @@ function world(config: Record<string, unknown> = {}) {
   const w = {
     dir, proj, led, state, port, tokens: tokenStore(leadTokensFile(led)),
     async tool(command: string, input: Record<string, unknown>) {
-      const spec = TOOLS.find((t) => t.command === command)!;
+      const spec = tools.TOOLS.find((t) => t.command === command)!;
       // as server/plugin.ts gives a thrown error to the agent
-      return runTool(spec, spec.input.parse(input), CALLER, { cfg, cwd: dir, check: async () => { throw new Error("no check"); }, paseo: async () => w.port })
+      return tools.runTool(spec, spec.input.parse(input), CALLER, { cfg, cwd: dir, check: async () => { throw new Error("no check"); }, paseo: async () => w.port })
         .catch((e: Error) => ({ isError: true, text: `mission: ${e.message}\n` }));
     },
     runs: () => loadState(state).calls.filter((c) => c.op === "run"),
@@ -127,42 +129,55 @@ test("the plugin's command line (bin/run.ts) runs start and new on the app, as t
   }
 });
 
-// The two real ways a start runs in: the plugin's tools, and the checkout's command line over the plugin's socket. Each
-// gets its port from the plugin's link, so a word the plugin or the socket drops is dropped here too.
+// The ways a start runs in: the plugin's tools, with the port of the plugin's link; and the checkout's command line and the
+// installed command, which open the daemons themselves. A word the plugin's port drops is dropped here too.
 
-/** the daemon's port with every word a start reads: the usual login full, claude-b with room */
-const daemon = (w: World, called = new Set<string>()): PaseoPort => Object.fromEntries(Object.entries({ ...w.port,
-  providers: async () => ["claude", "claude-b"], providerBases: async () => ({ "claude-b": "claude" }), usage: async () => [used("claude", 99), used("claude-b", 10)],
+/** the daemon's port with every word a start reads: one login full, the other with room */
+const daemon = (w: World, called = new Set<string>(), base: PaseoPort = w.port, full = "claude"): PaseoPort => Object.fromEntries(Object.entries({ ...base,
+  providers: async () => ["claude", "claude-b"], providerBases: async () => ({ "claude-b": "claude" }),
+  usage: async () => [used("claude", full === "claude" ? 99 : 10), used("claude-b", full === "claude" ? 10 : 99)],
   rotationProfiles: async () => ({ bases: { "claude-b": "claude" }, keys: new Map([["claude-b", "k"]]) }),
   moveModels: async () => [{ id: "claude-opus-5-6", names: [], efforts: [] }], providerModes: async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, ["auto"]])),
   workspaceHost: async () => "home", serverId: async () => "srv-a",
 }).map(([name, f]) => [name, (...a: unknown[]) => { called.add(name); return (f as (...x: unknown[]) => unknown)(...a); }])) as unknown as PaseoPort;
 
-/** startPlugin as Paseo starts it, on a link whose port is given: its tools, and its socket for the checkout */
-async function plugin(w: World, port: PaseoPort) {
-  const sock = join(w.dir, "m.sock"), env = { HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json"), MISSION_SOCKET: sock, PASEO_HOME: join(w.dir, "paseo") };
+/** one daemon as bothDaemons opens it */
+const opened = (port: PaseoPort) => ({ port, close: async () => {}, alive: () => true });
+/** how bothDaemons opens each daemon of this machine, by its home */
+type Open = Parameters<typeof daemons.bothDaemons>[3];
+
+/** bin/run.ts as the human runs it in a checkout; the daemons it opens are the ones given */
+async function checkout(env: Record<string, string>, argv: string[], open: Open): Promise<{ isError: boolean; text: string }> {
+  const real = daemons.bothDaemons, spy = spyOn(daemons, "bothDaemons").mockImplementation((cfg, other, e, _open, say) => real(cfg, other, e, open, say));
+  try {
+    let text = "";
+    const code = await runCommand(argv, { ...env, MISSION_HUMAN: "1" }, (t) => { text += t; }, (t) => { text += t; });
+    return { isError: code !== 0, text };
+  } finally { spy.mockRestore(); }
+}
+
+/** startPlugin as Paseo starts it, on a link whose port is given (or, with open, the daemons of this machine): its tools, its
+ *  socket, and the checkout's command line beside it */
+async function plugin(w: World, port: PaseoPort, open?: Open, more: Record<string, string> = {}) {
+  const sock = join(w.dir, "m.sock"), env = { HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json"), MISSION_SOCKET: sock, PASEO_HOME: join(w.dir, "paseo"), ...more };
   const hooks: Record<string, (x: { request: unknown }) => Promise<any>> = {}, state = process.env.APP_STATE_DIR;
   process.env.APP_STATE_DIR = join(w.dir, "state");
   const stop = startPlugin({ addHook: ((name: string, fn: any) => { hooks[name] = fn; return () => {}; }) as any, handle: (() => {}) as any }, env,
-    async () => ({ port, close: async () => {}, alive: () => true, double: false }));
+    open ? (cfg, other, e, _open, say) => daemons.bothDaemons(cfg, other, e, open, say) : async () => ({ ...opened(port), double: false }) as any);
   for (let i = 0; i < 100 && !existsSync(sock); i++) await Bun.sleep(20);
   const done = (): void => { stop(); if (state === undefined) delete process.env.APP_STATE_DIR; else process.env.APP_STATE_DIR = state; };
   return {
-    done, sock,
+    done, env,
     async tool(command: string, input: Record<string, unknown>): Promise<{ isError?: boolean; text: string }> {
       const got = await hooks["agent.open.before"]!({ request: { purpose: "interactive", cwd: w.proj, tools: [], labels: {} } });
       return got.tools.find((t: { name: string }) => t.name === "mission_" + command).execute(input, { agent: { id: CALLER } });
     },
-    async checkout(argv: string[]): Promise<{ isError: boolean; text: string }> {
-      let text = "";
-      const code = await runCommand(argv, { ...env, MISSION_HUMAN: "1" }, (t) => { text += t; }, (t) => { text += t; });
-      return { isError: code !== 0, text };
-    },
+    checkout: (argv: string[]) => checkout(env, argv, open ?? (async () => opened(port))),
   };
 }
 
 const STARTING = [["start", { mission: "p/a" }, ["start", "p/a"]], ["new", { mission: "p/n", goal: "a goal" }, ["new", "p/n", "a goal"]], ["reporter", { project: "p" }, ["reporter", "p"]]] as const;
-const WAYS = ["the plugin's tool", "the checkout's command line over the socket"] as const;
+const WAYS = ["the plugin's tool", "the checkout's command line"] as const;
 
 for (const way of WAYS) test("with the usual login full, " + way + " starts start, new and reporter on the account with room", async () => {
   for (const [command, input, argv] of STARTING) {
@@ -174,17 +189,56 @@ for (const way of WAYS) test("with the usual login full, " + way + " starts star
   }
 });
 
+/** A second daemon on this machine, which holds the mission's workspace and has the usual login full; the home's has it free */
+function beside(w: World) {
+  const other = join(w.dir, "other"), state = join(w.dir, "beside.json");
+  mkdirSync(other);
+  writeFileSync(join(other, "paseo.pid"), JSON.stringify({ pid: process.pid }));
+  writeFileSync(state, JSON.stringify({ agents: [], schedules: [], calls: [], seq: 0,
+    workspaces: [{ id: "wks_b", name: "m: p/a", dir: w.proj, createdAt: at(-1), metadata: { mission: { key: "p/a", project: "p", slug: "a" } }, background: false, archivedAt: null }] }));
+  const home = daemon(w, new Set(), w.port, "claude-b"), held = daemon(w, new Set(), fakePort(state, NOW));
+  return { other, env: { MISSION_DAEMON_HOME: other }, open: (async (cfg) => opened(cfg.paseoHome === other ? held : home)) as NonNullable<Open>,
+    runs: () => [w.runs().length, loadState(state).calls.filter((c) => c.op === "run").map((c) => c.provider)] };
+}
+
+test("with two daemons on this machine each way picks the account by the one that holds the workspace", async () => {
+  const onBeside = [0, ["claude-b/claude-opus-5-6"]];
+  for (const way of [...WAYS, "the installed command"] as const) {
+    const w = world({ rotation, lead: "claude/claude-opus-5-6" }), b = beside(w);
+    // the plugin runs on each way: for the checkout with the home alone, which a start must not ask
+    const p = way === WAYS[1] ? await plugin(w, daemon(w, new Set(), w.port, "claude-b")) : await plugin(w, w.port, b.open, b.env);
+    try {
+      let r: { isError?: boolean };
+      if (way === WAYS[0]) r = await p.tool("start", { mission: "p/a" });
+      else if (way === WAYS[1]) r = await checkout({ ...p.env, ...b.env }, ["start", "p/a"], b.open);
+      else {
+        // the installed command opens its port with server/mission-port.ts, and runs the same app on it
+        const cfg = loadConfig(p.env), link = await missionPort({ ...cfg, cacheDir: join(w.dir, "cache") }, b.other, p.env, { ledgerDir: w.led, configFile: join(w.dir, "config.json"), argv: ["start", "p/a"], open: { one: b.open } });
+        if ("refused" in link) throw new Error(link.refused);
+        const done = await runOnApp(["start", "p/a"], { cfg, agentId: "", taskActor: "", tty: true, check: async () => { throw new Error("no check"); }, paseo: async () => link.port }, { tool: false });
+        r = { isError: done.code !== 0 };
+      }
+      expect([way, r.isError ?? false, ...b.runs()]).toEqual([way, false, ...onBeside]);
+    } finally { p.done(); }
+  }
+});
+
+test("the checkout's start waits while the daemon beside runs but does not answer, as the installed command does", async () => {
+  const w = world(), b = beside(w);
+  const r = await checkout({ HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json"), MISSION_SOCKET: "off", PASEO_HOME: join(w.dir, "paseo"), ...b.env }, ["start", "p/a"],
+    async (cfg) => { if (cfg.paseoHome === b.other) throw new Error("connect timed out"); return opened(daemon(w)); });
+  expect([r.isError, r.text.includes("runs but does not answer, so its leads are not seen: mission start waits"), ...b.runs()]).toEqual([true, true, 0, []]);
+});
+
 /** Every word of the port: does a start need it from the plugin? A new word does not typecheck until it is said here. A
- *  true word must come through the plugin's port and over its socket. */
+ *  true word must come through the plugin's port. */
 const NEEDS: Record<keyof PaseoPort, boolean> = {
   agents: true, workspaces: true, run: true, startsOnce: true, creation: true, updateAgent: true, setAgentMetadata: true, archiveAgent: true,
   createWorkspace: true, setWorkspaceMetadata: true, setWorkspaceTitle: true, archiveWorkspace: true, createWorktree: true, schedules: true, pauseSchedule: true,
   localAgent: true, agentProviderBases: true, silent: true, providers: true, providerBases: true, providerModels: true, providerModes: true, moveModels: true,
-  usage: true, rotationProfiles: true, workspaceHost: true, serverId: true,
+  usage: true, rotationProfiles: true, workspaceHost: true, serverId: true, workspacePort: true,
   // the profiles of the login layer: no start of a lead reads or changes them
   providerEntries: false, patchProviders: false,
-  // a port, which no socket can carry: the reads over the socket name the workspace instead
-  workspacePort: false,
   // a start on another host, or a retire, runs only with links of the command's own (cmds/mission.ts)
   host: false, connected: false,
   send: false, cancelAgent: false, setAgent: false, answerAgent: false, plans: false, setPlan: false, makePlan: false, openTerminal: false, followTerminal: false,
@@ -207,14 +261,18 @@ async function dropped(port: PaseoPort, reached: Set<string>): Promise<string[]>
   return no;
 }
 
-test("each port word a start needs comes through the plugin's port and over its socket", async () => {
+test("each port word a start needs comes through the plugin's port", async () => {
   const reached = new Set<string>();
-  const words = Object.fromEntries(NEEDED.map((name) => [name, async () => { reached.add(name); return name === "agents" || name === "workspaces" || name === "schedules" ? [] : null; }])) as unknown as PaseoPort;
-  const w = world(), sock = join(w.dir, "alone.sock"), stop = await serveSocket(sock, async () => words), alone = await socketPort(sock);
-  const p = await plugin(w, words), over = await socketPort(p.sock);
+  const words: PaseoPort = Object.fromEntries(NEEDED.map((name) => [name, async () => { reached.add(name); return name === "workspacePort" ? words : name === "agents" || name === "workspaces" || name === "schedules" ? [] : null; }])) as unknown as PaseoPort;
+  const w = world(), p = await plugin(w, words);
+  // the port the plugin gives a tool, taken where the tool takes it
+  let port: PaseoPort | undefined;
+  const spy = spyOn(tools, "runTool").mockImplementation(async (_spec, _input, _caller, deps) => { port = await deps.paseo(); return { text: "", isError: false }; });
   try {
-    expect({ socket: await dropped(alone.port, reached), plugin: await dropped(over.port, reached) }).toEqual({ socket: [], plugin: [] });
-  } finally { await alone.close(); await over.close(); stop(); p.done(); }
+    await p.tool("start", { mission: "p/a" });
+    // and the port it gives for a workspace, where a start reads the accounts, is held to the same list
+    expect([await dropped(port!, reached), await dropped(await port!.workspacePort!("wks"), reached)]).toEqual([[], []]);
+  } finally { spy.mockRestore(); p.done(); }
 });
 
 test("the calls of a start are all among the words that are checked", async () => {
@@ -224,15 +282,6 @@ test("the calls of a start are all among the words that are checked", async () =
     try { await p.tool(command, input); } finally { p.done(); }
   }
   expect([...called].filter((name) => !NEEDED.includes(name))).toEqual([]);
-});
-
-test("over the socket the token names arrive as a map, and a daemon with no word for its host is the home", async () => {
-  const w = world(), sock = join(w.dir, "one.sock"), { workspaceHost: _h, serverId: _s, ...one } = daemon(w);
-  const stop = await serveSocket(sock, async () => one), client = await socketPort(sock);
-  try {
-    expect([await client.port.rotationProfiles!(["claude-b"]), await client.port.workspaceHost!("wks"), await client.port.serverId!()])
-      .toEqual([{ bases: { "claude-b": "claude" }, keys: new Map([["claude-b", "k"]]) }, "home", null]);
-  } finally { await client.close(); stop(); }
 });
 
 const noted = JSON.stringify({ t: at(-1), kind: "step", stream: "-", by: "human", text: "host: hostb" }) + "\n";

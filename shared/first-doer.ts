@@ -207,10 +207,12 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
       const r = read();
       if (r !== null && (r.reason?.code !== reason?.code || r.reason?.message !== reason?.message)) move(r, r.state, reason, now);
     },
-    /** a daemon gave no answer: the first time is kept, so the wait for its usage has an end */
-    silent(now: string): void {
+    /** a usage read with no answer: the first time is kept, so the wait for it has an end. null: one was answered */
+    silent(since: string | null): void {
       const r = read();
-      if (r !== null && r.silentSince === undefined) save({ ...r, silentSince: now });
+      if (r === null || (since === null) === (r.silentSince === undefined)) return;
+      const { silentSince: _, ...rest } = r;
+      save(since === null ? rest : { ...rest, silentSince: since });
     },
     /** what became of an attempt that is not the one waited for: its doer came after all, or surely none was made */
     settle(attempt: string, end: "late" | "no_create", reason: Reason | null, now: string): void {
