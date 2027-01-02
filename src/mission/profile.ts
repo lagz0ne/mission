@@ -20,7 +20,8 @@ export const PROFILE_USE = "usage: mission profile add <project>/<slug> <profile
 /** The launcher asks the layer, which has 5 seconds. */
 const ASK_MS = 15_000;
 const NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
-const obj = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
+const obj = (v: unknown): Record<string, unknown> => (isObj(v) ? v : {});
 const line = (s: string): string => (s.split("\n").find((x) => x.trim() !== "") ?? "").trim().replace(/\.+$/, "").slice(0, 200);
 
 /** The config file as it stands now, whatever it held when the config was loaded: a profile can be assigned, changed or ended
@@ -43,9 +44,9 @@ async function checkSays(exec: NonNullable<Host["exec"]>, launcher: string, prof
   let said: Record<string, unknown>;
   try { said = obj(JSON.parse(r.out)); } catch { return "the login kit's launcher gave no state"; }
   const { project, mission, role, models, state, until } = said;
-  const known = ["ready", "no-route", "blocked", "unknown"].includes(state as string) || (state === "full" && !Number.isNaN(Date.parse(String(until))));
-  if (!known || [project, mission, role].some((s) => typeof s !== "string") || !Array.isArray(models)) return "the login kit's launcher gave no state";
-  return { project: project as string, mission: mission as string, role: role as string, models, state: state as string, until: String(until ?? "") };
+  const known = typeof state === "string" && (["ready", "no-route", "blocked", "unknown"].includes(state) || (state === "full" && !Number.isNaN(Date.parse(String(until)))));
+  if (!known || typeof project !== "string" || typeof mission !== "string" || typeof role !== "string" || !Array.isArray(models)) return "the login kit's launcher gave no state";
+  return { project, mission, role, models, state, until: String(until ?? "") };
 }
 /** Does the profile open for the doer of this mission (server/plugin.ts)? The login layer gives it to that mission's doer
  *  now, which a name that went to another mission since does not, and the mission's doer row, where there is one, names it.
@@ -136,7 +137,7 @@ async function judged(x: DoerAsk, rows: unknown, assigned: string, entries: Reco
   if (typeof said === "string") return no(said);
   if (`${said.project}/${said.mission}` !== x.key || said.role !== "doer") return no(`it is assigned to the ${said.role} of ${said.project}/${said.mission}`);
   if (!said.models.includes(model)) return no(`its assignment does not allow the model ${model}`);
-  if (said.state !== "ready") return no(STATE[said.state]!(said));
+  if (said.state !== "ready") return no(STATE[said.state]?.(said) ?? "the login kit's launcher gave no state");
   // the hook opens a doer there by the tag it has from birth, which only a start with an id of its own gives
   if (!await x.on.startsOnce?.(x.workspace || undefined).catch(() => false)) return no("this Paseo cannot give a doer its birth tag at the start: update it");
   if (x.on.moveModels) {
@@ -151,7 +152,7 @@ async function judged(x: DoerAsk, rows: unknown, assigned: string, entries: Reco
 
 /** As text, with the keys of each object in one order. */
 const sorted = (value: unknown): string => {
-  const order = (v: unknown): unknown => (Array.isArray(v) ? v.map(order) : v !== null && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, order((v as Record<string, unknown>)[k])])) : v);
+  const order = (v: unknown): unknown => (Array.isArray(v) ? v.map(order) : isObj(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, order(v[k])])) : v);
   return JSON.stringify(order(value)) ?? "";
 };
 const same = (a: unknown, b: unknown): boolean => sorted(a) === sorted(b);
@@ -175,7 +176,7 @@ export const cmdProfile = operation({
   run: async (d, { input: a }: Operation.Ctx<string[]>): Promise<void> => {
     const h = d.host.get(), [sub = "", ...rest] = a, flags: Record<string, string> = {}, words: string[] = [];
     for (let i = 0; i < rest.length; i++) {
-      const x = rest[i]!;
+      const x = rest[i] ?? "";
       if (x !== "--launcher" && x !== "--effort") { words.push(x); continue; }
       const v = rest[++i];
       if (v === undefined || v === "" || x.slice(2) in flags) throw new Die(PROFILE_USE);
@@ -183,7 +184,8 @@ export const cmdProfile = operation({
     }
     const adds = sub === "add";
     if (!(adds ? words.length === 3 && flags.launcher !== undefined : sub === "remove" && words.length === 1 && Object.keys(flags).length === 0)) throw new Die(PROFILE_USE);
-    const [key, profile, model] = adds ? (words as [string, string, string]) : (["", words[0]!, ""] as const);
+    const [first = "", second = "", third = ""] = words;
+    const [key, profile, model] = adds ? ([first, second, third] as const) : (["", first, ""] as const);
     if (!NAME.test(profile)) throw new Die(`${profile} is no profile name`);
     const id = LAYER + profile, file = d.cfg.rowsFile, { exec, editConfig } = h;
     if (!file || !exec || !editConfig) throw new Die("this command line cannot change the config file");
@@ -192,8 +194,8 @@ export const cmdProfile = operation({
       const was = h.read(file, true);
       let raw: unknown;
       try { raw = JSON.parse(was ?? ""); } catch { raw = null; }
-      if (was === null || raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Die(`config file ${file} does not read`);
-      return { was, raw: raw as Record<string, unknown> };
+      if (was === null || !isObj(raw)) throw new Die(`config file ${file} does not read`);
+      return { was, raw };
     };
     /** one change of the file, made from what it says at that moment */
     const edit = async (change: (raw: Record<string, unknown>) => void, left: string): Promise<void> => {
@@ -215,7 +217,7 @@ export const cmdProfile = operation({
     if (adds) {
       const m = d.split.run({ input: key });
       d.scope.run({ input: m });
-      const launcher = flags.launcher!, effort = flags.effort;
+      const launcher = flags.launcher ?? "", effort = flags.effort;
       if (!launcher.startsWith("/")) throw new Die("give --launcher as a full path");
       if (!/^[^/\s]+$/.test(model) || (effort !== undefined && !/^\S+$/.test(effort))) throw new Die(PROFILE_USE);
       config();
@@ -240,7 +242,9 @@ export const cmdProfile = operation({
       const word = { model: `${id}/${model}`, ...(effort !== undefined ? { effort } : {}) };
       let was = "";
       await edit((raw) => {
-        const starts = (raw.roleStarts = obj(raw.roleStarts)), missions = ((starts as Record<string, unknown>).missions = obj(obj(starts).missions)) as Record<string, unknown>;
+        const starts = obj(raw.roleStarts), missions = obj(starts.missions);
+        raw.roleStarts = starts;
+        starts.missions = missions;
         const row = obj(missions[key]), old = obj(row.doer).model;
         was = typeof old === "string" && old !== word.model ? old : "";
         missions[key] = { ...row, doer: word };

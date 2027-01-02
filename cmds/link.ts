@@ -24,7 +24,7 @@ export const paseoLink = resource({
       open: async (): Promise<PaseoPort> => {
         memo.opened ??= o.open();
         const p = (await memo.opened.catch((e: unknown) => { throw new PaseoFail(e); })).port;        // after a change, Paseo is not what the reads saw: they are made again
-        const cancel = p.cancelAgent, setA = p.setAgent, answer = p.answerAgent, creation = p.creation?.bind(p);
+        const cancel = p.cancelAgent, setA = p.setAgent, answer = p.answerAgent, creation = p.creation?.bind(p), patch = p.patchProviders?.bind(p);
         return {
           agents: (v) => { const k = `${memo.gen} ${v}`, hit = memo.agents.get(k) ?? p.agents(v).catch((e: unknown) => { throw new PaseoFail(e); }); memo.agents.set(k, hit); return hit; },
           workspaces: (v) => { const k = `${memo.gen} ${v}`, hit = memo.spaces.get(k) ?? p.workspaces(v).catch((e: unknown) => { throw new PaseoFail(e); }); memo.spaces.set(k, hit); return hit; },
@@ -61,7 +61,7 @@ export const paseoLink = resource({
           agentProviderBases: p.agentProviderBases,
           providerBases: p.providerBases,
           providerEntries: p.providerEntries?.bind(p),
-          ...(p.patchProviders ? { patchProviders: (x: { providers?: Record<string, unknown>; removeProviders?: string[] }) => p.patchProviders!(x).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),
+          ...(patch ? { patchProviders: (x: { providers?: Record<string, unknown>; removeProviders?: string[] }) => patch(x).catch((e: unknown) => { throw new PaseoFail(e); }).finally(() => { memo.gen++; }) } : {}),
           providerModels: p.providerModels,
           moveModels: p.moveModels?.bind(p),
           providerModes: p.providerModes?.bind(p),
