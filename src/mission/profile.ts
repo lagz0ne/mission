@@ -8,7 +8,9 @@ import { isLayer, kitLauncher, LAYER, providerOf } from "../../shared/profile.ts
 import { roleStart, rowModel } from "../../shared/role-starts.ts";
 import { scope, split } from "./ctx.ts";
 import { cfg, host, paseo } from "./deps.ts";
+import { within } from "./answer.ts";
 import { Die } from "./fail.ts";
+import { SILENT } from "../../shared/no-answer.ts";
 import type { Host, PaseoPort } from "./types.ts";
 
 export type Fresh = () => unknown;
@@ -94,7 +96,7 @@ export async function profileGate(x: DoerAsk): Promise<Gate> {
   } };
   const id = assigned || providerOf(x.provider);
   const entryNow = async (): Promise<{ entries: Record<string, unknown> | null | undefined; entry: unknown }> => {
-    const entries = await x.on.providerEntries?.().catch(() => null);
+    const entries = await within(x.on.providerEntries?.(), null);
     return { entries, entry: entries?.[id] };
   };
   const print = (now: unknown, entry: unknown): string => sorted([now === null ? null : [assignedTo(now, x.key), roleStart(now, x.key, "doer")], entry ?? null]);
@@ -102,7 +104,11 @@ export async function profileGate(x: DoerAsk): Promise<Gate> {
   const read = await entryNow(), no = await judged(x, rows, assigned, read.entries);
   if (no) return { no };
   const before = print(rows, read.entry);
-  return { still: async () => (print(x.fresh(), (await entryNow()).entry) === before ? null : refusal(id, x.key, "its assignment or its Paseo profile changed while the start was under way")) };
+  return { still: async () => {
+    // a later read with no answer is said as that, not as a change
+    try { return print(x.fresh(), (await entryNow()).entry) === before ? null : refusal(id, x.key, "its assignment or its Paseo profile changed while the start was under way"); }
+    catch (e) { if (e instanceof Die && e.message === SILENT) return { message: SILENT, code: "account_out" }; throw e; }
+  } };
 }
 
 async function judged(x: DoerAsk, rows: unknown, assigned: string, entries: Record<string, unknown> | null | undefined): Promise<Refusal | null> {

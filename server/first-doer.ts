@@ -10,6 +10,7 @@ import { hostChildSession, ownHome, toolSession } from "../shared/tool-session.t
 // another. Everything it needs is on disk, so a restart goes on from there.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { Limit } from "mission-core/accounts.ts";
+import { configAnswer } from "mission-core/answer.ts";
 import { assignedTo, profileGate, rowsNow } from "mission-core/profile.ts";
 import type { Line, PaseoPort, PortAgent, PortUsage } from "mission-core/types.ts";
 import { cameAfterAll, crewBook, NONE_CAME, old, PLACED, placedDoer, placeOf as holds, standing } from "../shared/crew.ts";
@@ -227,6 +228,8 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
       const dir = (await port.workspaces("all")).find((x) => x.id === lead.workspaceId)?.dir ?? "", shut = guardSays(provider, await port.providerModels?.(account, dir).catch(() => undefined));
       return shut !== "" ? no("launch_refused", shut) : gated({ provider, mode: "", thinking: only.effort, said: [], runs: account, asked: wants });
     }
+    // a profile named with no row: its mode waits for the daemon's config, as with a row (src/mission/role-pick.ts)
+    if (layered) await configAnswer(port);
     const { thinking, firstMode, said } = await doerWords(c, provider, r, port, at.far ? at.open.find((x) => x.id === "home")!.port : undefined);
     try {
       const mode = await doerMode(port, "", { provider, firstMode, explicit: r.mode ?? undefined, cap, key: w.key }, (line) => { throw new Error(line); });
@@ -319,7 +322,7 @@ export function keepFirstDoers(o: KeepFirstDoers): { look: () => Promise<void>; 
         const refused = await startGate({ role: "doer", wanted: isLayer(go.provider) ? { ...go.asked, ways: { model: "change the assignment, or start it again" } } : go.asked, run: go, on: at.port, workspace: at.lead.workspaceId ?? "", dir: at.lead.cwd ?? c.projects[w.p] ?? "" });
         // read again right before the place is booked, and right before the run call. What is wrong with a profile is said first
         const moved = await go.still();
-        if (moved) return blocked(moved);
+        if (moved) return moved.message === SILENT ? F.wait({ code: "lead_unconfirmed", message: SILENT }, iso()) : blocked(moved);
         if (refused !== "") { say(`${w.key} is blocked: ${refused}`); return F.block({ code: "launch_refused", message: refused }, iso()); }
         chosen = go;
         const home = go.runs || at.far ? "" : ownHome(c, existsSync);

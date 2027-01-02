@@ -191,3 +191,74 @@ test("a row that names a profile picks nothing else, also when no login has room
   expect(got?.start).toEqual({ provider: PROVIDER, thinking: "high", mode: "auto-review" });
 });
 
+
+// profile-config-wait: a profile doer waits for the daemon's config, and for the profile's Paseo entry, as long as any start
+const SILENCE = "not started: the daemon's config does not read: try again in a minute";
+const never = () => new Promise<never>(() => {});
+const gone = () => Promise.reject(Object.assign(new Error("No response to a_request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" }));
+const SILENT_READS: [string, "providerBases" | "providerEntries"][] = [["the daemon's config", "providerBases"], ["the profile's entry", "providerEntries"]];
+
+for (const [name, word] of SILENT_READS) test("doer start on a profile is refused after 15 s when " + name + " never answers", async () => {
+  const w = world();
+  w.entered();
+  w.over[word] = never;
+  const from = Date.now();
+  await refuses(w, START, "mission: " + SILENCE + "\n");
+  expect(Date.now() - from).toBeGreaterThanOrEqual(14_900);
+  expect(Date.now() - from).toBeLessThan(25_000);
+}, 40_000);
+
+test("an entry read with no answer says so, at the first read and at a later one, and no place is held", async () => {
+  for (const answers of [0, 1]) {
+    const w = world();
+    w.entered();
+    let asked = 0;
+    w.over.providerEntries = async () => (asked++ < answers ? { [ID]: w.entry } : gone());
+    await refuses(w, START, "mission: " + SILENCE + "\n");
+  }
+});
+
+const waits = async (w: World) => {
+  const before = w.made(), places = w.places();
+  await w.keeper().look();
+  const status = JSON.parse((await w.cli(["doer", "status", KEY, "--json"])).out);
+  expect([w.made(), w.places()]).toEqual([before, places]);
+  expect([status.state, status.reason.code, status.reason.message.endsWith(SILENCE)]).toEqual(["pending", "lead_unconfirmed", true]);
+};
+const asked = async () => {
+  const w = world();
+  w.entered();
+  expect((await w.cli(["new", KEY, "goal", "--first-doer", "v1"])).code).toBe(0);
+  return w;
+};
+
+test("the first doer on a profile waits while the entry read gives no answer, at the first read and at a later one", async () => {
+  for (const answers of [0, 1]) {
+    const w = await asked();
+    let n = 0;
+    w.over.providerEntries = async () => (n++ < answers ? { [ID]: w.entry } : gone());
+    await waits(w);
+  }
+});
+
+test("the first doer on a profile waits after 15 s when the daemon's config never answers", async () => {
+  const w = await asked();
+  w.over.providerBases = never;
+  const from = Date.now();
+  await waits(w);
+  expect(Date.now() - from).toBeLessThan(25_000);
+}, 40_000);
+
+test("a lead row on a profile is refused with its own line by start and new, with no wait for the daemon's config", async () => {
+  const w = world({ config: { roleStarts: { machine: { lead: { model: PROVIDER } } } } });
+  w.over.providerBases = never;
+  for (const argv of [["start", KEY], ["new", "proj/three", "goal"]]) await refuses(w, argv, "mission: " + ID + " is for its assigned doer only: no lead runs there\n");
+});
+
+test("the first doer asked for on a profile, with no row, waits after 15 s too", async () => {
+  const w = world({ config: { roleStarts: {} } });
+  w.entered();
+  expect((await w.cli(["new", KEY, "goal", "--first-doer", "v1", "--doer-model", PROVIDER])).code).toBe(0);
+  w.over.providerBases = never;
+  await waits(w);
+}, 40_000);

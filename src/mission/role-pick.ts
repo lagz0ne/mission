@@ -49,10 +49,14 @@ export const rolePick = operation({
     const assigned = rowModel(config, key, role);
     if (isLayer(assigned)) {
       const cap = c.doerModes ?? DOER_MODES;
-      const own = role === "doer" ? await doerWords(c, assigned, { effort: given?.effort ?? row?.effort, mode: given?.mode ?? row?.mode }, port, input.home).catch(() => undefined) : undefined;
+      // a doer's mode is resolved only after the daemon's config answered, in the time any start gives it. A lead or a reviewer
+      // is refused there (shared/start-gate.ts), so nothing is asked for it
+      const here = workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => port) : port;
+      const bases = role === "doer" ? await configAnswer(here) : undefined, known = bases ? { providerBases: async () => bases } : port;
+      const own = role === "doer" ? await doerWords(c, assigned, { effort: given?.effort ?? row?.effort, mode: given?.mode ?? row?.mode }, known, input.home).catch(() => undefined) : undefined;
       const thinking = given?.effort ?? row?.effort ?? own?.thinking ?? c.thinking;
       const first = row?.mode ?? own?.firstMode ?? (role === "doer" ? cap[0] ?? "auto" : c.mode);
-      const mode = role !== "doer" ? first : await doerMode(port, "", { provider: assigned, firstMode: first, explicit: given?.mode ?? undefined, cap, key }, (line) => { throw new Error(line); }).catch(() => first);
+      const mode = role !== "doer" ? first : await doerMode(known, "", { provider: assigned, firstMode: first, explicit: given?.mode ?? undefined, cap, key }, (line) => { throw new Error(line); }).catch(() => first);
       return { start: { provider: assigned, thinking, mode }, why: "", row: { model: assigned, ...(row?.mode ? { mode: row.mode } : {}) } };
     }
     if (!row || problems.length) return { why: problems.join(", ") + fallback };

@@ -276,8 +276,12 @@ export const leadSession = operation({
  *  at: the mission's workspace there, "" when it has none yet (it is made at home). */
 export const firstAsk = operation({
   label: "lead.firstAsk",
-  depends: { paseo: paseo.required, spacesHere, wsFind },
+  depends: { cfg, host: host.required, paseo: paseo.required, spacesHere, wsFind },
   run: async (d, { input: m }: Operation.Ctx<Mission>): Promise<{ at: string; bases: Record<string, string> | undefined }> => {
+    // a row that puts the lead on a profile is refused before the daemon is asked and before a workspace is made, with that
+    // line only (shared/start-gate.ts refuses whatever else would put one there)
+    const c = d.cfg, named = m.s === "reporter" || c.roleLocks?.model ? "" : rowModel(rowsNow(c, (path) => d.host.get().read(path, true)) ?? c, `${m.p}/${m.s}`, "lead");
+    if (isLayer(named)) throw new Die(onlyAssigned(providerOf(named), "lead"));
     const P = await d.paseo.get().open();
     const at = d.wsFind.run({ input: { W: await d.spacesHere.run({ input: { P, W: await P.workspaces("all").catch(() => []) } }), m } });
     const D = at !== "" && P.workspacePort ? await P.workspacePort(at).catch(() => P) : P;
@@ -291,10 +295,6 @@ export const spawnLead = operation({
   depends: { cfg, host: host.required, paseo: paseo.required, ws, firstAsk, mtag, leadSession, rules, rolePick, startAccount, turnLimits, heartbeatOuts, heartbeatAnswers, modelOuts, refusalOuts, fullOuts, first, noteHome },
   run: async (d, { input, clock }: Operation.Ctx<{ m: Mission; gen: string; prev: string; prompt: string; chat?: boolean; asked?: { at: string; bases: Record<string, string> | undefined }; placed?: (at: Placed) => void }>): Promise<void> => {
     const { m, gen, prev, prompt } = input, h = d.host.get(), c = d.cfg;
-    // a row that puts the lead on a profile is refused before a workspace is made, with that line only (shared/start-gate.ts
-    // refuses whatever else would put one there)
-    const named = m.s === "reporter" || c.roleLocks?.model ? "" : rowModel(rowsNow(c, (path) => h.read(path, true)) ?? c, `${m.p}/${m.s}`, "lead");
-    if (isLayer(named)) throw new Die(onlyAssigned(providerOf(named), "lead"));
     const asked = input.asked ?? await d.firstAsk.run({ input: m });
     const w = await d.ws.run({ input: m });
     const P = await d.paseo.get().open();
