@@ -1660,7 +1660,7 @@ export const farMirror = resource({
         const { role, project, mission } = agent.labels;
         const kept = project && mission ? byRole.get(role ?? "") : undefined;
         for (const cell of cells) if (cell !== kept) cell.delete({ id: agent.id });
-        if (!kept) return;
+        if (!kept) return turnEnds.unkept(server, entry.agent);
 
         kept.set({ agent: { ...agent, ...self.marks(server, entry) }, server, host, stale: false });
       },

@@ -5,7 +5,7 @@ import { goalCheck, goalReports } from "@repo/shared/manager-send.ts";
 import { exits } from "@tinkered/cli/test";
 import { createScope } from "@tinkered/core";
 import { makeTestClock } from "@tinkered/core/testing";
-import { afterAll, expect, test } from "vite-plus/test";
+import { afterAll, afterEach, expect, test } from "vite-plus/test";
 
 import { missions, type Mission } from "@/board/contract";
 import type { Told } from "@/paseo/bridge.server";
@@ -68,6 +68,16 @@ const hosts = {
 
 type Chat = { at: number; item: object; turn?: string }[];
 
+// The real Paseo starts an agent when a page is asked of one it has not loaded and has no history of. The stand-in
+// counts each page asked of one it has not loaded: none may be, in any test.
+const started: string[] = [];
+afterEach(() => expect(started.splice(0)).toEqual([]));
+
+/** What the app was told: each row, and each gap after which it may have missed some. */
+type Said =
+  | { gap: true }
+  | { gap: false; status: string; due: string; updated: number; at: string };
+
 /** A lead at `place` under a built server's mirrors and alerts, and the daemon's side of its turns. */
 async function lab(
   place: Place,
@@ -77,7 +87,8 @@ async function lab(
     at,
     minute = 0,
     state = {},
-  }: { chat: Chat; dir: string; at: string; minute?: number; state?: object } = {
+    said = [],
+  }: { chat: Chat; dir: string; at: string; minute?: number; state?: object; said?: Said[] } = {
     chat: [],
     dir: mkdtempSync(tmpdir() + "/quiet-push-"),
     at: "",
@@ -93,8 +104,20 @@ async function lab(
     asks: 0,
     minute,
     archived: "",
+    unlabelled: false,
+    loaded: false,
   };
   Object.assign(now, state);
+  /** The daemon loads an agent as it runs, and drops it as it closes or is archived. */
+  const settle = () => {
+    if (now.status === "running") now.loaded = true;
+    if (now.status === "closed" || now.archived) now.loaded = false;
+  };
+  settle();
+  const says = () => {
+    const { status, due, at: marked, minute: updated } = now;
+    said.push({ gap: false, status, due, updated, at: marked });
+  };
   // how the daemon answers a page: as it has it, not at all, or with an error; `gate`: one wait for each page
   // `before`: what happens at the daemon before it answers a page
   const daemon: {
@@ -121,7 +144,7 @@ async function lab(
           attentionReason: now.due || null,
           attentionTimestamp: now.due ? now.at : null,
           activeTurn: now.turn ? { turnId: now.turn, startedAt: null } : null,
-          labels,
+          labels: now.unlabelled ? {} : labels,
           pendingPermissions: Array.from({ length: now.asks }, (_, at) => ({ id: `p${at}` })),
         },
         project: { projectName: "mission" },
@@ -150,6 +173,9 @@ async function lab(
       }),
     );
   };
+  /** A page of an agent that the daemon has not loaded would make it start one. */
+  const unloaded = () =>
+    now.loaded ? [] : [`${place}: a page of a ${now.status} agent that is not loaded`];
   const tell: { far: (told: Told) => void } = { far: () => undefined };
   const fake = fakeLink(far ? [] : [entry()], false, {
     hosts: async () => (far ? hosts : { self: hosts.self, hosts: [] }),
@@ -160,6 +186,7 @@ async function lab(
     },
     timeline: async (_, limit, _after, before, server) => {
       daemon.reads += 1;
+      started.push(...unloaded());
       if (daemon.answers === "badly") throw new Error("The chat does not read");
       if (daemon.answers === "never") return new Promise(() => undefined);
       if ((server ?? "") !== (far ? "srv-far" : "")) throw new Error("read at the wrong daemon");
@@ -214,10 +241,28 @@ async function lab(
     /** the agent as the daemon has it */
     has: () => ({ ...now }),
     /** A change the daemon makes whose row never comes, or comes joined with a later one. */
-    unsaid: (change: Partial<typeof now>) =>
-      void Object.assign(now, change, { minute: now.minute + 1 }),
+    unsaid: (change: Partial<typeof now>) => {
+      Object.assign(now, change, { minute: now.minute + 1 });
+      settle();
+    },
+    /** The daemon restarts: it has no agent loaded and tells its whole list anew. One at work is closed; only it
+     *  gets a new change time (Paseo 0.22.3, restart-recovery's prepareStartup). */
+    reboot: async () => {
+      if (now.status === "running") {
+        Object.assign(now, { status: "closed", turn: "", minute: now.minute + 1 });
+      }
+      now.loaded = false;
+
+      said.push({ gap: true });
+      says();
+      const told: Told = { kind: "all", entries: [entry()] };
+      if (far) tell.far(told);
+      else fake.tell(told);
+      await Bun.sleep(5);
+    },
     /** The row as the daemon has it now, told again. */
     retell: async () => {
+      says();
       const told: Told = { kind: "upsert", entry: entry() };
       if (far) tell.far(told);
       else fake.tell(told);
@@ -238,6 +283,8 @@ async function lab(
     /** A linked host's watch begins again: the daemon tells its whole list, `later` changes after the last row. */
     relist: async (later: number) => {
       now.minute += later;
+      said.push({ gap: true });
+      says();
       tell.far({ kind: "all", entries: [entry()] });
       await Bun.sleep(5);
     },
@@ -245,6 +292,9 @@ async function lab(
     /** The row as the daemon tells it after this change. */
     now: async (change: Partial<typeof now>) => {
       Object.assign(now, change, { minute: now.minute + 1 });
+      settle();
+      says();
+
       const told: Told = { kind: "upsert", entry: entry() };
       if (far) tell.far(told);
       else fake.tell(told);
@@ -573,7 +623,8 @@ test("a restart of the app keeps an older unread mark that quiet turns followed"
     expect(again.waits()).toBe(true);
     await again.turn("t3", peer, quiet);
     await again.rest();
-    expect([again.waits(), again.pushes()]).toEqual([true, 0]);
+    // the mark's times are new to the app after its restart: its row tells it, once
+    expect([again.waits(), again.pushes()]).toEqual([true, 1]);
   } finally {
     await again.close();
   }
@@ -597,16 +648,10 @@ test("a restart of the app raises no mark that a quiet end left down", async () 
   try {
     expect([again.waits(), again.pushes(), again.daemon.reads]).toEqual([false, 0, 0]);
 
-    // a newer mark with no turn seen is judged by a read: nothing new in the chat, it stays down
+    // a newer mark of an agent not seen at work is told by its row: no page is asked
     await again.now({ status: "idle", due: "finished", at: "2027-01-01T01:30:00.000Z" });
     await again.rest();
-    expect([again.waits(), again.pushes(), again.daemon.reads]).toEqual([false, 0, 1]);
-
-    // and with a report there that no turn seen here wrote, it is told
-    again.chat.push({ at: again.chat.length + 1, item: plain, turn: "t2" });
-    await again.now({ status: "idle", due: "finished", at: "2027-01-01T01:31:00.000Z" });
-    await expect.poll(again.pushes).toBe(1);
-    expect(again.waits()).toBe(true);
+    expect([again.waits(), again.pushes(), again.daemon.reads]).toEqual([true, 1, 0]);
   } finally {
     await again.close();
   }
@@ -811,7 +856,7 @@ test("a restart of the app shows a mark whose agent changed while it was down", 
   }
 });
 
-test("a linked host's watch that begins again reads a changed agent before its mark stays down", async () => {
+test("a linked host's watch that begins again tells a changed agent by its row, with no page", async () => {
   const w = await lab("a linked host");
   try {
     await w.turn("t1", peer, quiet);
@@ -820,15 +865,15 @@ test("a linked host's watch that begins again reads a changed agent before its m
     await w.relist(0);
     expect([w.waits(), w.daemon.reads]).toEqual([false, reads]);
 
-    // a change with no word in the chat, as a rename makes, costs a read and no push
+    // any change of an unread agent, as a rename makes, is told once: it is not known to be loaded
     await w.relist(3);
     await w.rest();
-    expect([w.waits(), w.pushes(), w.daemon.reads]).toEqual([false, 0, reads + 1]);
+    expect([w.waits(), w.pushes(), w.daemon.reads]).toEqual([true, 1, reads]);
 
     w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
     await w.relist(3);
-    await expect.poll(w.waits).toBe(true);
-    await expect.poll(w.pushes).toBe(1);
+    await expect.poll(w.pushes).toBe(2);
+    expect(w.daemon.reads).toBe(reads);
   } finally {
     await w.close();
   }
@@ -994,13 +1039,11 @@ for (const place of places) {
       await first.relist(0);
       answer();
       await first.rest();
-      await first.live.close();
 
-      for (const item of [peer, quiet]) {
-        first.chat.push({ at: first.chat.length + 1, item, turn: "t2" });
-      }
-      const state = first.has();
-      await held(await lab(place, { ...first, at: state.at, state }));
+      // the next turn the app sees is read back to it
+      first.daemon.gate = undefined;
+      await first.turn("t2", peer, quiet);
+      await held(first);
     });
   }
 
@@ -1076,16 +1119,16 @@ for (const place of places) {
     await w.close();
   });
 
-  test(`${place}: a quiet turn the app never saw working is read, and is not told`, async () => {
+  test(`${place}: a quiet turn of an agent never seen at work is told by its row, with no page`, async () => {
     const w = await lab(place);
     unheard(w, "t1", { ...tool(0), name: "heartbeat", callId: "beat-t1" }, quiet);
 
     await w.retell();
     await w.rest();
 
-    expect(w.daemon.reads).toBeGreaterThan(0);
-    expect(w.waits()).toBeFalsy();
-    expect(w.pushes()).toBe(0);
+    expect(w.daemon.reads).toBe(0);
+    await expect.poll(w.pushes).toBe(1);
+    expect(w.waits()).toBe(true);
     await w.close();
   });
 
@@ -1116,6 +1159,8 @@ for (const place of places) {
   test(`${place}: a turn no row told of stays judged: read by the human, or marked again, it is not told`, async () => {
     const w = await lab(place);
     const beat = { ...tool(0), name: "heartbeat", callId: "beat-t1" };
+    await w.turn("t0", peer, quiet);
+    await w.rest();
     unheard(w, "t1", beat, quiet);
     await w.retell();
     await w.rest();
@@ -1182,11 +1227,15 @@ for (const place of places) {
     const dir = mkdtempSync(tmpdir() + "/quiet-push-");
     const w = await lab(place, { chat, dir, at: "2027-01-01T00:30:00.000Z" });
 
-    await w.now({});
     await w.retell();
     await w.rest();
-
     expect([w.daemon.reads, w.pushes(), w.waits()]).toEqual([0, 0, true]);
+
+    // a change of it after the start is told once, still with no page
+    await w.now({});
+    await w.rest();
+    await expect.poll(w.pushes).toBe(1);
+    expect(w.daemon.reads).toBe(0);
     await w.close();
   });
 
@@ -1309,18 +1358,15 @@ for (const place of places) {
     await w.close();
   });
 
-  test(`${place}: a read of what the human read, answered after later turns, judges none of them`, async () => {
+  test(`${place}: a question no row told of, after the human read the mark, is told`, async () => {
     const w = await lab(place);
     await w.turn("t1", peer, quiet);
     await w.rest();
     unheard(w, "t2", beat("t2"), quiet);
-    w.daemon.before = () => {
-      w.daemon.before = undefined;
-      unheard(w, "t3", beat("t3"), asking);
-      unheard(w, "t4", beat("t4"), quiet);
-    };
     await w.now({ due: "", at: "" });
     await w.rest();
+    unheard(w, "t3", beat("t3"), asking);
+    unheard(w, "t4", beat("t4"), quiet);
 
     await w.retell();
     await w.rest();
@@ -1387,11 +1433,16 @@ for (const place of places) {
   });
 }
 
+/** What a change while the app is down does to the daemon's loading, as a row of it would. */
+const loadedBy = (change: object) =>
+  "status" in change && change.status === "running" ? { loaded: true } : {};
+
 /** The app stops, `away` happens at the daemon, and the app starts again on its files. */
 async function restarted(
   w: Awaited<ReturnType<typeof lab>>,
   place: Place,
   away: (w: Awaited<ReturnType<typeof lab>>) => unknown,
+  changed = 1,
 ) {
   await w.rest();
   const state = w.has();
@@ -1400,7 +1451,7 @@ async function restarted(
   const down = {
     ...w,
     has: () => state,
-    unsaid: (change: object) => void Object.assign(state, change),
+    unsaid: (change: object) => void Object.assign(state, change, loadedBy(change)),
   };
   await away(down);
 
@@ -1408,7 +1459,7 @@ async function restarted(
     chat: w.chat,
     dir: w.dir,
     at: "",
-    state: { ...state, minute: state.minute + 1 },
+    state: { ...state, minute: state.minute + changed },
   });
   await next.retell();
   await next.rest();
@@ -1423,6 +1474,121 @@ const broke = (w: Awaited<ReturnType<typeof lab>>, turn: string, ...items: objec
   const at = `2027-01-01T02:${String(w.chat.length).padStart(2, "0")}:00Z`;
   w.unsaid({ status: "error", turn: "", due: "error", at });
 };
+
+// The cases of the review of 3821f7d2, and what has to hold past a rejoin.
+for (const place of places) {
+  const long = Array.from({ length: 200 }, (_, at) => tool(at));
+
+  for (const by of ["an update", "a whole list"] as const) {
+    test(`${place}: a closed row that lost its labels, told by ${by}, ends the reads that are out and in line`, async () => {
+      const w = await lab(place);
+      try {
+        const held = Promise.withResolvers<void>();
+        w.daemon.hold = held.promise;
+        for (let at = 1; at <= 5; at++) await w.turn(`t${at}`, peer, ...long, quiet);
+        await expect.poll(() => w.daemon.reads).toBe(4);
+
+        const gone = { status: "closed", unlabelled: true };
+        if (by === "an update") await w.now(gone);
+        else {
+          w.unsaid(gone);
+          await w.reboot();
+        }
+        held.resolve();
+        await w.rest();
+
+        expect(w.daemon.reads).toBe(4);
+      } finally {
+        await w.close();
+      }
+    });
+  }
+
+  test(`${place}: a first page that says closed or archived is the last page asked`, async () => {
+    for (const gone of [{ status: "closed" }, { archived: "2027-01-01T00:30:00Z" }]) {
+      const w = await lab(place);
+      try {
+        w.daemon.before = () => w.unsaid(gone);
+        await w.turn("t1", peer, ...long, quiet);
+        await expect.poll(w.pushes).toBe(1);
+        await w.rest();
+
+        expect([w.daemon.reads, w.waits()]).toEqual([1, true]);
+      } finally {
+        await w.close();
+      }
+    }
+  });
+
+  test(`${place}: a stored agent that idles or failed, not seen at work, is asked no page`, async () => {
+    const w = await lab(place);
+    try {
+      await w.turn("t1", peer, quiet);
+      await w.rest();
+      const before = w.daemon.reads;
+      // the daemon starts anew and loads no agent: the one at rest is marked unread
+      await w.reboot();
+      await w.now({ due: "finished", at: "2027-01-01T03:00:00.000Z" });
+      await w.rest();
+      await expect.poll(w.pushes).toBe(1);
+
+      // it failed, and the human reads that failure
+      await w.now({ status: "error", due: "error", at: "2027-01-01T04:00:00.000Z" });
+      await w.rest();
+      await w.read();
+      await w.rest();
+
+      expect([w.daemon.reads, w.waits()]).toEqual([before, false]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  for (const [name, ends] of [
+    ["with the finish time it had", { status: "closed" }],
+    ["with an error's mark", { status: "closed", due: "error", at: "2027-01-01T03:00:00.000Z" }],
+  ] as const) {
+    test(`${place}: a question no row showed, then a close ${name}: told once`, async () => {
+      const w = await lab(place);
+      try {
+        // an unread finish that read as quiet: its mark is down
+        await w.turn("t1", peer, quiet);
+        await w.rest();
+        expect([w.pushes(), w.waits()]).toEqual([0, false]);
+
+        w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
+        await w.now(ends);
+        await w.rest();
+        await expect.poll(w.pushes).toBe(1);
+        await w.retell();
+        await w.rest();
+
+        expect([w.pushes(), w.waits()]).toEqual([1, true]);
+      } finally {
+        await w.close();
+      }
+    });
+  }
+
+  test(`${place}: a question while away, then a rejoin during a quiet turn, is told`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+
+    const up = await restarted(w, place, (down) => {
+      w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
+      down.unsaid({ status: "idle", due: "finished", at: "2027-01-01T03:00:00.000Z" });
+      w.chat.push({ at: w.chat.length + 1, item: quiet, turn: "t3" });
+      down.unsaid({ status: "running", turn: "t3" });
+    });
+    await up.end();
+    await up.rest();
+
+    await expect.poll(up.pushes).toBe(1);
+    expect(up.waits()).toBe(true);
+    await up.close();
+  });
+}
 
 // The cases of the review of 896f2305: a failure moves the turn judged last past nothing the human was not told.
 for (const place of places) {
@@ -1451,7 +1617,7 @@ for (const place of places) {
       await aside(up, "t4");
       await up.rest();
       expect([up.pushes(), up.waits()]).toEqual([1, true]);
-      const again = await restarted(up, place, () => undefined);
+      const again = await restarted(up, place, () => undefined, 0);
       await aside(again, "t5");
       await again.rest();
       expect([again.pushes(), again.waits()]).toEqual([0, true]);
@@ -1494,30 +1660,11 @@ for (const place of places) {
     await aside(w, "t3");
     await w.rest();
     expect([w.pushes(), w.waits()]).toEqual([1, true]);
-    const up = await restarted(w, place, () => undefined);
+    const up = await restarted(w, place, () => undefined, 0);
     await aside(up, "t4");
     await up.rest();
     expect([up.pushes(), up.waits()]).toEqual([0, true]);
     await up.close();
-  });
-
-  test(`${place}: the turn judged last stays before an unread failure, and the human's read moves it on`, async () => {
-    const w = await lab(place);
-    const kept = () => JSON.parse(readFileSync(`${w.dir}/turn-ends.json`, "utf8"))[0];
-    await w.turn("t1", peer, quiet);
-    await w.rest();
-    broke(w, "t2", beat("t2"), asking);
-    await w.retell();
-    await expect.poll(() => kept().held?.turn).toBe("t2");
-    await aside(w, "t3");
-    await w.rest();
-    expect([kept().done, kept().held?.turn]).toEqual(["t1", "t3"]);
-
-    await w.read();
-    await expect.poll(() => kept().done).toBe("t3");
-
-    expect(kept().held).toBeUndefined();
-    await w.close();
   });
 
   test(`${place}: a mark raised again after a turn no row told of is not read from an old run`, async () => {
@@ -1630,8 +1777,9 @@ async function world(place: Place, seed: number, gaps = false) {
 
     return held.promise;
   };
+  const said: Said[] = [];
   const open = async (state: object) => {
-    const w = await lab(place, { chat, dir, at: "", state });
+    const w = await lab(place, { chat, dir, at: "", state, said });
     w.daemon.gate = gate;
 
     return w;
@@ -1656,6 +1804,54 @@ async function world(place: Place, seed: number, gaps = false) {
     loose: false,
     /** how often a quiet turn pushed */
     again: 0,
+    /** Named limit: a prompt took the daemon's mark off and the daemon then restarted mid-run. The agent it closed
+     *  looks like one the human read, so the mark is not asked of it; the push is. */
+    lost: false,
+    /** where in `said` the human last read */
+    from: 0,
+  };
+  /**
+   * The ends the app was told at rest without having seen their run since the last gap: each may be told by its row
+   * alone, once for its times of mark and change, also when it was quiet.
+   */
+  const unseen = () => {
+    let [seen, last, count] = [false, "", 0];
+    /** A gap hides the runs, a row at work shows one, and a closing ends what was shown. */
+    const shows = (one: Said) => {
+      if (one.gap) return false;
+      if (one.status === "running") return true;
+      return seen && one.status !== "closed";
+    };
+    /** Is this row at rest an end that only the row can tell? */
+    const alone = (one: Said, index: number) => {
+      if (one.gap || one.status === "running") return false;
+
+      const key = `${one.updated} ${one.at}`;
+      const news = index >= truth.from && !!one.due && key !== last && !seen;
+      last = key;
+      return news;
+    };
+    for (const [index, one] of said.entries()) {
+      seen = shows(one);
+      if (alone(one, index)) count += 1;
+    }
+
+    return count;
+  };
+  /**
+   * Named limit: an end that its row told leaves no turn judged. After a whole list the app can not say that nothing
+   * came since the human read it, so the next run is read back past it: one push and one mark too many, once.
+   */
+  const behind = () => {
+    const end = said.findIndex(
+      (one) => !one.gap && !!one.due && (one.status === "error" || one.status === "closed"),
+    );
+    const gap = said.findLastIndex((one) => one.gap);
+    return end >= 0 && gap > end && gap >= truth.from ? 1 : 0;
+  };
+  /** A gap or a close cuts the reads that are out: they are told. */
+  const cut = () => {
+    if (gates.length) Object.assign(truth, { calm: false, sound: false });
   };
   const old = { unheard: false };
   const pushes = () => truth.pushed + self.w.pushes();
@@ -1665,6 +1861,7 @@ async function world(place: Place, seed: number, gaps = false) {
   const question = () => {
     truth.asked = true;
     truth.calm = false;
+    truth.lost = false;
     truth.asks += 1;
   };
   /** A failed turn's line: the human has to hear of it as of a question. */
@@ -1673,6 +1870,7 @@ async function world(place: Place, seed: number, gaps = false) {
     truth.fails += 1;
     truth.asked = true;
     truth.calm = false;
+    truth.lost = false;
   };
   /** The daemon's mark for a failure: each is a new one, over an unread finish too. */
   const broken_ = () => ({ status: "error", turn: "", due: "error", at: stamp() });
@@ -1708,7 +1906,7 @@ async function world(place: Place, seed: number, gaps = false) {
     const turn = `t${++truth.turns}`;
     // a turn of its own is started by a job of its own, which its chat shows
     line(own ? { ...tool(0), name: "heartbeat", callId: `beat-${turn}` } : peer, turn);
-    const marked = { ...cleared(), ...(own ? {} : { due: "", at: "" }) };
+    const marked = { ...cleared(), archived: "", ...(own ? {} : { due: "", at: "" }) };
     old.unheard = !(await change({ status: "running", turn, ...marked }));
   };
   const fail = (asks_: boolean) => async () => {
@@ -1776,14 +1974,14 @@ async function world(place: Place, seed: number, gaps = false) {
     // read while the app was behind (a row or a read still out), it can show once more: one too many is fine
     const behind = truth.hidden || gates.length > 0;
     await self.w.rest();
-    if (!behind && truth.calm && pushes() > truth.read) truth.again += 1;
+    if (!behind && truth.calm && pushes() > truth.read + unseen()) truth.again += 1;
 
     await self.w.read();
     await self.w.rest();
 
     const calm = !behind && !truth.loose && self.w.has().status !== "running";
-    Object.assign(truth, { asked: false, read: pushes(), calm, hidden: false });
-    Object.assign(truth, { fails: 0, asks: 0, sound: calm });
+    Object.assign(truth, { asked: false, read: pushes(), calm, hidden: false, from: said.length });
+    Object.assign(truth, { fails: 0, asks: 0, sound: calm, lost: false });
   };
   /** The app stops and starts again; `away`: what the daemon does meanwhile. */
   const restart = async (away?: () => object) => {
@@ -1795,9 +1993,13 @@ async function world(place: Place, seed: number, gaps = false) {
     truth.pushed += self.w.pushes();
     await self.w.live.close();
     for (const held of gates.splice(0)) held.fail();
+    said.push({ gap: true });
     if (away) state = { ...state, ...away(), minute: state.minute + 1 };
+    const { status, due, at, minute: updated } = state;
+    said.push({ gap: false, status, due, updated, at });
 
-    self.w = await open(state);
+    // its labels are back with the app: a row without them is not of a lead or doer, and none would show
+    self.w = await open({ ...state, unlabelled: false });
     truth.hidden = false;
     // the first row after a start is the daemon's whole list: told again, so that it is judged
     if (away) await self.w.retell();
@@ -1835,6 +2037,35 @@ async function world(place: Place, seed: number, gaps = false) {
     ["restart", () => restart()],
   ];
 
+  /** A close cuts the reads that are out. */
+  const closes = (what: object) => () => {
+    cut();
+    return told(self.w.now(what));
+  };
+  const restarts = () => {
+    cut();
+    // the named limit: the agent the daemon closed mid-run, its mark taken by a prompt, looks read
+    if (self.w.has().status === "running" && !self.w.has().due) truth.lost = true;
+
+    return told(self.w.reboot());
+  };
+  /** What the daemon does to its agents by itself. */
+  const daemonMoves = (): Move[] => [
+    ...(self.w.has().status === "running"
+      ? []
+      : ([
+          ["the daemon closes it", closes({ status: "closed" })],
+          ["it is archived", closes({ archived: "2027-01-01T00:30:00Z" })],
+        ] as Move[])),
+    ["the daemon restarts", restarts],
+    ...(place === "home"
+      ? []
+      : ([
+          ["its labels go", () => told(self.w.now({ unlabelled: true }))],
+          ["its labels come back", () => told(self.w.now({ unlabelled: false }))],
+        ] as Move[])),
+  ];
+
   const moves = (): Move[] => {
     if (gaps) return gapMoves();
 
@@ -1862,10 +2093,21 @@ async function world(place: Place, seed: number, gaps = false) {
       : [];
     const readMoves: Move[] = due ? [["read elsewhere", read]] : [];
     const listMoves: Move[] =
-      place === "home" ? [] : [["the list again", () => told(self.w.relist(0))]];
+      place === "home"
+        ? []
+        : [
+            [
+              "the list again",
+              () => {
+                cut();
+                return told(self.w.relist(0));
+              },
+            ],
+          ];
 
     return [
       ...turnMoves,
+      ...daemonMoves(),
       ...reads,
       ...readMoves,
       ...listMoves,
@@ -1877,6 +2119,7 @@ async function world(place: Place, seed: number, gaps = false) {
 
   /** The last row has come and every read is answered. */
   const rest = async () => {
+    if (self.w.has().unlabelled) await self.w.now({ unlabelled: false });
     await self.w.retell();
     for (let turns = 0; turns < 20; turns++) {
       for (const held of gates.splice(0)) {
@@ -1895,21 +2138,27 @@ async function world(place: Place, seed: number, gaps = false) {
     const twice = () => truth.sound && !truth.asks && truth.fails > 0;
 
     if (repeated()) return "a quiet turn pushed again";
-    return twice() && pushes() - truth.read > truth.fails ? "a failure pushed twice" : "";
+    return twice() && pushes() - truth.read > truth.fails + unseen()
+      ? "a failure pushed twice"
+      : "";
+  };
+  /** A question or failure the human has not read: its mark, unless the named limit took it, and its push. */
+  const unread = () => {
+    if (!self.w.waits() && !truth.lost) return "a question the human has not read has no mark";
+    return pushes() > truth.read ? "" : "a question the human has not read got no push";
+  };
+  const quietOnly = () => {
+    const past = behind();
+    if (self.w.waits() && !unseen() && !past) return "only quiet turns, and a mark";
+    return pushes() <= truth.read + unseen() + past ? "" : "only quiet turns, and a push";
   };
   /** What the rule asks of the mark and the pushes once all is read and the agent rests. */
   const broken = () => {
     const many = tooMany();
 
     if (many) return many;
-    if (truth.asked) {
-      if (!self.w.waits()) return "a question the human has not read has no mark";
-      return pushes() > truth.read ? "" : "a question the human has not read got no push";
-    }
-    if (!truth.calm) return "";
-
-    if (self.w.waits()) return "only quiet turns, and a mark";
-    return pushes() === truth.read ? "" : "only quiet turns, and a push";
+    if (truth.asked) return unread();
+    return truth.calm ? quietOnly() : "";
   };
 
   return {
@@ -2018,26 +2267,28 @@ for (const place of places) {
     }
   });
 
-  test(`${place}: a closed agent's end that no row showed running is told once; a quiet one closed later is not`, async () => {
+  test(`${place}: a closed agent's end that no row showed running is told once per change`, async () => {
     const w = await lab(place);
     try {
       await w.turn("t1", peer, quiet);
       await w.rest();
       const before = w.daemon.reads;
 
-      // closed after its quiet turn was read: nothing can read the change, so its mark shows, with no push
+      // closed after its quiet turn was read: an unseen turn may have come with the close, so its row tells it
       await w.now({ status: "closed" });
       await w.rest();
-      expect([w.pushes(), w.waits(), w.daemon.reads]).toEqual([0, true, before]);
+      await expect.poll(w.pushes).toBe(1);
+      expect([w.waits(), w.daemon.reads]).toEqual([true, before]);
 
       w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
       await w.now({ due: "finished", at: "2027-01-01T03:00:00.000Z" });
       await w.rest();
-      await expect.poll(w.pushes).toBe(1);
+      await expect.poll(w.pushes).toBe(2);
 
-      await w.now({});
+      // the same row again says nothing new
+      await w.retell();
       await w.rest();
-      expect([w.pushes(), w.waits(), w.daemon.reads]).toEqual([1, true, before]);
+      expect([w.pushes(), w.waits(), w.daemon.reads]).toEqual([2, true, before]);
     } finally {
       await w.close();
     }

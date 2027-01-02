@@ -992,8 +992,8 @@ paseo.terminals.pastedText exits{none,text} faults{} reads{} writes{} calls{} us
 paseo.terminals.pcKey exits{browser,copy,none,send,xterm} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if if if(?:) if ?:} own{7} depth{2} reach{0} weight{7}
 paseo.terminals.routeKey exits{browser,copy,none,send,xterm} faults{} reads{} writes{} calls{paseo.terminals.heldKey,paseo.terminals.macKey,paseo.terminals.pcKey} uses{} needs{} tables{} tree{|| if(paseo.terminals.heldKey) ?:(paseo.terminals.macKey paseo.terminals.pcKey)} own{3} depth{4} reach{7} weight{86}
 paseo.terminals.type exits{failed,sent} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{} calls{paseo.bridge.api/terminal.input,paseo.terminals.host} uses{} needs{?,await} tables{} tree{paseo.bridge.api/terminal.input paseo.terminals.host} own{0} depth{1} reach{2} weight{3}
-paseo.turnEnds.judge exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{|| if fn(|| &&) fn fn(&&(||)) fn(&& ||) fn(&& || &&) fn(if(|| ?:) ?:) fn(&& || &&) fn(if(?:) if(?:) ?:) fn(?:) if ?:} own{38} depth{3} reach{0} weight{38}
-paseo.turnEnds.run exits{value} faults{} reads{} writes{} calls{} uses{paseo.chat.quiet.rules} needs{@getpaseo/protocol,state} tables{} tree{fn(||(.some)) fn(?:) || if fn(.findLast if &&) if fn(.findIndex && ?:) fn(if ?:) fn(if .findLastIndex if .some || && ?:(??)) fn(if .some if &&(.some)) && if fn(||) if fn(.some(&&)) ?:} own{35} depth{2} reach{0} weight{35}
+paseo.turnEnds.judge exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{|| if fn(||) fn fn(?:) fn(&& || &&) fn(fn(&&) if fn(&&) if(?:) ?:) fn(&&(&&)) fn(&& if ?:) ?:} own{27} depth{3} reach{0} weight{27}
+paseo.turnEnds.run exits{value} faults{} reads{} writes{} calls{} uses{paseo.chat.quiet.rules} needs{@getpaseo/protocol,state} tables{} tree{fn(||(.some)) fn(?:) || if fn(.findLast if &&) if fn(.findIndex && ?:) fn(if ?:) fn(if if .findLastIndex if .some || && ?:(??)) fn(if .some if &&(.some)) && if fn(||) if fn(.some(&&)) ?:} own{37} depth{2} reach{0} weight{37}
 paseo.turnEnds.shows exits{value} faults{} reads{} writes{} calls{} uses{} needs{} tables{} tree{if fn(&& ||) && || &&(?:)} own{7} depth{1} reach{0} weight{7}
 paseo.turnEnds.step exits{value} faults{} reads{} writes{} calls{} uses{} needs{@getpaseo/protocol} tables{} tree{?? ?? ?? && fn(?:) fn(?: ?:(??))} own{7} depth{2} reach{0} weight{7}
 push.device.disable exits{none,off} faults{decode,encode,failed,invalid,link,missing,refused} reads{} writes{push.state.set} calls{push.api/push.unsubscribe} uses{push.device} needs{await,given} tables{} tree{if push.api/push.unsubscribe} own{1} depth{1} reach{1} weight{1}
@@ -1714,4 +1714,4 @@ copy if(paseo.bridge.api/accounts.github.stop .catch) accounts.github.sign.ask a
 outside . files{1} lines{244}
 outside preview files{2} lines{48}
 outside scripts files{22} lines{4305}
-outside tests files{358} lines{106665}
+outside tests files{358} lines{106863}

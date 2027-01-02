@@ -13,6 +13,11 @@ import { quietRules } from "./quiet";
 // and does not show its agent as waiting on them. Paseo says that a turn ended, not how it reads. So the server reads
 // the lines of each run that ends and asks the chat's own rule (quietRules). Quiet is what that rule folds, and nothing
 // else is: a run that fails, asks, or cannot be read in time is told as before.
+//
+// Above all: nothing here makes Paseo start, resume or create an agent. A page is asked only of an agent that the app
+// saw at work since the last whole list of its server, and that nothing since has called closed or archived. Every
+// other end is told by its row. Checked against the Paseo 0.22.3 server: such an agent is loaded, or its history is
+// stored and read without a resume. Check that again when Paseo is updated.
 
 /** What the end of a run decides on its agent's row. */
 type Marks = Pick<Agent, "attention" | "told">;
@@ -31,13 +36,14 @@ const run = z.object({ first: z.string(), last: z.string() });
 
 type Run = z.infer<typeof run>;
 
-/** What one read judges: the run, if a row told of one, and the last turn that was judged before it, if one was. */
-type Turns = Partial<Run> & { after?: string };
+/** What one read judges: the run, if a row told of one, and the last turn that was judged before it, if one was.
+ *  `fresh`: the human read up to the run, so it starts at the run's own first line. */
+type Turns = Partial<Run> & { after?: string; fresh?: boolean };
 
 /** A read's row and what it saw: `row`, when the daemon had last changed the agent as that row said. `turn`: the
  *  chat's newest one, which is judged from then on; none when the page shows a later state than the row, as it may
- *  hold turns that ended since. `only`: nothing else is asked of the read. */
-type Saw = { row: string; turn?: string; only?: boolean };
+ *  hold turns that ended since. */
+type Saw = { row: string; turn?: string };
 
 const kept = z.object({
   server: z.string(),
@@ -59,27 +65,31 @@ const kept = z.object({
   run: z.optional(run),
   /** the newest turn a read covered; it never comes from `run` */
   done: z.optional(z.string()),
-  /** when the daemon had last changed the agent, as the row was that `done` is from */
-  covered: z.optional(z.string()),
-  /** an unread end that its row alone told, as a failure: `at`, the time of its mark, as it is told once; `turn`, the
-   *  newest one judged or told since. The next read starts after that one; `done` stays before the end until the
-   *  human reads the mark (`read`). */
-  held: z.optional(
-    z.object({ at: z.string(), turn: z.optional(z.string()), read: z.optional(z.boolean()) }),
-  ),
+  /** the change and mark times of the row that was last judged or told */
+  asked: z.optional(z.string()),
 });
 
 const keptAll = z.array(kept);
 
 /** What a mark counts while the app runs. `reads`: the reads that are out or wait. `told`: as its row has it; 0:
  *  none. `text`: as last kept. `ends`: how many runs ended. `lists`: how many whole lists came, each with rows
- *  missed before it maybe. `looks`: how often the human read the mark. `asked`: the change and mark times of the
- *  row that the last read began with. `bound`: which read `done` is from, in the order they began. */
-const counts = { reads: 0, told: 0, text: "", ends: 0, lists: 0, looks: 0, asked: "", bound: 0 };
+ *  missed before it maybe. `looks`: how often the human read the mark. `bound`: which read `done` is from, in the
+ *  order they began. `worked`: the agent was seen at work since the last whole list, and no row or page since has
+ *  called it closed or archived. `fresh`: the human has read the mark, and no end or whole list came since: the next
+ *  run's own first line starts its read. */
+const counts = {
+  reads: 0,
+  told: 0,
+  text: "",
+  ends: 0,
+  lists: 0,
+  looks: 0,
+  bound: 0,
+  worked: false,
+  fresh: false,
+};
 
-/** `noting`: the read that notes what ended with no word asked, while it is out. */
-type Mark = z.infer<typeof kept> &
-  typeof counts & { raw?: Raw; came?: Came; shown?: boolean; noting?: Promise<unknown> };
+type Mark = z.infer<typeof kept> & typeof counts & { raw?: Raw; came?: Came; shown?: boolean };
 
 /** The reads of one server: how many are out, and the ends that wait for a place. */
 type Queue = { out: number; next: ((go: boolean) => void)[] };
@@ -143,6 +153,7 @@ export const quietRun = operation({
     /** From the end of the turn judged before: a line between has no turn of its own, and can ask. While no turn is
      *  judged, nothing else says where the unread part starts. */
     const start = () => {
+      if (turns.fresh) return first(turns.first);
       if (!turns.after) return mine();
 
       const done = lines.findLastIndex((line) => line.turn === turns.after);
@@ -204,8 +215,8 @@ const rowStep = operation({
 });
 
 /**
- * How a row at rest is judged. `told`: it is for the human as it is. `read`: its run says. `cover`: nothing is to
- * be told, and what ended is only noted as judged. `none`: nothing to judge. `ended`: a run ended with it.
+ * How a row at rest is judged. `told`: it is for the human as it is. `read`: its run says. `none`: nothing to
+ * judge. `ended`: a run ended with it.
  */
 const rowJudge = operation({
   label: "paseo.turnEnds.judge",
@@ -215,38 +226,32 @@ const rowJudge = operation({
     const raw = mark.raw;
     if (!raw || mark.busy) return "none";
 
-    const plain = () =>
-      agent.status !== "idle" || !!agent.pendingPermissions?.length || (raw.due && !raw.finished);
+    const asks = () => !!agent.pendingPermissions?.length || agent.attentionReason === "permission";
     const asked = () => mark.asked === `${raw.updated} ${raw.at}`;
-    /** No mark: the human read all there was. A change since the turn judged last may hold turns no row told of, and
-     *  what an unread end held back is still to be noted. */
-    const changed = () => !!(mark.done || mark.asked) && mark.covered !== raw.updated;
-    const unseen = () => !asked() && (!!mark.held || changed());
+    /** Each failure has its own mark time: a later change of a failed agent says nothing new. */
+    const told = () => (agent.status === "error" ? !!mark.asked?.endsWith(` ${raw.at}`) : asked());
     // A row at rest that no read has called quiet, with no end of it seen: a question may have come with it.
     const open = () => {
       const proven = mark.quiet === raw.at && mark.seen === raw.updated;
       return (!mark.up || mark.again) && !proven && !asked();
     };
-    /** A failure is not read: unread it is told, once for the time of its mark; read, what it ended is noted. */
-    const broken = () => {
-      if (!raw.due) return ended || unseen() ? "cover" : "none";
-      return mark.held?.at === raw.at ? "none" : "told";
-    };
-    /** A closed agent's end that no row showed as a run: it can not be read, so its row tells it, once. */
-    const unheard = () =>
-      agent.status === "closed" &&
-      raw.due &&
-      raw.finished &&
-      (!mark.up || mark.again) &&
-      mark.quiet !== raw.at &&
-      !mark.asked?.endsWith(` ${raw.at}`);
+    /** An unread end or error that no run showed. Only an agent seen at work is read for it; else its row tells it,
+     *  once for the times of its mark and change. While a read is out it waits: the read's end judges the row
+     *  again, from the boundary the read left. */
     const later = () => {
-      if (plain()) return unheard() ? "told" : "none";
-      if (!raw.due) return unseen() ? "cover" : "none";
-      return open() ? "read" : "none";
+      const news = () => raw.due && !asks() && !mark.reads;
+      if (!news()) return "none";
+
+      const readFirst = () => mark.worked && agent.status === "idle" && raw.finished;
+      if (readFirst()) return open() ? "read" : "none";
+      return told() ? "none" : "told";
     };
-    const end = () => (plain() ? "told" : "read");
-    if (agent.status === "error") return broken();
+    const readable = () => agent.status === "idle" && !asks() && !(raw.due && !raw.finished);
+    /** A failure or a closing that is read already says nothing new. */
+    const end = () => {
+      if (agent.status !== "idle" && !raw.due) return "none";
+      return readable() ? "read" : "told";
+    };
     return ended ? end() : later();
   },
 });
@@ -285,8 +290,6 @@ export const turnEnds = resource({
   factory: async (d, { closing, clock }) => {
     const { run, step, judged, shows, stateFile, stateWrite, textOf, jsonOf } = d;
     const marks = new Map<string, Mark>();
-    // the linked hosts that are not watched now: nothing says which of their agents closed
-    const away = new Set<string>();
     const queues = new Map<string, Queue>();
     const disk = { text: "", writes: Promise.resolve() };
     // one count for all agents: one that left and came back never counts down; `reads`: how many began
@@ -300,7 +303,9 @@ export const turnEnds = resource({
         disk.text = await textOf.run({ input: file }).catch(() => "");
         const read = keptAll.safeParse(jsonOf.run({ input: disk.text }));
         for (const one of read.success ? read.data : []) {
-          marks.set(`${one.server} ${one.agent}`, { ...one, ...counts });
+          // one whose read was out as the app stopped got no word: it is told by its next row
+          const asked = one.owed ? "" : one.asked;
+          marks.set(`${one.server} ${one.agent}`, { ...one, ...counts, asked });
         }
       },
 
@@ -332,18 +337,27 @@ export const turnEnds = resource({
           quiet: "",
           seen: "",
           owed: false,
-          covered: now.raw.updated,
-          // one that had failed before the app knew the agent was told as it failed: not again
-          held: now.raw.due && entry.agent.status === "error" ? { at: now.raw.at } : undefined,
+          // what the agent ended before the app knew it was told as it ended: not again
+          asked: `${now.raw.updated} ${now.raw.at}`,
         };
         const mark: Mark = was ?? { ...fresh, ...counts, busy: now.busy, run: now.run };
         marks.set(key, mark);
+        /** A row's word on whether its agent is loaded: seen at work stands until a row calls it closed or archived. */
+        const works = () => {
+          const shut = entry.agent.status === "closed" || !!entry.agent.archivedAt;
+          mark.worked = !shut && (mark.worked || now.busy);
+          // an unread end on a row at work came after what the human read, maybe with no row of its own
+          if (now.busy && now.raw.due && entry.agent.attentionReason !== "permission") {
+            mark.fresh = false;
+          }
+        };
+        works();
 
         /** Whether a run ended with this row; the first row after a start also for one that was read then. */
         const over = () => {
           const ran = mark.busy && !now.busy;
           // what the human read while the app was down needs no word
-          return mark.raw ? ran : now.raw.due && (ran || mark.owed);
+          return mark.raw ? ran : now.raw.due && ran;
         };
         const ended = over();
         if (ended) mark.ends += 1;
@@ -352,12 +366,13 @@ export const turnEnds = resource({
          *  work a new turn may have taken it down, so it stands. */
         const gone = () => {
           mark.again = mark.up;
+          // read by the human: at rest, or as they took an unread mark off a working agent
+          mark.fresh ||= !now.busy || mark.up;
           if (now.busy) return;
 
           mark.up = false;
           mark.again = false;
           mark.looks += 1;
-          if (mark.held) mark.held = { ...mark.held, read: true };
         };
         if (was && !now.raw.due) gone();
 
@@ -375,23 +390,15 @@ export const turnEnds = resource({
         const how = judged.run({ input: { mark, entry: came.entry, ended } });
         if (how === "none") return;
 
-        const read = how === "read";
         const run = mark.run;
         // its end is judged now: a later row at rest does not use it
         mark.run = undefined;
-        if (how === "told") self.rowTold(mark, raw);
-
         mark.asked = `${raw.updated} ${raw.at}`;
-        mark.reads += 1;
-        mark.owed ||= read;
-        const looked = self.look(mark, came, run, raw, read);
-        if (!read) mark.noting = looked;
-      },
+        if (how === "told") return self.tell(mark, mark.looks);
 
-      /** An end its row alone tells, with no line judged. Unread, the boundary stays before it. */
-      rowTold: (mark: Mark, raw: Raw) => {
-        self.tell(mark, mark.looks);
-        if (raw.due) mark.held = { at: raw.at, turn: mark.held?.turn };
+        mark.reads += 1;
+        mark.owed = true;
+        void self.look(mark, came, run, raw);
       },
 
       /** An end that is for the human. It stays unread unless they read the mark since; then it says nothing of the
@@ -405,18 +412,14 @@ export const turnEnds = resource({
         if (mark.busy || mark.raw?.due) mark.up = true;
       },
 
-      /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. Not `asked`:
-       *  it only notes what ended. */
-      look: async (mark: Mark, came: Came, run: Run | undefined, raw: Raw, asked: boolean) => {
+      /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. */
+      look: async (mark: Mark, came: Came, run: Run | undefined, raw: Raw) => {
         const { ends, lists, looks } = mark;
-        const saw: Saw = { row: raw.updated, only: !asked };
+        const saw: Saw = { row: raw.updated };
         const began = { order: 0 };
-        const noted = asked ? mark.noting : undefined;
-        // what the human read is noted first: a verdict that reads from before it would tell them that again
         const turns = async (): Promise<Turns> => {
-          await noted;
           began.order = count.reads += 1;
-          return { ...run, after: mark.held?.turn ?? mark.done };
+          return { ...run, after: mark.done, fresh: mark.fresh && !!run };
         };
         const quiet = await self.timed(came, turns, saw).catch(() => false);
         // an agent that left the list says nothing any more, also when one of its id is listed again
@@ -430,34 +433,28 @@ export const turnEnds = resource({
           if (!saw.turn || began.order < mark.bound) return;
 
           mark.bound = began.order;
-          // until the human reads the mark, an end told by its row alone keeps the boundary before it
-          if (mark.held && !mark.held.read) {
-            mark.held = { at: mark.held.at, turn: saw.turn };
-            return;
-          }
-          mark.held = undefined;
           mark.done = saw.turn;
-          mark.covered = raw.updated;
+          mark.fresh = false;
         };
         /** What the last run's read leaves: a quiet one takes its mark's time, if the row is still the same. One of
          *  an older end, or from before a whole list came, says nothing. */
         const judgedRun = () => {
           if (mark.ends !== ends || mark.lists !== lists) return;
-          if (!quiet) return cover();
+          // the turns judged stay judged, whatever the row says by now
+          cover();
+          if (!quiet) return;
 
           mark.quiet = raw.at;
           if (mark.busy || mark.raw?.updated !== raw.updated) return;
 
           mark.seen = raw.updated;
-          cover();
         };
-        /** A verdict was asked for: it is told, and noted. */
-        const verdict = () => {
-          if (!quiet) self.tell(mark, looks);
-          judgedRun();
-        };
-        if (asked) verdict();
-        else cover();
+        if (!quiet) {
+          self.tell(mark, looks);
+          // it told the mark's end, also when a row changed the agent meanwhile
+          if (mark.raw?.at === raw.at) mark.asked = `${mark.raw.updated} ${raw.at}`;
+        }
+        judgedRun();
 
         // a row that changed meanwhile is judged for itself
         self.judge(mark, false);
@@ -488,9 +485,9 @@ export const turnEnds = resource({
         const turns = await from();
 
         const stop = { over: false };
-        // no further page is asked for once the end was told, nor of an agent that closed or left
+        // no further page is asked for once the end was told, nor of an agent that may not be loaded
         const read: ReadPage = (limit, before) =>
-          stop.over || self.asleep(came)
+          stop.over || !self.loaded(came)
             ? Promise.reject(new Error("Not read"))
             : came.read(limit, before);
         const reading = self.read({ ...came, read }, turns, saw).catch(() => false);
@@ -504,14 +501,8 @@ export const turnEnds = resource({
         return Promise.race([reading, late]);
       },
 
-      /**
-       * Whether no page may be asked of the agent: closed or archived by its newest row, gone from the list, or on a
-       * host not watched now. Paseo could start it by a read.
-       */
-      asleep: ({ server, entry }: Came) => {
-        const row = marks.get(`${server} ${entry.agent.id}`)?.came?.entry.agent;
-        return away.has(server) || !row || row.status === "closed" || !!row.archivedAt;
-      },
+      /** Whether Paseo surely has the agent loaded, so that a page of it starts nothing. One that left has no mark. */
+      loaded: ({ server, entry }: Came) => !!marks.get(`${server} ${entry.agent.id}`)?.worked,
 
       /** A place among a server's reads, now or when one is free; false after too long a wait. */
       place: (server: string) => {
@@ -543,7 +534,8 @@ export const turnEnds = resource({
       },
 
       /** The run's lines, from its end back, until they say how it reads. */
-      read: async ({ entry, read }: Came, turns: Turns, saw: Saw) => {
+      read: async (came: Came, turns: Turns, saw: Saw) => {
+        const { entry, read } = came;
         const lines: Line[] = [];
         const at: { before?: TimelineCursor; epoch?: string } = {};
         /** Keeps, of the first page, the newest turn, if the page is of the row's own state: it ran no turn then. */
@@ -554,11 +546,14 @@ export const turnEnds = resource({
           saw.turn = agent?.updatedAt === saw.row ? newest : undefined;
         };
 
-        /** Nothing more to read: only the turn was asked for, or a rewind came between two pages, which are not of
-         *  one chat any more. */
+        /** Nothing more to read: a rewind came between two pages, which are not of one chat any more. */
         const done = (page: TimelinePage) => {
           see(page);
-          return saw.only || page.epoch !== at.epoch;
+          // the page in hand is still judged; none is asked after it
+          if (page.agent?.status === "closed" || page.agent?.archivedAt) {
+            self.shut(came.server, entry.agent.id);
+          }
+          return page.epoch !== at.epoch;
         };
         for (let pages = 0; pages < PAGES; pages++) {
           const page = await read(pages ? PAGE : FIRST, at.before);
@@ -584,23 +579,36 @@ export const turnEnds = resource({
         return false;
       },
 
+      /** No page of the agent is asked until it is seen at work again. */
+      shut: (server: string, id: string) => {
+        const mark = marks.get(`${server} ${id}`);
+        if (mark) mark.worked = false;
+      },
+
+      /** A row of one that is nobody's lead or doer now: its mark stays as it was, and its closing stops the reads. */
+      unkept: (server: string, agent: Entry["agent"]) => {
+        if (agent.status === "closed" || agent.archivedAt) self.shut(server, agent.id);
+      },
+
       /** The agents a server lists now: a mark of one that left goes. */
       only: (server: string, ids: ReadonlySet<string>) => {
-        away.delete(server);
         for (const [key, one] of marks) {
           if (one.server !== server) continue;
           // A whole list comes as a watch begins, so rows may have been missed before it: a read that is out
-          // says nothing of quiet, and the row that comes is judged again.
+          // says nothing of quiet, no agent is known to be loaded, and none to be read up to its next run.
           if (ids.has(one.agent)) {
             one.lists += 1;
-            one.asked = "";
+            one.worked = false;
+            one.fresh = false;
           } else marks.delete(key);
         }
         self.save();
       },
 
-      /** A linked host is not watched: none of its agents is read until its whole list comes again. */
-      away: (server: string) => void away.add(server),
+      /** A linked host is not watched: none of its agents is known to be loaded until it is seen at work again. */
+      away: (server: string) => {
+        for (const one of marks.values()) if (one.server === server) one.worked = false;
+      },
 
       forget: (server: string, agent: string) => {
         marks.delete(`${server} ${agent}`);
