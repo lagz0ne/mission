@@ -373,3 +373,31 @@ test("the checkout's doer start refuses in the words it had: a far lead, an agen
     ]);
   } finally { p.done(); }
 });
+
+/** the daemon beside gives no answer to its n-th workspaces read of the command, once */
+const deafAt = (b: ReturnType<typeof beside>, n: number): NonNullable<Open> => (async (...a: Parameters<NonNullable<Open>>) => {
+  const got = await b.open(...a);
+  if (a[0].paseoHome !== b.other) return got;
+  let read = 0;
+  const spaces = got.port.workspaces;
+  return { ...got, port: { ...got.port, workspaces: async (view: Parameters<PaseoPort["workspaces"]>[0]) => {
+    if (++read === n) throw Object.assign(new Error("No response to fetch_workspaces_request after 60000ms"), { code: "DAEMON_REQUEST_TIMEOUT" });
+    return spaces(view);
+  } } };
+}) as NonNullable<Open>;
+
+// the reads up to the pick of an account: a failed one read as "no workspace" picks by the home's usage and runs on the owner
+for (const [name, argv, roles, reads] of [
+  ["doer start with a row of roleStarts", START_DOER, ways, [1, 2, 3]],
+  ["doer start with no row", START_DOER, { rotation, lead: "claude/claude-opus-5-6" }, [1, 2]],
+  ["start", ["start", "p/a"], ways, [1]],
+] as const) test("a workspaces read with no answer refuses " + name + " where its account is picked, and nothing is made", async () => {
+  for (const n of reads) {
+    const w = world(roles), b = beside(w);
+    const env = { HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json"), MISSION_SOCKET: "off", PASEO_HOME: join(w.dir, "paseo"), ...b.env };
+    if (argv[0] === "doer") expect((await checkout(env, ["start", "p/a"], b.open)).isError).toBe(false);
+    const before = b.runs();
+    const r = await checkout(env, [...argv], deafAt(b, n));
+    expect([n, r.isError, r.text.includes("not started: the daemon's config does not read: try again in a minute"), b.runs()]).toEqual([n, true, true, before]);
+  }
+});

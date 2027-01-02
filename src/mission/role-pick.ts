@@ -51,7 +51,7 @@ export const rolePick = operation({
       const cap = c.doerModes ?? DOER_MODES;
       // a doer's mode is resolved only after the daemon's config answered, in the time any start gives it. A lead or a reviewer
       // is refused there (shared/start-gate.ts), so nothing is asked for it
-      const here = workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => port) : port;
+      const here = workspace && port.workspacePort ? await port.workspacePort(workspace).catch(unlessSilent(port)) : port;
       const bases = role === "doer" ? await configAnswer(here) : undefined, known = bases ? { providerBases: async () => bases } : port;
       const own = role === "doer" ? await doerWords(c, assigned, { effort: given?.effort ?? row?.effort, mode: given?.mode ?? row?.mode }, known, input.home).catch(() => undefined) : undefined;
       const thinking = given?.effort ?? row?.effort ?? own?.thinking ?? c.thinking;
@@ -63,9 +63,9 @@ export const rolePick = operation({
     const asked = { model: row.model, ...(row.mode ? { mode: row.mode } : {}) };
     const slash = row.model.indexOf("/"), login = row.model.slice(0, slash), model = row.model.slice(slash + 1);
     const target = input.server && input.server !== "home" && port.host ? await port.host(input.server).catch(() => null)
-      : workspace && port.workspacePort ? await port.workspacePort(workspace).catch(() => null) : port;
+      : workspace && port.workspacePort ? await port.workspacePort(workspace).catch(unlessSilent(null)) : port;
     if (!target) return { why: "Cannot read the workspace's logins" + fallback, row: asked };
-    const on = input.server ?? (workspace && port.workspaceHost ? await port.workspaceHost(workspace).catch(() => "") : "home");
+    const on = input.server ?? (workspace && port.workspaceHost ? await port.workspaceHost(workspace).catch(unlessSilent("")) : "home");
     // with rotation a read with no answer stops the start, as this pick changes account (src/mission/answer.ts)
     const or = c.rotation ? unlessSilent : orElse, usageOr = input.late ? orElse : or;
     const unread = (e: unknown) => { if (noAnswer(e)) input.usageHeard?.(false); return usageOr(null)(e); };
@@ -95,7 +95,7 @@ export const rolePick = operation({
     const cap = c.doerModes ?? DOER_MODES;
     let why = login + " is unavailable";
     // A workspace on a linked daemon has a path on that daemon.
-    const cwd = workspace ? (await target.workspaces("all").catch(() => [])).find(w => w.id === workspace)?.dir ?? input.dir : input.dir;
+    const cwd = workspace ? (await target.workspaces("all").catch(unlessSilent([]))).find(w => w.id === workspace)?.dir ?? input.dir : input.dir;
     for (const id of ids) {
       if (!have.includes(id) || Object.hasOwn(c.doerOnly ?? {}, id)) continue;
       if (id !== login && c.rotationStrategy?.fallback === "same-family-only" && (!family || providerFamily(id, bases) !== family)) continue;

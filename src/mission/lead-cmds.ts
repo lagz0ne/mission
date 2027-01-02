@@ -283,7 +283,7 @@ export const firstAsk = operation({
     const c = d.cfg, named = m.s === "reporter" || c.roleLocks?.model ? "" : rowModel(rowsNow(c, (path) => d.host.get().read(path, true)) ?? c, `${m.p}/${m.s}`, "lead");
     if (isLayer(named)) throw new Die(onlyAssigned(providerOf(named), "lead"));
     const P = await d.paseo.get().open();
-    const at = d.wsFind.run({ input: { W: await d.spacesHere.run({ input: { P, W: await P.workspaces("all").catch(() => []) } }), m } });
+    const at = d.wsFind.run({ input: { W: await d.spacesHere.run({ input: { P, W: await P.workspaces("all").catch(unlessSilent([])) } }), m } });
     const D = at !== "" && P.workspacePort ? await P.workspacePort(at).catch(() => P) : P;
     return { at, bases: await configAnswer(D) };
   },
