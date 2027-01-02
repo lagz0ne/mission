@@ -1,9 +1,10 @@
-// The kind of a check (src/mission/ledger.ts pkind): Python's own unittest counts as behavior only when a command runs it.
-// Pure: no check is run here.
+// The kind of a check (src/mission/ledger.ts pkind): Python's own unittest, and the script "test" of another folder or
+// workspace (in both cores), count as behavior only when a command runs them. Pure: no check is run here.
 import { afterAll, expect, test } from "bun:test";
 
 import { createScope } from "@tinkered/core";
 
+import { pkind as corePkind } from "../../server/core/ledger.ts";
 import { lstate, pkind } from "../../src/mission/ledger.ts";
 
 const scope = createScope();
@@ -34,6 +35,25 @@ test("a word in quotes, a search, a print, a read or python -c stays a proxy", a
     "python3 \"helper.py\" test_scan.py", "echo hello \\| python3 -m unittest", "python3 --version test_scan.py", "python3 -V test_a.py", "python3 -h test_a.py",
     "python3 \"-c\" test_a.py", "python3 -m \"unittest\"", "echo ok # ; python3 -m unittest", "echo \\n python3 -m unittest", "python3 --\"version\" test_a.py", "cat <<'EOF'\npython3 -m unittest\nEOF", "echo \"note\\\n; python3 -m unittest ;\"", "python3 -- -m unittest", "docker run --help img python3 -m unittest", "python3 -m unittest --help", "python3 tests/test_scan.py --help", "cat <<'EOF'\n    EOF\npython3 -m unittest\nEOF"];
   expect(await kinds(not)).toEqual(not.map((c) => `proxy ${c}`));
+});
+
+const ELSEWHERE = ["bun run --cwd apps/app test", "bun --cwd apps/app test", "bun --cwd=apps/app run test", "bun run --filter app test",
+  "bun --filter=web run test", "bun run --filter '*' test", "npm --prefix web test", "npm --prefix=web run test", "npm -C web test", "pnpm --prefix web test",
+  "pnpm -C web run test", "bun run --cwd \"apps/my app\" test", "cd x && CI=1 timeout 60 bun run --silent --cwd a test -- --bail",
+  "podman run --rm img bun run --cwd a test"];
+const NOT_ELSEWHERE = ["bun run --cwd apps/app build", "bun run --cwd apps/app test:unit", "npm --prefix web run lint", "pnpm -C web install test",
+  "bun run --cwd test build", "bun run --cwd a test --help", "bun --help run --cwd a test", "npm -C web test -- -h", "echo bun run --cwd apps/app test",
+  "echo \"bun --cwd a test\"", "grep -n 'bun run --cwd a test' ci.sh", "bun run --cwd a \"test\"", "bun run --cwd a --unknown v test",
+  "make --prefix a test", "test -f apps/app/test", "ls --cwd a test"];
+
+test("the script test of another folder or workspace counts as behavior, in both cores", async () => {
+  expect(await kinds(ELSEWHERE)).toEqual(ELSEWHERE.map((c) => `behavior ${c}`));
+  expect(ELSEWHERE.map((c) => `${corePkind(c)} ${c}`)).toEqual(ELSEWHERE.map((c) => `behavior ${c}`));
+});
+
+test("a script of another name there, --help and a quoted word stay a proxy, in both cores", async () => {
+  expect(await kinds(NOT_ELSEWHERE)).toEqual(NOT_ELSEWHERE.map((c) => `proxy ${c}`));
+  expect(NOT_ELSEWHERE.map((c) => `${corePkind(c)} ${c}`)).toEqual(NOT_ELSEWHERE.map((c) => `proxy ${c}`));
 });
 
 test("a stored result keeps its stored proof; the check of the stream reads as its kind is now", async () => {

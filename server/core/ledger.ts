@@ -1,5 +1,6 @@
 // The ledger: one append-only JSONL file for each mission. This file reads it; it never rewrites a line.
 import { readFileSync, statSync } from "node:fs";
+import { testElsewhere } from "../../shared/check-words.ts";
 import { cmp, groupBy, last, sortBy, unique } from "./jq.ts";
 
 export type Line = Record<string, any>;
@@ -22,7 +23,7 @@ const FACT = /git (log|merge-base|cat-file|rev-parse|branch --contains|tag --con
 export function pkind(c: string): Proof {
   if (c === "") return "none";
   if (c.startsWith("tool:")) return "todo";
-  if (BEHAVIOR.test(c)) return "behavior";
+  if (BEHAVIOR.test(c) || testElsewhere(c)) return "behavior";
   if (FACT.test(c)) return "fact";
   return "proxy";
 }
