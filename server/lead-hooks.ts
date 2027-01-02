@@ -45,11 +45,11 @@ export type EndRead = (ask: { direction: "tail"; limit: number; wholeTurns: bool
  * The text a turn ended with, and the labels that came with it. A turn of a lead can be long, and Paseo reads it from its
  * store in one thread: so the last rows are read first, and the whole turn only when they may not give the same text.
  * They give it when they end with this turn, and reach back to one of its tool calls, to another turn, or to the start
- * of the chat.
+ * of the chat, and each row names its turn: at a prompt or a switch with no turn id Paseo starts the whole turn there.
  */
 export async function turnEnd(read: EndRead, turnId: string): Promise<{ labels: Record<string, unknown> | undefined; text: string | null }> {
   let page = await read({ direction: "tail", limit: END_ROWS, wholeTurns: false, projection: "projected" });
-  const holds = page.entries.at(-1)?.turnId === turnId
+  const holds = page.entries.at(-1)?.turnId === turnId && page.entries.every((e) => e.turnId !== undefined)
     && (page.hasOlder === false || page.entries.some((e) => e.turnId !== undefined && (e.turnId !== turnId || e.item.type === "tool_call")));
   if (!holds) page = await read({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
   return { labels: page.agent ? page.agent.labels ?? {} : undefined, text: lastText(page.entries, turnId) };
