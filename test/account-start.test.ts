@@ -40,3 +40,17 @@ test("a named effort goes before the profile's only where the model offers it", 
   await p.run(request);
   expect(launched.map((x) => x.thinkingOptionId)).toEqual(["high", "medium", "medium"]);
 });
+
+test("a doer and a reviewer keep the effort of their start: no profile default is read for them", async () => {
+  const launched: { thinkingOptionId?: string; model?: string }[] = [];
+  let read = 0;
+  const p = portOn({
+    fetchWorkspaces: async () => ({ entries: [{ id: "w", workspaceDirectory: "/project" }] }),
+    createAgent: async (args: { thinkingOptionId?: string; model?: string }) => { launched.push(args); return { id: "agent" }; },
+    getDaemonConfig: async () => { read++; return { config: { providers: {}, agentProfiles: [{ provider: "work", id: "mission-work", model: "chosen", thinkingOptionId: "medium" }] } }; },
+  });
+  for (const role of ["doer", "reviewer"]) for (const provider of ["work", "work/chosen"])
+    await p.run({ workspace: "w", title: "demo", labels: { role }, mode: "auto", thinking: "high", provider, prompt: "start" });
+  expect(launched.map((x) => x.thinkingOptionId)).toEqual(["high", "high", "high", "high"]);
+  expect(read).toBe(0);
+});
