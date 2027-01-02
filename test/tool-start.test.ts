@@ -442,30 +442,37 @@ test("a doer start with --model picks no account, so a failed workspaces read be
 
 
 /** The installed command (cmds/mission.ts) on one command line: its port from server/mission-port.ts, which picks by the words
- *  what host links open, and its host words with the links to other hosts. Host B has the agents given. */
-async function installed(w: World, argv: string[], far: object[] = []): Promise<{ code: number; text: string; linked: string[]; ranOnB: number }> {
-  const b = join(w.dir, "hostb.json"), configFile = join(w.dir, "config.json"), linked: string[] = [];
-  writeFileSync(b, JSON.stringify({ agents: far, workspaces: [], schedules: [], calls: [], seq: 0 }));
+ *  what host links open, and its host words with the links to other hosts. Host B has the agents given. lost: the hosts
+ *  whose first link does not open. */
+async function installed(w: World, argv: string[], far: object[] = [], lost: string[] = [], loads: object[] = []): Promise<{ code: number; text: string; linked: string[]; ranOnB: number; spacesThere: number }> {
+  const b = join(w.dir, "hostb.json"), c2 = join(w.dir, "hostc.json"), configFile = join(w.dir, "config.json"), linked: string[] = [];
+  for (const [file, agents] of [[b, far], [c2, []]] as const) writeFileSync(file, JSON.stringify({ agents, workspaces: [], schedules: [], calls: [], seq: 0 }));
   const env = { HOME: w.dir, MISSION_CONFIG: configFile, MISSION_DAEMON_HOME: "" }, cfg = { ...loadConfig(env), cacheDir: join(w.dir, "cache") };
   const link = await missionPort(cfg, "", env, { ledgerDir: w.led, configFile, argv, open: { one: async () => opened(daemon(w)),
-    hosts: (c, e, o) => hostMembers(c, e, { ...o, open: (async (_: unknown, sid: string) => { linked.push(sid); return { port: fakePort(b, NOW), close: async () => {} }; }) as never }) } });
+    hosts: (c, e, o) => hostMembers(c, e, { ...o, open: (async (_: unknown, sid: string) => {
+      const first = !linked.includes(sid);
+      linked.push(sid);
+      if (first && lost.includes(sid)) throw new Error("the link did not open");
+      return { port: fakePort(sid === "srv-c" ? c2 : b, NOW), close: async () => {} };
+    }) as never }) } });
   if ("refused" in link) throw new Error(link.refused);
   let text = "";
   const say = (t: string): void => { text += t; };
   // the link to host B is up, as the controller writes it, and a terminal there answers: nothing else stands in a start's way
-  writeFileSync(leadStateFile(w.led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 } } }));
+  writeFileSync(leadStateFile(w.led), JSON.stringify({ pid: process.pid, port: 1, hosts: { hostb: { serverId: "srv-b", remotePort: 4567 }, hostc: { serverId: "srv-c", remotePort: 4568 } } }));
   const term = async (_: string, cwd: string) => ({ run: async (script: string, args: string[]) => branchTerm(script, args, cwd) ?? { code: 0, out: script.includes("mission-handoff") ? "mission-handoff at=file remote=no" : "mission-shim-ok" }, close: async () => {} });
-  const host = resource({ label: "test.installed", depends: { disk }, factory: ({ disk }): Host => hostLeads({ ...disk, out: say, say: (l) => say(l + "\n"), err: say }, w.led, configFile, term) });
+  const host = resource({ label: "test.installed", depends: { disk }, factory: ({ disk }): Host => ({ ...hostLeads({ ...disk, checkOn: (async () => ({ rc: 0, out: "" })) as never, out: say, say: (l) => say(l + "\n"), err: say }, w.led, configFile, term),
+    ...(loads.length ? { hostLoads: (async () => loads) as never } : {}) }) });
   const fake = resource({ label: "test.installedPaseo", factory: (): Opener => ({ open: async () => ({ port: link.port, close: link.close }) }) });
   const app = mission({ cfg: { ...cfg, configFile }, host: hostOf({ backend: host }), paseo: paseoLink({ opener: fake }) });
   const live = await createScope({ capsules: [app] }).ready;
   try {
     const code = await live.run(app.main, { input: { argv, agentId: "", taskActor: "", cwd: w.dir, tty: true } }).catch((e: Error) => { say("mission: " + e.message + "\n"); return 1; });
-    return { code, text, linked, ranOnB: loadState(b).calls.filter((c) => c.op === "run").length };
+    return { code, text, linked, ranOnB: loadState(b).calls.filter((c) => c.op === "run").length, spacesThere: loadState(b).workspaces.length + loadState(c2).workspaces.length };
   } finally { await live.close(); }
 }
 
-const HOSTS = (dir: string) => ({ hosts: { hostb: { serverId: "srv-b", projects: { p: join(dir, "p") } } } });
+const HOSTS = (dir: string) => ({ hosts: { hostb: { serverId: "srv-b", projects: { p: join(dir, "p") } }, hostc: { serverId: "srv-c", projects: { p: join(dir, "p") } } } });
 
 test("the installed command's new over a ledger that names another host starts nowhere and names both ways", async () => {
   const w = world();
@@ -498,4 +505,39 @@ test("the installed command's reporter shows a live project chat on a linked hos
   w.tokens.mint(lead("p/reporter"));
   const r = await installed(w, ["reporter", "p"], [chat]);
   expect([r.code, r.text, w.runs().length, r.ranOnB]).toEqual([0, "reporter: lead fa00000. Talk to it in Paseo, or: mission send p/reporter \"...\"\n", 0, 0]);
+});
+
+const withHosts = (w: World): void => { writeFileSync(join(w.dir, "config.json"), JSON.stringify({ projects: { p: w.proj }, ledgerDir: w.led, paseoHome: join(w.dir, "paseo"), ...HOSTS(w.dir) })); };
+const notOpened = (name: string) => "host " + name + " did not answer when this command opened its link, so nothing was made or written: run it again";
+/** what a start could have made or written: a run, a workspace on either side, a line of the ledger, a token */
+const made = (w: World, slug: string, r: { ranOnB: number; spacesThere: number }) => [w.runs().length, r.ranOnB, loadState(w.state).workspaces.length, r.spacesThere, w.ledger(slug), w.tokens.has(() => true) ?? null];
+
+for (const [command, slug, argv] of [["new", "n", ["new", "p/n", "a goal", "--host", "hostb"]], ["start", "a", ["start", "p/a", "--host", "hostb"]]] as const)
+  test("the installed command's " + command + " --host makes nothing when that host's link did not open", async () => {
+    const w = world();
+    withHosts(w);
+    const r = await installed(w, [...argv], [], ["srv-b"]);
+    expect([r.code, r.text, r.linked[0], ...made(w, slug, r)]).toEqual([1, "mission: not started: " + notOpened("hostb") + "\n", "srv-b", 0, 0, 0, 0, "", null]);
+    // the same command again, with the link open, starts there
+    const again = await installed(w, [...argv]);
+    expect([again.code, again.ranOnB, w.runs().length]).toEqual([0, 1, 0]);
+  });
+
+// migrate asks for the worktree by the host's id, which a port with another host refuses: its preflight already stops
+test("the installed command's migrate makes no worktree when the new host's link did not open", async () => {
+  const w = world();
+  withHosts(w);
+  w.tokens.mint(lead("p/a"));
+  const there = { id: FAR, title: "m: p/a", status: "idle", workspaceId: "wks_b", cwd: w.proj, labels: { project: "p", mission: "a", role: "lead" }, metadata: {}, archivedAt: null, createdAt: at(-1), background: false };
+  const r = await installed(w, ["migrate", "p/a", "--host", "hostc"], [there], ["srv-c"]);
+  expect([r.code, r.text.includes("FAIL worktree on host hostc: no host srv-c is connected to this daemon"), w.runs().length, loadState(w.state).workspaces.length, r.spacesThere, w.ledger("a")]).toEqual([1, true, 0, 0, 0, ""]);
+});
+
+// with a built-in lead no word of the command asks for the picked host's link, so the port never holds it
+test("the installed command's pick passes over a host this command holds no link to, and says so", async () => {
+  const w = world();
+  withHosts(w);
+  const load = (name: string, home: boolean, n: number) => ({ name, home, load: n, cpus: 1, agents: 0, down: false });
+  const r = await installed(w, ["new", "p/n", "a goal"], [], [], [load("here", true, 2), load("hostb", false, 0)]);
+  expect([r.code, r.text.includes("host: hostb is not linked by this command, passed over\n"), r.text.includes("picked hostb"), w.runs().length, r.ranOnB, w.ledger("n").includes("hostb")]).toEqual([0, true, false, 1, 0, false]);
 });

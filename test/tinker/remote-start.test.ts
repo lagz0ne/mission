@@ -252,7 +252,8 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
 
     // a ledger that names another host: new starts nowhere by itself, and --host there goes there (reporter-double)
     writeFileSync(join(led, "gamma", "noted.jsonl"), JSON.stringify({ t: "2026-12-14T10:00:00Z", kind: "step", stream: "-", by: "human", text: "host: hostb" }) + "\n");
-    const asked = await run("new", "gamma/noted", "Follow the ledger"), ran = () => [homeState, bState].map((f) => loadState(f).calls.filter(c => c.op === "run").length), before = ran();
+    const ran = () => [homeState, bState].map((f) => loadState(f).calls.filter(c => c.op === "run").length), before = ran();
+    const asked = await run("new", "gamma/noted", "Follow the ledger");
     expect([asked.code, asked.out.includes("gamma/noted is for host hostb, its ledger says. Run the same new with --host hostb to start it there, or with --host here"), ran()]).toEqual([1, true, before]);
     const noted = await run("new", "gamma/noted", "Follow the ledger", "--host", "hostb");
     expect([noted.code, loadState(homeState).calls.filter(c => c.op === "run").length]).toEqual([0, 1]);

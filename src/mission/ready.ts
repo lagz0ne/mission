@@ -9,7 +9,7 @@ import { leadStart } from "../../shared/role-defaults.ts";
 import { NEEDS_FILE, notReady, readyExit, readyLine, type ReadyRow } from "../../shared/ready.ts";
 import { heartbeatOuts } from "./accounts.ts";
 import type { Mission } from "./ctx.ts";
-import { cfg, host } from "./deps.ts";
+import { cfg, host, paseo } from "./deps.ts";
 import { Die } from "./fail.ts";
 
 /** The project's list on origin/main, by the clone at home (dir), as a start on a host reads it: a git project of its own. home: there is one.
@@ -53,13 +53,31 @@ export const readyRows = operation({
   },
 });
 
+/** Does this command's port hold the named host? The port opens a host's link once. One that failed then, or that no word of the
+ *  command asked for, is not in it, though a later look (readyRows, on a link of its own) may reach the host, and what a start
+ *  then made for that host would be made here (host-open-miss). true also with no links to other hosts, or a name the config
+ *  does not know: the start says its own words then. */
+export const heldHost = operation({
+  label: "ready.held",
+  depends: { host: host.required, paseo: paseo.required },
+  run: async (d, { input: name }: Operation.Ctx<string>): Promise<boolean> => {
+    let id = "";
+    try { id = d.host.get().hostServer?.(name) ?? ""; } catch { /* an unknown name */ }
+    if (id === "") return true;
+    const P = await d.paseo.get().open();
+    return (await P.host?.(id)?.then(() => true, () => false)) ?? false;
+  },
+});
+
 /** Stops a start, a new or a migrate on a host that is not ready, with what is missing. anyway: only the human's (the commands ask who calls); it says
  *  the same and goes on, but not past a row that is firm (a machine with a fill, and not for this project). A command line that cannot look (the plugin's tools start no lead on a host) asks nothing. */
 export const readyGate = operation({
   label: "ready.gate",
-  depends: { host: host.required, readyRows },
+  depends: { host: host.required, readyRows, heldHost },
   run: async (d, { input: { m, name, anyway } }: Operation.Ctx<{ m: Mission; name: string; anyway: boolean }>): Promise<void> => {
     const h = d.host.get();
+    // before anything is made or written for that host, and no --anyway goes past it
+    if (!await d.heldHost.run({ input: name })) throw new Die("not started: host " + name + " did not answer when this command opened its link, so nothing was made or written: run it again");
     if (!h.ready) return;
     const no = notReady(await d.readyRows.run({ input: { p: m.p, dir: m.dir, name, s: m.s } }));
     if (no.length === 0) return;
