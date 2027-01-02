@@ -888,6 +888,9 @@ export const startFresh = operation({
 /** What start and new say where no lead starts on the host the ledger names. */
 const notFromHere = ({ p, s }: Mission, host: string): string => `not started: ${p}/${s} is for host ${host}, and no lead there starts from here. Next: in a terminal on this machine, with the installed mission command: mission start ${p}/${s}. If the human wants it on this machine instead: mission start ${p}/${s} --host here`;
 
+/** What new says over a ledger that names another host, where the command can start there. */
+const sayWhere = ({ p, s }: Mission, host: string): string => `not started: ${p}/${s} is for host ${host}, its ledger says. Run the same new with --host ${host} to start it there, or with --host here to start it on this machine`;
+
 /** start <project/slug> [--host <name>|here] [--anyway]: a new lead from the handoff file; on the host its mission note names, or
  *  the one given (here: this machine again, and the note says so). */
 export const cmdStart = operation({
@@ -1391,16 +1394,16 @@ export const cmdNew = operation({
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long, --host and --anyway)`);
       if (!rest[0]) throw new Die("give the goal");
-      // as start: a ledger that names a host goes there. With no links to other hosts it stands, and nothing is written for the
-      // mission
+      // a ledger that names another host: new starts nowhere by itself, and nothing is written for the mission. With no links to
+      // other hosts its host stands; with them the human says where. --main, a main-folder project and the reporter stay here
+      // whatever it names: their folder is the clone here
       const noted = given === null ? d.hostNote.run({ input: m }) : null, pin = noted?.noted ? noted.name : "";
       if (pin !== "" && !d.host.get().hostLead) throw new Die(notFromHere(m, pin));
-      // --main, a main-folder project and the reporter stay here whatever it names: their folder is the clone here
-      if (pin !== "" && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && m.s !== "reporter") target = pin;
+      if (pin !== "" && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && m.s !== "reporter") throw new Die(sayWhere(m, pin));
       // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
       // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
-      if (target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
-      const fresh = given === null && pin === "" && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
+      if (given !== null && target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
+      const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
       const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
       if (place?.picked && place.name !== "") target = place.name;
       // the daemon's first word, before a thing is written
@@ -1957,8 +1960,10 @@ export const cmdReporter = operation({
       const at = await launch.settle(P, "all");
       if (at !== "free") throw new Die(launch.refusal(at));
       const reuse = existingReporter(await P.agents("all"), m.p, message => { throw new Die(message); });
-      // none listed is no proof that there is none: one on another host holds its token until it retires (as start and new)
-      if (!reuse && (await d.taken.run({ input: { m, me: "" } }))) return 1;
+      // none listed is no proof that there is none: one on another host holds its token until it retires (as start and new).
+      // One parked there, or held by a stopped move, is refused also when it is listed: its access may be gone
+      const key = `${m.p}/${m.s}`, aside = !!(h.parkedOf?.(key).length || h.heldOf?.(key).length);
+      if ((aside || !reuse) && (await d.taken.run({ input: { m, me: "" } }))) return 1;
       h.mkdir(hand);
       if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");
       const file = d.lfile.run({ input: m }), restarting = isParked(d.readLedger.run({ input: file }));
