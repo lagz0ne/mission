@@ -1,5 +1,5 @@
-// The kind of a check (src/mission/ledger.ts pkind): Python's own unittest, and the script "test" of another folder or
-// workspace (in both cores), count as behavior only when a command runs them. Pure: no check is run here.
+// The kind of a check (src/mission/ledger.ts pkind): Python's own unittest, a shell test script, and the script "test"
+// of another folder or workspace (in both cores), count as behavior only when a command runs them. Pure: no check is run here.
 import { afterAll, expect, test } from "bun:test";
 
 import { createScope } from "@tinkered/core";
@@ -34,6 +34,27 @@ test("a word in quotes, a search, a print, a read or python -c stays a proxy", a
     "docker run --rm img sh -c 'python3 -m unittest'", "podman run --unknown-option value img python3 -m unittest",
     "python3 \"helper.py\" test_scan.py", "echo hello \\| python3 -m unittest", "python3 --version test_scan.py", "python3 -V test_a.py", "python3 -h test_a.py",
     "python3 \"-c\" test_a.py", "python3 -m \"unittest\"", "echo ok # ; python3 -m unittest", "echo \\n python3 -m unittest", "python3 --\"version\" test_a.py", "cat <<'EOF'\npython3 -m unittest\nEOF", "echo \"note\\\n; python3 -m unittest ;\"", "python3 -- -m unittest", "docker run --help img python3 -m unittest", "python3 -m unittest --help", "python3 tests/test_scan.py --help", "cat <<'EOF'\n    EOF\npython3 -m unittest\nEOF"];
+  expect(await kinds(not)).toEqual(not.map((c) => `proxy ${c}`));
+});
+
+test("a shell test script counts as behavior when bash, sh or the file itself runs it", async () => {
+  const runs = ["bash scripts/offload-install.test.sh", "sh test_build.sh", "bash ./ci/release_test.sh --quick", "/usr/bin/bash a.test.sh", "bash -x a_test.sh",
+    "bash -euo pipefail a.test.sh", "bash -e -o xtrace a.test.sh", "bash --norc --noprofile a.test.sh", "sh -- test_a.sh", "./scripts/a.test.sh", "test/test_a.sh -v",
+    "cd sub && CI=1 timeout 60 bash a_test.sh", "bash $DIR/a.test.sh 2>&1", "bash a.test.sh > out.log", "if ./a_test.sh; then true; fi",
+    "docker run --rm -v /a:/b img bash test_a.sh", "podman run --rm img ./a.test.sh", "podman run --entrypoint sh img a_test.sh",
+    "bash $(dirname $0)/a.test.sh", "out=$(bash a.test.sh)", "cd $(git rev-parse --show-toplevel) && ./ci/a_test.sh", "echo `./a_test.sh`"];
+  expect(await kinds(runs)).toEqual(runs.map((c) => `behavior ${c}`));
+});
+
+test("a shell script that is only read, parsed, asked for help or not named as a test stays a proxy", async () => {
+  const not = ["bash -n a.test.sh", "bash -xn a.test.sh", "bash -o noexec a.test.sh", "bash -c ./a.test.sh", "bash -lc 'bash a.test.sh'", "bash -c \"bash a.test.sh\"",
+    "bash -s a.test.sh", "bash - a.test.sh", "bash < a.test.sh", "bash <a_test.sh", "cat a.test.sh | bash", "bash <<EOF\n./a.test.sh\nEOF",
+    "bash --help a.test.sh", "bash --version a.test.sh", "bash --unknown a.test.sh", "bash -Z a.test.sh", "bash -O extglob a.test.sh",
+    "bash a.test.sh --help", "sh a.test.sh -h", "bash a.test.sh --version", "bash a.test.sh --list", "./a.test.sh -l", "bash a.test.sh --list-tests",
+    "cat a.test.sh", "test -f a.test.sh", "grep -q set a_test.sh", "ls test_a.sh", "chmod +x a.test.sh", "bash deploy.sh", "./deploy.sh", "bash test.sh",
+    "bash latest.sh", "bash a.test.sh.bak", "bash deploy.sh a.test.sh", "echo bash a.test.sh", "echo './a.test.sh'", "bash \"a.test.sh\"", "\"./a.test.sh\"",
+    "zsh a.test.sh", "source a.test.sh", "bash -o -n a.test.sh",
+    "cat $(mktemp -d)/a.test.sh", "test -x $(dirname $0)/a.test.sh", "grep -q set `git root`/a.test.sh", "echo $(date) a_test.sh", "diff <(sort x) a_test.sh", "podman run img echo bash a.test.sh", "docker run --help img bash a.test.sh", "# bash a.test.sh\ntrue"];
   expect(await kinds(not)).toEqual(not.map((c) => `proxy ${c}`));
 });
 

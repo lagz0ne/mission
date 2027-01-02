@@ -106,15 +106,59 @@ const unittest = resource({
     return { runs: (check: string): boolean => commands(plain(check)).some(runs) };
   },
 });
+// A shell test script counts when a command runs it: bash or sh given a file named as a test (*.test.sh, *_test.sh,
+// test_*.sh), or that file as the command itself. Also in podman run and docker run, as unittest is.
+const SHELL = /^(.*\/)?(bash|sh)$/;
+const SHELLTEST = /^([^<>]*\/)?(test_[^/<>]*|[^/<>]*[._]test)\.sh$/;
+/** Options of bash and sh with which the script still runs: these, and -o with a name other than noexec. */
+const LETTERS = /^-(?=.)[abefhiklmprtuvxBCEHIPT]*o?$/;
+const WORDS = new Set(["--login", "--noprofile", "--norc", "--posix", "--verbose"]);
+/** With one of these after it a test script is asked for help, its version or a list, and runs nothing. */
+const ASKS = new Set(["-h", "--help", "--version", "-l", "--list", "--list-tests"]);
+const runsScript = (script: string, args: string[]): boolean => SHELLTEST.test(script) && !args.some((a) => ASKS.has(a));
+/** What bash or sh was given: a test script. Never -n or -c, nor a script on standard input; any option not listed above
+ *  leaves the check a proxy. */
+const shellTests = (args: string[]): boolean => {
+  for (let i = 0; i < args.length; i++) {
+    const x = args[i] ?? "";
+    if (x === "--") return runsScript(args[i + 1] ?? "", args.slice(i + 2));
+    if (!x.startsWith("-")) return runsScript(x, args.slice(i + 1));
+    if (WORDS.has(x)) continue;
+    if (!LETTERS.test(x)) return false;
+    // without a name, -o lists the options and the words after it are still options
+    const name = x.endsWith("o") ? args[++i] ?? "" : "errexit";
+    if (name === "noexec" || !/^[a-z][a-z-]*$/.test(name)) return false;
+  }
+  return false;
+};
+/** A $(…), <(…) or `…` is a word of the command around it, and its own text is read as commands: else the words after its
+ *  end would be a new command, and cat $(git root)/a.test.sh a run. */
+const apart = (text: string): string => {
+  const m = /[$<>]\(([^()]*)\)|`([^`]*)`/.exec(text);
+  return m === null ? text : apart(text.slice(0, m.index) + "?" + text.slice(m.index + m[0].length)) + "\n" + (m[1] ?? m[2] ?? "");
+};
+/** Whether a check runs a shell test script (see above). */
+const shelltest = resource({
+  label: "ledger.shelltest",
+  factory: () => {
+    const runs = (w: string[]): boolean => {
+      const prog = w[0] ?? "";
+      if (SHELL.test(prog)) return shellTests(w.slice(1));
+      if (/^(.*\/)?(docker|podman)$/.test(prog)) return w[1] === "run" && runs(program(inside(w)));
+      return runsScript(prog, w.slice(1));
+    };
+    return { runs: (check: string): boolean => commands(apart(plain(check))).some(runs) };
+  },
+});
 const FACT = /git (log|merge-base|cat-file|rev-parse|branch --contains|tag --contains)|(^|[^a-z0-9])gh /;
 /** The proof kind of a check: behavior (runs tests or the app), fact (git state), proxy (a file or a word exists), todo (tool: step). */
 export const pkind = operation({
   label: "ledger.pkind",
-  depends: { smoke, unittest },
-  run: ({ smoke, unittest }, { input }: { input: string }): Proof => {
+  depends: { smoke, unittest, shelltest },
+  run: ({ smoke, unittest, shelltest }, { input }: { input: string }): Proof => {
     if (input === "") return "none";
     if (input.startsWith("tool:")) return "todo";
-    if (BEHAVIOR.test(input) || testElsewhere(input) || smoke.runs(input) || unittest.runs(input)) return "behavior";
+    if (BEHAVIOR.test(input) || testElsewhere(input) || smoke.runs(input) || unittest.runs(input) || shelltest.runs(input)) return "behavior";
     if (FACT.test(input)) return "fact";
     return "proxy";
   },
