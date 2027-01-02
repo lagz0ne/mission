@@ -56,12 +56,21 @@ const FAR_LEADS = [
   ["held by a stopped move", (w: World, key: string) => { w.tokens.mint(lead(key)); w.tokens.hold((x) => x.mission === key); }, live],
 ] as const;
 
-for (const [command, key, input] of [["start", "p/a", { mission: "p/a" }], ["new", "p/n", { mission: "p/n", goal: "a goal" }]] as const)
+for (const [command, key, input] of [["start", "p/a", { mission: "p/a" }], ["new", "p/n", { mission: "p/n", goal: "a goal" }], ["reporter", "p/reporter", { project: "p" }]] as const)
   for (const [where, put, says] of FAR_LEADS) test("the " + command + " tool refuses a second lead while one is " + where, async () => {
     const w = world();
     put(w, key);
     expect([await w.tool(command, input), w.runs().length]).toEqual([{ text: says(key), isError: true }, 0]);
+    // nothing is made for it: no file of the project chat either
+    expect(existsSync(join(w.proj, "docs", "handoff", "README.md"))).toBe(false);
   });
+
+test("the checkout's reporter refuses a second project chat, as its tool does", async () => {
+  const w = world();
+  w.tokens.mint(lead("p/reporter"));
+  const p = await plugin(w, daemon(w));
+  try { expect([await p.checkout(["reporter", "p"]), w.runs().length]).toEqual([{ isError: true, text: live("p/reporter") }, 0]); } finally { p.done(); }
+});
 
 test("a lead tokens file that does not read stops the start tool: it is never no leads", async () => {
   const w = world();

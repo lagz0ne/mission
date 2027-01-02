@@ -1938,8 +1938,8 @@ export const cmdAdopt = operation({
 /** reporter <project>: start the reporter of a project, or show its lead */
 export const cmdReporter = operation({
   label: "cmd.reporter",
-  depends: { cfg, host: host.required, paseo: paseo.required, split, spawnLead, rules, nextGen, lfile, readLedger, append, actor, text },
-  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<void> => {
+  depends: { cfg, host: host.required, paseo: paseo.required, split, taken, spawnLead, rules, nextGen, lfile, readLedger, append, actor, text },
+  run: async (d, { input: a, clock }: Operation.Ctx<string[]>): Promise<number | void> => {
     const h = d.host.get();
     if (!a[0]) throw new Die("give the project: mission reporter <project>");
     const m = d.split.run({ input: `${a[0]}/reporter` }), hand = `${m.hd}/docs/handoff`;
@@ -1954,6 +1954,8 @@ export const cmdReporter = operation({
       const at = await launch.settle(P, "all");
       if (at !== "free") throw new Die(launch.refusal(at));
       const reuse = existingReporter(await P.agents("all"), m.p, message => { throw new Die(message); });
+      // none listed is no proof that there is none: one on another host holds its token until it retires (as start and new)
+      if (!reuse && (await d.taken.run({ input: { m, me: "" } }))) return 1;
       h.mkdir(hand);
       if (!h.exists(`${hand}/README.md`)) h.write(`${hand}/README.md`, REPORTER_README + "\n");
       const file = d.lfile.run({ input: m }), restarting = isParked(d.readLedger.run({ input: file }));
