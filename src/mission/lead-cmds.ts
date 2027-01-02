@@ -1395,7 +1395,8 @@ export const cmdNew = operation({
       // mission
       const noted = given === null ? d.hostNote.run({ input: m }) : null, pin = noted?.noted ? noted.name : "";
       if (pin !== "" && !d.host.get().hostLead) throw new Die(notFromHere(m, pin));
-      if (pin !== "") target = pin;
+      // --main, a main-folder project and the reporter stay here whatever it names: their folder is the clone here
+      if (pin !== "" && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && m.s !== "reporter") target = pin;
       // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
       // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
       if (target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
