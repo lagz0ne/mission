@@ -57,12 +57,12 @@ beforeEach(() => {
   writeFileSync(state, JSON.stringify(s));
 });
 
-// how often the daemon's config was asked what the accounts run; it never answers
-let asked = 0;
-const never = (): Promise<Record<string, string>> => { asked++; return new Promise(() => {}); };
+// how often the daemon's config was asked what the accounts run; it never answers, but for a start, which asks it first
+let asked = 0, answers = false;
+const never = (): Promise<Record<string, string>> => { asked++; return answers ? Promise.resolve({}) : new Promise(() => {}); };
 // what a test does around an archive of one agent
 let onArchive: (id: string, archive: () => Promise<string>) => Promise<string> = (_, archive) => archive();
-beforeEach(() => { onArchive = (_, archive) => archive(); });
+beforeEach(() => { onArchive = (_, archive) => archive(); answers = false; });
 const daemon = (): PaseoPort => { const P = fakePort(state, NOW); return { ...P, archiveAgent: (id) => onArchive(id, () => P.archiveAgent(id)), providerBases: never, agentProviderBases: never }; };
 
 const core = async (argv: string[]) => {
@@ -210,12 +210,13 @@ test("retire holds the mission from its start to its end, with no doer there too
   const file = join(root, "ledgers", "proj", "solo.jsonl"), start = readFileSync(state, "utf8"), before = readFileSync(file, "utf8");
   writeFileSync(join(proj, "docs", "handoff", "solo.md"), "# Mission: solo\n");
   for (const run of [core, app]) {
-    writeFileSync(file, before); writeFileSync(state, start);
+    writeFileSync(file, before); writeFileSync(state, start); answers = false;
     let beside: Promise<{ out: string; err: string; code: number }> | null = null, seen = 0;
     onArchive = async (id, archive) => {
       const at = await archive();
       if (id === "lead003-dddd") {
         // the new lead claims as soon as it is there
+        answers = true;
         beside = run(["start", "proj/solo"]).then((r) => { writeFileSync(file, readFileSync(file, "utf8") + JSON.stringify({ t: "2026-12-21T15:00:01Z", by: "paseo-new", kind: "claim", files: ["new.ts"] }) + "\n"); return r; });
         await Bun.sleep(400);
         seen = (JSON.parse(readFileSync(state, "utf8")) as FakeState).agents.filter((x) => x.labels.mission === "solo" && x.archivedAt === null).length;
