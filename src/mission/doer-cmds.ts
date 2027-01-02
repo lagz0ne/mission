@@ -16,7 +16,7 @@ import { bornElsewhere, cutAdopt, judged, type Held, seenBook } from "../../shar
 import { base, cameAfterAll, type CrewBook, crewBook, cutAdopts, doersIn, type Hand, holders, leadsIn, mend, noAgent, NONE_CAME, PARENT, type Place, placedDoer, placeOf as holds, PLACED, REST, reviewerPlace, reviewerRefusal, reviewersBy, reviewersIn, settle, take, VERDICT_USE, wordOf } from "../../shared/crew.ts";
 import { DOER_ROLE, hearSays, REVIEWER_ROLE } from "../../shared/doer-brief.ts";
 import { strayNote } from "../../shared/far-lead.ts";
-import { BeforeCreate } from "../../shared/home-launch.ts";
+import { BeforeCreate, coldRetry, coldSays, Unheard } from "../../shared/home-launch.ts";
 import { NO_MODE } from "../../shared/boxed-check.ts";
 import { CAPABILITIES_USE, MOVES, moveArgs, MOVES_USE, STATUS_USE } from "../../shared/first-doer.ts";
 import { sameModel } from "../../shared/model-window.ts";
@@ -846,13 +846,15 @@ export const doerStart = operation({
     // the ledger says for good that its checks run in a box: before there is a doer, so nothing that is cut can lose it
     if (runs !== undefined) note(p.agentId);
     let id = "";
-    try { id = await P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(session ? { session } : {}), ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) }); }
+    const send = (): Promise<string> => P.run({ workspace: w, provider, mode, thinking, title: `${reads ? "r" : "d"}: ${key}`, labels, prompt: (reads ? REVIEWER_ROLE : DOER_ROLE) + brief, ...(session ? { session } : {}), ...(once ? { birth: { agentId: p.agentId, key: p.request, metadata } } : {}) });
+    // with a key of its own the daemon says for sure what a try made, so a start that timed out in Paseo goes once more
+    try { id = await (once ? coldRetry(send, () => Promise.resolve(P.creation?.(p.request, w)), (no) => h.err(`mission: ${coldSays(`the ${hand} of ${key}`, no)}\n`)) : send()); }
     catch (err) {
       h.err(`Error: ${err instanceof Error ? err.message : String(err)}\n`);
       // did it surely make none? What the daemon says of the key, and then its list. An earlier try of this place may
       // still make its doer: then that this try was refused before the create says nothing of it
       const first = open?.state !== "starting";
-      const word = first && (!once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate)) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then(wordOf, () => "runs" as const);
+      const word = err instanceof Unheard ? "runs" as const : first && (!once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate)) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then(wordOf, () => "runs" as const);
       // a list that does not read is no list without it: the place stays
       const rows = word === "none" ? [] : await P.agents("all").catch(() => null);
       if (rows?.some((a) => a.id === p.agentId)) id = p.agentId;
