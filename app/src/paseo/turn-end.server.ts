@@ -36,9 +36,8 @@ const run = z.object({ first: z.string(), last: z.string() });
 
 type Run = z.infer<typeof run>;
 
-/** What one read judges: the run, if a row told of one, and the last turn that was judged before it, if one was.
- *  `fresh`: the human read up to the run, so it starts at the run's own first line. */
-type Turns = Partial<Run> & { after?: string; fresh?: boolean };
+/** What one read judges: the run, if a row told of one, and the last turn that was judged before it, if one was. */
+type Turns = Partial<Run> & { after?: string };
 
 /** A read's row and what it saw: `row`, when the daemon had last changed the agent as that row said. `turn`: the
  *  chat's newest one, which is judged from then on; none when the page shows a later state than the row, as it may
@@ -75,8 +74,7 @@ const keptAll = z.array(kept);
  *  none. `text`: as last kept. `ends`: how many runs ended. `lists`: how many whole lists came, each with rows
  *  missed before it maybe. `looks`: how often the human read the mark. `bound`: which read `done` is from, in the
  *  order they began. `worked`: the agent was seen at work since the last whole list, and no row or page since has
- *  called it closed or archived. `fresh`: the human has read the mark, and no end or whole list came since: the next
- *  run's own first line starts its read. */
+ *  called it closed or archived. */
 const counts = {
   reads: 0,
   told: 0,
@@ -86,7 +84,6 @@ const counts = {
   looks: 0,
   bound: 0,
   worked: false,
-  fresh: false,
 };
 
 type Mark = z.infer<typeof kept> & typeof counts & { raw?: Raw; came?: Came; shown?: boolean };
@@ -153,7 +150,6 @@ export const quietRun = operation({
     /** From the end of the turn judged before: a line between has no turn of its own, and can ask. While no turn is
      *  judged, nothing else says where the unread part starts. */
     const start = () => {
-      if (turns.fresh) return first(turns.first);
       if (!turns.after) return mine();
 
       const done = lines.findLastIndex((line) => line.turn === turns.after);
@@ -215,8 +211,8 @@ const rowStep = operation({
 });
 
 /**
- * How a row at rest is judged. `told`: it is for the human as it is. `read`: its run says. `none`: nothing to
- * judge. `ended`: a run ended with it.
+ * How a row at rest is judged. `told`: it is for the human as it is. `read`: its run says. `failed`: it is told as it
+ * is, and read only so that its turns are not judged again. `none`: nothing to judge. `ended`: a run ended with it.
  */
 const rowJudge = operation({
   label: "paseo.turnEnds.judge",
@@ -252,7 +248,10 @@ const rowJudge = operation({
       if (agent.status !== "idle" && !raw.due) return "none";
       return readable() ? "read" : "told";
     };
-    return ended ? end() : later();
+    const how = ended ? end() : later();
+    /** Seen at work and failed, not closed: Paseo has it loaded, so its chat may be read. */
+    const broken = () => agent.status === "error" && mark.worked;
+    return how === "told" && broken() ? "failed" : how;
   },
 });
 
@@ -303,9 +302,9 @@ export const turnEnds = resource({
         disk.text = await textOf.run({ input: file }).catch(() => "");
         const read = keptAll.safeParse(jsonOf.run({ input: disk.text }));
         for (const one of read.success ? read.data : []) {
-          // one whose read was out as the app stopped got no word: it is told by its next row
+          // one whose read was out as the app stopped got no word: its next row tells it, once
           const asked = one.owed ? "" : one.asked;
-          marks.set(`${one.server} ${one.agent}`, { ...one, ...counts, asked });
+          marks.set(`${one.server} ${one.agent}`, { ...one, ...counts, asked, owed: false });
         }
       },
 
@@ -346,10 +345,6 @@ export const turnEnds = resource({
         const works = () => {
           const shut = entry.agent.status === "closed" || !!entry.agent.archivedAt;
           mark.worked = !shut && (mark.worked || now.busy);
-          // an unread end on a row at work came after what the human read, maybe with no row of its own
-          if (now.busy && now.raw.due && entry.agent.attentionReason !== "permission") {
-            mark.fresh = false;
-          }
         };
         works();
 
@@ -366,8 +361,6 @@ export const turnEnds = resource({
          *  work a new turn may have taken it down, so it stands. */
         const gone = () => {
           mark.again = mark.up;
-          // read by the human: at rest, or as they took an unread mark off a working agent
-          mark.fresh ||= !now.busy || mark.up;
           if (now.busy) return;
 
           mark.up = false;
@@ -394,11 +387,13 @@ export const turnEnds = resource({
         // its end is judged now: a later row at rest does not use it
         mark.run = undefined;
         mark.asked = `${raw.updated} ${raw.at}`;
-        if (how === "told") return self.tell(mark, mark.looks);
+        // a failure's word goes out with this row: nothing waits for its read
+        if (how !== "read") self.tell(mark, mark.looks);
+        if (how === "told") return;
 
         mark.reads += 1;
-        mark.owed = true;
-        void self.look(mark, came, run, raw);
+        mark.owed ||= how === "read";
+        void self.look(mark, came, run, raw, how === "failed");
       },
 
       /** An end that is for the human. It stays unread unless they read the mark since; then it says nothing of the
@@ -412,16 +407,18 @@ export const turnEnds = resource({
         if (mark.busy || mark.raw?.due) mark.up = true;
       },
 
-      /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. */
-      look: async (mark: Mark, came: Came, run: Run | undefined, raw: Raw) => {
+      /** One read of a run. What it says as quiet counts only for the row, list and watch it began with. One that
+       *  was `told` before it began says nothing: it only covers its turns. */
+      look: async (mark: Mark, came: Came, run: Run | undefined, raw: Raw, told: boolean) => {
         const { ends, lists, looks } = mark;
         const saw: Saw = { row: raw.updated };
         const began = { order: 0 };
         const turns = async (): Promise<Turns> => {
           began.order = count.reads += 1;
-          return { ...run, after: mark.done, fresh: mark.fresh && !!run };
+          return { ...run, after: mark.done };
         };
-        const quiet = await self.timed(came, turns, saw).catch(() => false);
+        const read = await self.timed(came, turns, saw).catch(() => false);
+        const quiet = read && !told;
         // an agent that left the list says nothing any more, also when one of its id is listed again
         if (closing.aborted || marks.get(`${mark.server} ${mark.agent}`) !== mark) return;
 
@@ -434,7 +431,6 @@ export const turnEnds = resource({
 
           mark.bound = began.order;
           mark.done = saw.turn;
-          mark.fresh = false;
         };
         /** What the last run's read leaves: a quiet one takes its mark's time, if the row is still the same. One of
          *  an older end, or from before a whole list came, says nothing. */
@@ -449,11 +445,15 @@ export const turnEnds = resource({
 
           mark.seen = raw.updated;
         };
-        if (!quiet) {
+        /** A verdict for the human; a word that went out before the read is not said again. */
+        const word = () => {
+          if (quiet || told) return;
+
           self.tell(mark, looks);
           // it told the mark's end, also when a row changed the agent meanwhile
           if (mark.raw?.at === raw.at) mark.asked = `${mark.raw.updated} ${raw.at}`;
-        }
+        };
+        word();
         judgedRun();
 
         // a row that changed meanwhile is judged for itself
@@ -595,11 +595,10 @@ export const turnEnds = resource({
         for (const [key, one] of marks) {
           if (one.server !== server) continue;
           // A whole list comes as a watch begins, so rows may have been missed before it: a read that is out
-          // says nothing of quiet, no agent is known to be loaded, and none to be read up to its next run.
+          // says nothing of quiet, and no agent is known to be loaded.
           if (ids.has(one.agent)) {
             one.lists += 1;
             one.worked = false;
-            one.fresh = false;
           } else marks.delete(key);
         }
         self.save();

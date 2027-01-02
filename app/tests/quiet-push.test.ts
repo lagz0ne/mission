@@ -115,8 +115,12 @@ async function lab(
   };
   settle();
   const says = () => {
-    const { status, due, at: marked, minute: updated } = now;
-    said.push({ gap: false, status, due, updated, at: marked });
+    const { due, at: marked, minute: updated, archived } = now;
+    // an archived one is not loaded, as a closed one: its end is told by its row
+    const status = archived ? "closed" : now.status;
+    const row = { gap: false, status, due, updated, at: marked } as const;
+    // one without its labels is no row the app takes: what happens meanwhile it hears of as after a gap
+    said.push(now.unlabelled ? { gap: true } : row);
   };
   // how the daemon answers a page: as it has it, not at all, or with an error; `gate`: one wait for each page
   // `before`: what happens at the daemon before it answers a page
@@ -285,7 +289,10 @@ async function lab(
       now.minute += later;
       said.push({ gap: true });
       says();
-      tell.far({ kind: "all", entries: [entry()] });
+
+      const told: Told = { kind: "all", entries: [entry()] };
+      if (far) tell.far(told);
+      else fake.tell(told);
       await Bun.sleep(5);
     },
     pushes: () => posts.filter((path) => device.endpoint.endsWith(path)).length,
@@ -1023,7 +1030,12 @@ for (const place of places) {
       await w.turn("t2", peer, quiet);
       slow.resolve();
       await w.rest();
-      expect([w.pushes(), w.waits()]).toEqual([1, false]);
+      // no read had covered what they read: this quiet run tells it once more, and then no more
+      expect([w.pushes(), w.waits()]).toEqual([2, true]);
+      await w.read();
+      await w.turn("t3", peer, quiet);
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([2, false]);
     } finally {
       await w.close();
     }
@@ -1354,7 +1366,12 @@ for (const place of places) {
     held.resolve();
     await w.rest();
 
-    expect([w.pushes(), w.waits()]).toEqual([0, false]);
+    // no read had covered what they read: this quiet run tells it once, and then no more
+    expect([w.pushes(), w.waits()]).toEqual([1, true]);
+    await w.read();
+    await aside(w, "t4");
+    await w.rest();
+    expect([w.pushes(), w.waits()]).toEqual([1, false]);
     await w.close();
   });
 
@@ -1376,7 +1393,7 @@ for (const place of places) {
     await w.close();
   });
 
-  test(`${place}: a question the human read before the app heard of its turn is not told later`, async () => {
+  test(`${place}: a question the human read before the app heard of its turn is told once more, not twice`, async () => {
     const w = await lab(place);
     await w.turn("t1", peer, quiet);
     await w.rest();
@@ -1387,8 +1404,12 @@ for (const place of places) {
 
     await aside(w, "t3");
     await w.rest();
+    expect([w.pushes(), w.waits()]).toEqual([1, true]);
 
-    expect([w.pushes(), w.waits()]).toEqual([0, false]);
+    await w.read();
+    await aside(w, "t4");
+    await w.rest();
+    expect([w.pushes(), w.waits()]).toEqual([1, false]);
     await w.close();
   });
 
@@ -1570,6 +1591,51 @@ for (const place of places) {
     });
   }
 
+  test(`${place}: a question asked while a list is built, of which only the last update is told, is told`, async () => {
+    const w = await lab(place);
+    try {
+      await w.turn("t1", peer, quiet);
+      await w.rest();
+      await w.read();
+      // the list is taken; Paseo then keeps one update of each agent until the list is sent
+      await w.relist(0);
+      w.chat.push({ at: w.chat.length + 1, item: say("Which key should I use?"), turn: "t2" });
+      w.unsaid({ status: "idle", due: "finished", at: "2027-01-01T03:00:00.000Z" });
+      w.chat.push({ at: w.chat.length + 1, item: peer, turn: "t3" });
+      w.chat.push({ at: w.chat.length + 1, item: quiet, turn: "t3" });
+      w.unsaid({ status: "running", turn: "t3", due: "", at: "" });
+      await w.retell();
+      await w.end();
+      await w.rest();
+
+      await expect.poll(w.pushes).toBe(1);
+      expect(w.waits()).toBe(true);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: a read cut off by a stop of the app is told once, also after three more restarts`, async () => {
+    const w = await lab(place);
+    await w.turn("t1", peer, quiet);
+    await w.rest();
+    w.daemon.answers = "never";
+    await w.turn("t2", peer, say("Which key should I use?"));
+    await w.rest();
+
+    let up = await restarted(w, place, () => undefined, 0);
+    await expect.poll(up.pushes).toBe(1);
+    const more: number[] = [];
+    for (let at = 0; at < 3; at++) {
+      up = await restarted(up, place, () => undefined, 0);
+      await up.rest();
+      more.push(up.pushes());
+    }
+
+    expect([more, up.waits()]).toEqual([[0, 0, 0], true]);
+    await up.close();
+  });
+
   test(`${place}: a question while away, then a rejoin during a quiet turn, is told`, async () => {
     const w = await lab(place);
     await w.turn("t1", peer, quiet);
@@ -1614,9 +1680,10 @@ for (const place of places) {
       const up = await restarted(w, place, happens);
       await expect.poll(up.pushes).toBe(1);
       expect(up.waits()).toBe(true);
+      // no read could cover that end: the next quiet run seen at work tells it once more, and never again
       await aside(up, "t4");
       await up.rest();
-      expect([up.pushes(), up.waits()]).toEqual([1, true]);
+      expect([up.pushes(), up.waits()]).toEqual([2, true]);
       const again = await restarted(up, place, () => undefined, 0);
       await aside(again, "t5");
       await again.rest();
@@ -1640,10 +1707,15 @@ for (const place of places) {
         happens(down);
         down.unsaid({ due: "", at: "" });
       });
+      // no read covered what they read: the next quiet run seen at work tells it once, and then no more
       await aside(up, "t4");
       await up.rest();
+      expect([up.pushes(), up.waits()]).toEqual([1, true]);
 
-      expect([up.pushes(), up.waits()]).toEqual([0, false]);
+      await up.read();
+      await aside(up, "t5");
+      await up.rest();
+      expect([up.pushes(), up.waits()]).toEqual([1, false]);
       await up.close();
     });
   }
@@ -1716,9 +1788,35 @@ for (const place of places) {
   });
 }
 
-// A human's read whose note the restart cut off is noted again (seed 34 of the model).
+// A failure's read that the restart cut off judged no turn (seed 34 of the model).
 for (const place of places) {
-  test(`${place}: a failure read after its note was cut off is not told with a later quiet turn`, async () => {
+  test(`${place}: a failure whose read fails is pushed once more by a later quiet turn at most`, async () => {
+    const w = await lab(place);
+    try {
+      await w.turn("t1", peer, quiet);
+      await w.rest();
+      w.daemon.answers = "badly";
+      await w.start("t2", [peer]);
+      w.chat.push({ at: w.chat.length + 1, item: { type: "error", message: "boom" }, turn: "t2" });
+      await w.end("error", "error");
+      await expect.poll(w.pushes).toBe(1);
+      await w.rest();
+
+      w.daemon.answers = "well";
+      await w.turn("t3", peer, quiet);
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([2, true]);
+
+      await w.read();
+      await w.turn("t4", peer, quiet);
+      await w.rest();
+      expect([w.pushes(), w.waits()]).toEqual([2, false]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  test(`${place}: a failure whose read was cut off is told once more by a later quiet turn, not twice`, async () => {
     const w = await lab(place);
     await w.turn("t1", peer, quiet);
     await w.rest();
@@ -1733,8 +1831,13 @@ for (const place of places) {
     await up.rest();
     await aside(up, "t3");
     await up.rest();
+    // its read was cut off, so no turn was judged: told once more, and then no more
+    expect([up.pushes(), up.waits()]).toEqual([1, true]);
 
-    expect([up.pushes(), up.waits()]).toEqual([0, false]);
+    await up.read();
+    await aside(up, "t4");
+    await up.rest();
+    expect([up.pushes(), up.waits()]).toEqual([1, false]);
     await up.close();
   });
 }
@@ -1804,8 +1907,11 @@ async function world(place: Place, seed: number, gaps = false) {
     loose: false,
     /** how often a quiet turn pushed */
     again: 0,
+    /** 1 once there was a question or a failure. Named limit: one that no read of the app covered can be told once
+     *  more, with a mark, by the next quiet run seen at work. `settled` holds that it ends there. */
+    owes: 0,
     /** Named limit: a prompt took the daemon's mark off and the daemon then restarted mid-run. The agent it closed
-     *  looks like one the human read, so the mark is not asked of it; the push is. */
+     *  looks like one the human read and may not be read: the next run seen at work tells it, if nothing did. */
     lost: false,
     /** where in `said` the human last read */
     from: 0,
@@ -1815,7 +1921,7 @@ async function world(place: Place, seed: number, gaps = false) {
    * alone, once for its times of mark and change, also when it was quiet.
    */
   const unseen = () => {
-    let [seen, last, count] = [false, "", 0];
+    let [seen, last, count, ran] = [false, "", 0, false];
     /** A gap hides the runs, a row at work shows one, and a closing ends what was shown. */
     const shows = (one: Said) => {
       if (one.gap) return false;
@@ -1828,26 +1934,17 @@ async function world(place: Place, seed: number, gaps = false) {
 
       const key = `${one.updated} ${one.at}`;
       const news = index >= truth.from && !!one.due && key !== last && !seen;
-      last = key;
+      // one heard at rest of a known agent whose mark stands is not judged: only its run's end is
+      if (!seen || ran) last = key;
       return news;
     };
     for (const [index, one] of said.entries()) {
       seen = shows(one);
       if (alone(one, index)) count += 1;
+      ran = !one.gap && one.status === "running";
     }
 
     return count;
-  };
-  /**
-   * Named limit: an end that its row told leaves no turn judged. After a whole list the app can not say that nothing
-   * came since the human read it, so the next run is read back past it: one push and one mark too many, once.
-   */
-  const behind = () => {
-    const end = said.findIndex(
-      (one) => !one.gap && !!one.due && (one.status === "error" || one.status === "closed"),
-    );
-    const gap = said.findLastIndex((one) => one.gap);
-    return end >= 0 && gap > end && gap >= truth.from ? 1 : 0;
   };
   /** A gap or a close cuts the reads that are out: they are told. */
   const cut = () => {
@@ -1862,15 +1959,18 @@ async function world(place: Place, seed: number, gaps = false) {
     truth.asked = true;
     truth.calm = false;
     truth.lost = false;
+    truth.owes = 1;
     truth.asks += 1;
   };
   /** A failed turn's line: the human has to hear of it as of a question. */
   const failure = (turn: string) => {
     line({ type: "error", message: "boom" }, turn);
     truth.fails += 1;
+
     truth.asked = true;
     truth.calm = false;
     truth.lost = false;
+    truth.owes = 1;
   };
   /** The daemon's mark for a failure: each is a new one, over an unread finish too. */
   const broken_ = () => ({ status: "error", turn: "", due: "error", at: stamp() });
@@ -1974,7 +2074,7 @@ async function world(place: Place, seed: number, gaps = false) {
     // read while the app was behind (a row or a read still out), it can show once more: one too many is fine
     const behind = truth.hidden || gates.length > 0;
     await self.w.rest();
-    if (!behind && truth.calm && pushes() > truth.read + unseen()) truth.again += 1;
+    if (!behind && truth.calm && pushes() > truth.read + unseen() + truth.owes) truth.again += 1;
 
     await self.w.read();
     await self.w.rest();
@@ -2020,7 +2120,7 @@ async function world(place: Place, seed: number, gaps = false) {
   const seen = async () => {
     const turn = `t${++truth.turns}`;
     line(peer, turn);
-    await told(self.w.now({ status: "running", turn, due: "", at: "" }));
+    await told(self.w.now({ status: "running", turn, due: "", at: "", archived: "" }));
     line(quiet, turn);
     await told(self.w.now({ status: "idle", turn: "", ...raised() }));
   };
@@ -2037,6 +2137,25 @@ async function world(place: Place, seed: number, gaps = false) {
     ["restart", () => restart()],
   ];
 
+  /** Paseo keeps one update of each agent while it builds a list: the turns of that time are heard as the last
+   *  one, here a turn at work. */
+  const whileListing = async () => {
+    cut();
+    await told(self.w.relist(0));
+
+    const turn = `t${++truth.turns}`;
+    const asking = !pick(3);
+    line({ ...tool(0), name: "heartbeat", callId: `beat-${turn}` }, turn);
+    self.w.unsaid({ status: "running", turn, archived: "", ...cleared() });
+    line(asking ? asks : quiet, turn);
+    if (asking) question();
+    ending(turn);
+
+    const next = `t${++truth.turns}`;
+    line(peer, next);
+    self.w.unsaid({ status: "running", turn: next, due: "", at: "" });
+    await told(self.w.retell());
+  };
   /** A close cuts the reads that are out. */
   const closes = (what: object) => () => {
     cut();
@@ -2046,6 +2165,8 @@ async function world(place: Place, seed: number, gaps = false) {
     cut();
     // the named limit: the agent the daemon closed mid-run, its mark taken by a prompt, looks read
     if (self.w.has().status === "running" && !self.w.has().due) truth.lost = true;
+    // a run cut off has no reply that reads quiet, and no read covered it: it can be told once, with a mark
+    if (self.w.has().status === "running") truth.owes = 1;
 
     return told(self.w.reboot());
   };
@@ -2073,6 +2194,7 @@ async function world(place: Place, seed: number, gaps = false) {
     const resting: Move[] = [
       ["a turn starts", start(false)],
       ["a turn of its own starts", start(true)],
+      ["turns pass while a list is built", whileListing],
       ...(status === "idle" ? ([["a question with no turn", bare]] as Move[]) : []),
     ];
     const working: Move[] = [
@@ -2144,13 +2266,37 @@ async function world(place: Place, seed: number, gaps = false) {
   };
   /** A question or failure the human has not read: its mark, unless the named limit took it, and its push. */
   const unread = () => {
-    if (!self.w.waits() && !truth.lost) return "a question the human has not read has no mark";
+    if (truth.lost) return "";
+    if (!self.w.waits()) return "a question the human has not read has no mark";
     return pushes() > truth.read ? "" : "a question the human has not read got no push";
   };
   const quietOnly = () => {
-    const past = behind();
-    if (self.w.waits() && !unseen() && !past) return "only quiet turns, and a mark";
-    return pushes() <= truth.read + unseen() + past ? "" : "only quiet turns, and a push";
+    if (self.w.waits() && !unseen() && !truth.owes) return "only quiet turns, and a mark";
+    return pushes() <= truth.read + unseen() + truth.owes ? "" : "only quiet turns, and a push";
+  };
+  /** Whatever came before: once the human read and a quiet run was seen at work, no more of it is told. */
+  const settled = async () => {
+    // one cut off before the app could see it is told by the next run that is seen at work
+    if (truth.lost && truth.asked) {
+      await seen();
+      await rest();
+      if (pushes() <= truth.read) return "a question cut off by a restart was never told";
+    }
+    const passes = async () => {
+      await read();
+      await seen();
+      await rest();
+    };
+    await passes();
+    await read();
+    await self.w.rest();
+
+    const before = pushes();
+    await seen();
+    await rest();
+    return pushes() === before && !self.w.waits()
+      ? ""
+      : "the boundary did not pass: a quiet turn is told";
   };
   /** What the rule asks of the mark and the pushes once all is read and the agent rests. */
   const broken = () => {
@@ -2185,8 +2331,10 @@ async function world(place: Place, seed: number, gaps = false) {
       await restart();
       await rest();
       const again = broken();
+      if (again) return `${place} seed ${seed}: after a restart, ${again}: ${trace.join(", ")}`;
 
-      return again ? `${place} seed ${seed}: after a restart, ${again}: ${trace.join(", ")}` : "";
+      const late = await settled();
+      return late ? `${place} seed ${seed}: ${late}: ${trace.join(", ")}` : "";
     },
     close: async () => {
       for (const held of gates.splice(0)) held.fail();
@@ -2239,6 +2387,18 @@ for (const [place, seed] of [
     const played = await world(place, seed);
     try {
       expect(await played.play(14)).toBe("");
+    } finally {
+      await played.close();
+    }
+  }, 30_000);
+}
+
+// The review of b3f87473: restarts after a read that a stop cut off pushed the same row again.
+for (const place of places) {
+  test(`${place}: the review's gaps 8692263 push no quiet turn again`, async () => {
+    const played = await world(place, 8692263, true);
+    try {
+      expect(await played.play(20)).toBe("");
     } finally {
       await played.close();
     }
