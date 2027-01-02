@@ -1391,13 +1391,15 @@ export const cmdNew = operation({
       if (await d.taken.run({ input: { m, me: "" } })) return 1;
       if (odd !== undefined) throw new Die(`unknown flag: ${odd} (new takes --main, --long, --host and --anyway)`);
       if (!rest[0]) throw new Die("give the goal");
-      // as start: with no links to other hosts, a ledger that names one stands, and nothing is written for the mission
-      const noted = given === null && !d.host.get().hostLead ? d.hostNote.run({ input: m }) : null;
-      if (noted?.noted && noted.name !== "") throw new Die(notFromHere(m, noted.name));
+      // as start: a ledger that names a host goes there. With no links to other hosts it stands, and nothing is written for the
+      // mission
+      const noted = given === null ? d.hostNote.run({ input: m }) : null, pin = noted?.noted ? noted.name : "";
+      if (pin !== "" && !d.host.get().hostLead) throw new Die(notFromHere(m, pin));
+      if (pin !== "") target = pin;
       // f-place: a new mission with no --host goes to the least-loaded host; one with a ledger stays where it is
       // --main, a project that works in its main folder, and the reporter stay home: their folder is the clone here
-      if (given !== null && target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
-      const fresh = given === null && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
+      if (target !== "here") await d.readyGate.run({ input: { m, name: target, anyway: flags.includes("--anyway") } });
+      const fresh = given === null && pin === "" && !main && !(d.cfg.mainOnly ?? []).includes(m.p) && (await d.startFresh.run({ input: { m, isNew: true } }));
       const place = fresh ? await d.placeHost.run({ input: { m, pin: null, fresh } }) : null;
       if (place?.picked && place.name !== "") target = place.name;
       // the daemon's first word, before a thing is written

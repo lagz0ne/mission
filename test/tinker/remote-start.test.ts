@@ -250,6 +250,12 @@ test("new on a linked host and a lead on host B: start, refused twice, a failed 
     expect((await run("new", "gamma/bad", "No host", "--host")).code).not.toBe(0);
     expect(loadState(homeState).calls.filter(c => c.op === "run")).toHaveLength(1);
 
+    // a ledger that names another host: new goes there, as start does, not home (reporter-double)
+    writeFileSync(join(led, "gamma", "noted.jsonl"), JSON.stringify({ t: "2026-12-14T10:00:00Z", kind: "step", stream: "-", by: "human", text: "host: hostb" }) + "\n");
+    const noted = await run("new", "gamma/noted", "Follow the ledger");
+    expect([noted.code, loadState(homeState).calls.filter(c => c.op === "run").length]).toEqual([0, 1]);
+    expect(loadState(bState).calls.filter(c => c.op === "run").at(-1)?.prompt).toContain("noted: Follow the ledger");
+
     // the token is never printed, nor written in a ledger
     const token = auth.slice("Bearer ".length);
     for (const o of said_all) expect(o).not.toContain(token);
