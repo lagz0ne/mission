@@ -133,7 +133,7 @@ describe("the plugin", () => {
     // Count Paseo agent.refresh (live labels) and agent.timeline.refetch (a projected turn) separately.
     const sent: [string, string][] = [], how: unknown[] = []; let refreshes = 0, reads = 0, failSend = false;
     const paseo = (labels: Record<string, string>, text: string, turnId = "t1", agent: { labels?: Record<string, string> } | null = { labels }) => ({ agents: { ref: (id: string) => ({
-      timeline: { refetch: async (o: unknown) => { reads++; how.push(o); return { agent, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },
+      timeline: { refetch: async (o: unknown) => { reads++; how.push(o); return { agent, hasOlder: false, entries: [{ turnId, item: { type: "user_message", text: "go on" } }, { turnId, item: { type: "assistant_message", text } }] }; } },
       refresh: async () => { refreshes++; return { agent: { labels } }; },
       send: async (t: string, o: unknown) => { if (failSend) throw new Error("the agent is gone"); how.push(o); sent.push([id, t]); },
     }) } });
@@ -150,8 +150,8 @@ describe("the plugin", () => {
     await hooks["agent.turn.after"](leadTurn, { paseo: paseo(A.l2.labels, "WAITING: jobs - the build runs", "t1", null) });
     expect({ refreshes, reads }).toEqual({ refreshes: 3, reads: 1 });
     expect(sent).toEqual([[A.l2.id, reason("stop: jobs and no road, while legs wait on the human")]]);
-    // the last turn is read whole and as a reader sees it; the words never cut a running turn off
-    expect(how).toEqual([{ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" }, { activeTurnBehavior: "steer" }]);
+    // the end of the chat is read as a reader sees it, once; the words never cut a running turn off
+    expect(how).toEqual([{ direction: "tail", limit: 20, wholeTurns: false, projection: "projected" }, { activeTurnBehavior: "steer" }]);
     // the turn that the nudge started is not judged; the one after it is
     await end(A.l2, "WAITING: jobs - the build runs");
     expect(sent.length).toBe(1);

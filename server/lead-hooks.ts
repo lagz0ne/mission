@@ -35,6 +35,26 @@ export function lastText(entries: readonly Entry[], turnId: string): string | nu
   return text.join("\n");
 }
 
+/** The rows of the end of a chat that the road nudge asks first: the closing text of a turn is nearly always in them. */
+export const END_ROWS = 20;
+/** One read of the end of a chat, as the plugin client of Paseo takes it and gives it. "projected": the rows as a reader
+ *  sees them, each message of the agent whole, not in the pieces it came in. */
+export type EndRead = (ask: { direction: "tail"; limit: number; wholeTurns: boolean; projection: "projected" }) =>
+  Promise<{ agent?: { labels?: Record<string, unknown> } | null; entries: readonly Entry[]; hasOlder?: boolean }>;
+/**
+ * The text a turn ended with, and the labels that came with it. A turn of a lead can be long, and Paseo reads it from its
+ * store in one thread: so the last rows are read first, and the whole turn only when they may not give the same text.
+ * They give it when they end with this turn, and reach back to one of its tool calls, to another turn, or to the start
+ * of the chat.
+ */
+export async function turnEnd(read: EndRead, turnId: string): Promise<{ labels: Record<string, unknown> | undefined; text: string | null }> {
+  let page = await read({ direction: "tail", limit: END_ROWS, wholeTurns: false, projection: "projected" });
+  const holds = page.entries.at(-1)?.turnId === turnId
+    && (page.hasOlder === false || page.entries.some((e) => e.turnId !== undefined && (e.turnId !== turnId || e.item.type === "tool_call")));
+  if (!holds) page = await read({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
+  return { labels: page.agent ? page.agent.labels ?? {} : undefined, text: lastText(page.entries, turnId) };
+}
+
 /** The end of a turn, as the hook "agent.turn.after" gets it. */
 export interface TurnEnd { agent: { id: string; cwd: string; background: boolean }; turnId: string | null; outcome: { kind: string } }
 /** What the road nudge asks of Paseo. */

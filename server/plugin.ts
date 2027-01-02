@@ -8,7 +8,7 @@ import { runCheckProcess } from "./core/check.ts";
 import { runCli } from "./core/cli.ts";
 import { type Config, configPath, loadConfig } from "./core/config.ts";
 import type { PaseoPort } from "./core/port.ts";
-import { type Entry, lastText, leadHere, leadPrompt, roadNudgeHook } from "./lead-hooks.ts";
+import { type Entry, leadHere, leadPrompt, roadNudgeHook, turnEnd } from "./lead-hooks.ts";
 import { type Lead, leadOf } from "./core/hooks.ts";
 import { projectOf } from "./scope.ts";
 import { loginEnv } from "./shell-env.ts";
@@ -363,10 +363,12 @@ export function startPlugin(server: Pick<PluginServerContext, "addHook" | "handl
   const nudge = roadNudgeHook(config, (t) => console.warn(t));
   const offTurn = addHook("agent.turn.after", async (end, { paseo: api }) => nudge(end, {
     labels: async (id) => (await api.agents.ref(id).refresh())?.agent.labels,
-    turn: async (id, turnId) => {
-      // "projected": the rows as a reader sees them, each message of the agent whole, not in the pieces it came in
-      const agent = api.agents.ref(id), page = await agent.timeline.refetch({ direction: "tail", limit: 1, wholeTurns: true, projection: "projected" });
-      return { labels: page.agent ? page.agent.labels ?? {} : undefined, text: lastText(page.entries as Entry[], turnId) };
+    turn: (id, turnId) => {
+      const agent = api.agents.ref(id);
+      return turnEnd(async (ask) => {
+        const page = await agent.timeline.refetch(ask);
+        return { agent: page.agent, entries: page.entries as Entry[], hasOlder: page.hasOlder };
+      }, turnId);
     },
     // "steer": when the human started a new turn in the meantime, the words go into that turn; they never cut it off
     send: (id, text) => api.agents.ref(id).send(text, { activeTurnBehavior: "steer" }),
