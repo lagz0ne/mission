@@ -30,7 +30,7 @@ import { modelOuts } from "./accounts.ts";
 import { canon } from "./claims.ts";
 import { actor, hostNote, lfile, type Mission, scope, split } from "./ctx.ts";
 import { caller, cfg, host, paseo } from "./deps.ts";
-import { configAnswer, unlessSilent } from "./answer.ts";
+import { configAnswer, mustRead, orElse } from "./answer.ts";
 import { Die, PaseoFail } from "./fail.ts";
 import { keyOf, wsFind } from "./agents.ts";
 import { HOST_KEY, lock, meta, ON_HOST, ws } from "./lead-cmds.ts";
@@ -699,12 +699,13 @@ export const doerStart = operation({
     const leadsOwn = lead?.provider ? (lead.model ? `${lead.provider}/${lead.model}` : lead.provider) : "";
     const word = d.cfg.reviewer;
     const wants = !open && d.cfg.roleStarts;
-    const workspace = wants ? there?.id ?? d.wsFind.run({ input: { W: await P.workspaces("all").catch(unlessSilent([])), m } }) : "";
+    // with --model no account is picked (role-pick.ts): the daemon is not looked up for a pick, and a failed read stops nothing
+    const picks = f.model === undefined, workspace = wants && picks ? there?.id ?? d.wsFind.run({ input: { W: await P.workspaces("all").catch(mustRead), m } }) : "";
     const choice = wants ? await d.rolePick.run({ input: { key, role: hand, port: P, workspace, dir: there?.dir ?? m.dir, now, given: f,
       ...(far ? { server: far.serverId, home: await d.paseo.get().open() } : {}) } }) : null;
     // with no roleStarts row nothing has asked the daemon's config yet: a silent one stops the start before it takes a place
     if (!choice?.row) {
-      const its = there?.id ?? d.wsFind.run({ input: { W: await P.workspaces("all").catch(unlessSilent([])), m } });
+      const its = there?.id ?? d.wsFind.run({ input: { W: await P.workspaces("all").catch(picks ? mustRead : orElse([])), m } });
       await configAnswer(its !== "" && P.workspacePort ? await P.workspacePort(its).catch(() => P) : P);
     }
     const selected = open?.selected ?? choice?.start;
@@ -720,7 +721,7 @@ export const doerStart = operation({
     // the daemon that holds the mission's workspace, as mission start asks it (src/mission/lead-cmds.ts spawnLead): none yet, it is made at home
     const onDaemon = async (): Promise<string> => {
       if (far !== null || !P.workspaceHost) return far?.serverId ?? "home";
-      try { const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } }); return w === "" ? "home" : await P.workspaceHost(w); } catch (e) { return unlessSilent("")(e); }
+      try { const w = d.wsFind.run({ input: { W: await P.workspaces("all"), m } }); return w === "" ? "home" : await P.workspaceHost(w); } catch (e) { if (picks) mustRead(e); return ""; }
     };
     // a model that is at its limit on that account: it would stop at its first turn
     const onHost = await onDaemon();
@@ -732,7 +733,7 @@ export const doerStart = operation({
     if (reads && isLayer(provider)) throw new Die(onlyAssigned(provider.split("/")[0] ?? "", "reviewer"));
     let wsId = "", daemon = P;
     if (layered) {
-      wsId = d.wsFind.run({ input: { W: await P.workspaces("all").catch(unlessSilent([])), m } });
+      wsId = d.wsFind.run({ input: { W: await P.workspaces("all").catch(mustRead), m } });
       daemon = wsId !== "" && P.workspacePort ? await P.workspacePort(wsId).catch(() => P) : P;
     }
     const gate = reads ? undefined : await profileGate({ key, fresh, loaded: d.cfg, provider, effort: thinking, named: f.model, far: far !== null, host: onHost, on: daemon, workspace: wsId, dir: there?.dir ?? m.dir, exec: h.exec });

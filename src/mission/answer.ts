@@ -7,6 +7,8 @@ export const CONFIG_MS = 15_000;
 
 /** For the catch of a read of a start: no answer stops it; another failure gives `or`. */
 export const unlessSilent = <T>(or: T) => (e: unknown): T => { if (noAnswer(e)) throw new Die(SILENT); return or; };
+/** For a read that says which daemon an account is picked on: every failure stops the start, as it was. */
+export const mustRead = (e: unknown): never => { if (noAnswer(e)) throw new Die(SILENT); throw e; };
 /** For a read that goes without an account pick: any failure gives `or`. */
 export const orElse = <T>(or: T) => (): T => or;
 
