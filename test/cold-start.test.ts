@@ -36,7 +36,7 @@ async function world() {
   writeFileSync(state, JSON.stringify({ agents: [], workspaces: [], schedules: [], seq: 0, calls: [] }));
   const now = Date.parse("2026-12-31T10:00:00Z"), creations: Record<string, Awaited<ReturnType<NonNullable<PaseoPort["creation"]>>>> = {};
   const w = {
-    cold: 0, after: undefined as undefined | ((r: RunRequest) => never), sent: [] as RunRequest[], booked: [] as boolean[], creations,
+    cold: 0, after: undefined as undefined | ((r: RunRequest) => never), during: undefined as undefined | (() => Promise<void>), sent: [] as RunRequest[], booked: [] as boolean[], creations,
     runs: () => loadState(state).calls.filter((c) => c.op === "run"),
     calls: (op: string) => loadState(state).calls.filter((c) => c.op === op) as unknown as { branch: string }[],
     async run(...argv: string[]) {
@@ -51,6 +51,7 @@ async function world() {
           run: async (r) => {
             if (r.labels.role === "lead") return real.run(r);
             w.sent.push(r);
+            await w.during?.();
             const places = readFileSync(join(ledgers, "proj", `.one.${r.labels.role === "doer" ? "crew" : "reviewer"}`), "utf8");
             w.booked.push(places.includes(r.birth!.key) && places.includes(r.birth!.agentId));
             if (w.sent.length > w.cold) return w.after ? w.after(r) : real.run(r);
@@ -132,6 +133,23 @@ for (const [hand, more] of HANDS) {
     expect([r.code, w.sent.length, r.said.includes(failed)]).toEqual([1, 1, true]);
   });
 }
+
+// the mission's lock is held over both tries: a retire that waits for it does not get in between them
+test("a retire that waits while the first try runs waits for the second too", async () => {
+  const w = await world(), retired: boolean[] = [];
+  let retire: Promise<{ code: number }> | undefined, done = false;
+  w.during = async () => {
+    retired.push(done);
+    if (retire) return;
+    retire = w.run("retire", "proj/one").then((r) => { done = true; return r; });
+    // long enough for its command to be waiting for the lock
+    await Bun.sleep(500);
+  };
+  w.cold = 1;
+  const r = await w.run("doer", "start", "proj/one", "brief");
+  await retire;
+  expect([r.code, w.sent.length, retired]).toEqual([0, 2, [false, false]]);
+}, 20_000);
 
 // a tree of its own: the first try made it, the second finds and uses it
 for (const [hand, before, more, branch] of [["reviewer", false, ["--reviewer"], "-r"], ["second doer", true, ["--second", "apart"], "-d2"]] as const) {

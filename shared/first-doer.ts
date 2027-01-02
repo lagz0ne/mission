@@ -55,7 +55,7 @@ export interface FirstDoer {
   seen: Look | null;
   /** when a daemon first gave no answer to a read that its start needs; none: every one answered */
   silentSince?: string;
-  /** the request that had its one more try, after a start that timed out in Paseo */
+  /** the request that has had its one more try: by itself after a start that timed out in Paseo, or by the human's retry */
   oneMore?: string;
 }
 export interface Ask { model: string | null; effort: string | null; mode: string | null }
@@ -222,7 +222,8 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
       if (r !== null) move({ ...r, attempts: ended(r, end, now, (a) => a.id === attempt) }, r.state, reason, now);
     },
     /** surely nothing was made, and a second try may well make it: the attempt ends, and the request stays pending for the
-     *  next look to send an ordinary new one. False: this request had that. One write, so a restart makes no second one. */
+     *  next look to send an ordinary new one. False: this request has had its one more. One write, so a restart makes no
+     *  second one. */
     again(attempt: string, now: string): boolean {
       const r = read();
       if (r?.state !== "pending" || r.oneMore === r.requestId) return false;
@@ -286,7 +287,8 @@ export function firstDoer(store: LaunchStore, dir: string, m: { p: string; s: st
       if (there) return no(`its doer ${there.agentId.slice(0, 7)} is there. The controller sees to it, or stop it: mission doer stop ${key} --id ${there.agentId.slice(0, 7)}`);
       if (x.move === "retry") {
         if (!may.retry) return no(r.state !== "blocked" ? `it is ${r.state}, not blocked` : may.fresh ? "a launch of it may still be running" : "the controller has not looked at every daemon just now");
-        move(r, "pending", null, now);
+        // the human's try is the request's one more: none follows it by itself, whatever the first one failed of
+        move({ ...r, oneMore: r.requestId }, "pending", null, now);
       } else if (x.move === "cancel") {
         if (!may.cancel && !(alone && open(r) && lost.length === 0)) return no(lost.length > 0 ? "its launch may still make a doer" : r.state !== "blocked" ? `it is ${r.state}, not blocked` : may.fresh ? "a launch of it was released, so a doer could still appear" : "the controller has not looked at every daemon just now");
         move(r, "cancelled", null, now);

@@ -1142,3 +1142,20 @@ test("the first doer: a lost first answer gets the one more attempt on the key's
   await other.look();
   expect([asks, (await other.status()).state]).toEqual([1, "blocked"]);
 });
+
+test("the first doer's retry by the human uses up the one more try: when it times out, no third is sent", async () => {
+  const w = await world(), sent: Parameters<PaseoPort["run"]>[0][] = [];
+  w.over.home = { startsOnce: async () => true, run: async (r) => {
+    sent.push(r);
+    const error = sent.length === 1 ? "no such model" : COLD.error;
+    w.creations[r.birth!.key] = { ...COLD, error, agentId: r.birth!.agentId };
+    throw new Error("Failed to create agent: " + error);
+  } };
+  await w.look();
+  await w.look();
+  const at = await w.status();
+  expect([sent.length, at.state, at.canRetry]).toEqual([1, "blocked", true]);
+  expect((await w.cli(["doer", "retry", KEY, "--request", at.requestId!, "--revision", String(at.revision), "--json"])).code).toBe(0);
+  for (let i = 0; i < 3; i++) await w.look();
+  expect([sent.length, (await w.status()).state]).toEqual([2, "blocked"]);
+});

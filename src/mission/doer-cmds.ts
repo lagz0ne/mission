@@ -671,15 +671,12 @@ export const reviewerModel = operation({
 /** doer start: a doer for the mission; a second only with --second "<why>". On a far mission: on that host, labelled as a
  *  child of the far lead (the far shim's childOf), on the far lead's provider; the first in the lead's workspace, each other
  *  one in a worktree of its own there. --reviewer: the reviewer instead, one at most, on the config's model. */
-export const doerStart = operation({
-  label: "doer.start",
-  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, lock, farPlace, farMission, doerCame, cameAgain, placeBack, siteHere, siteOn, modelOuts, wsFind, reviewerModel, rolePick },
+export const doerTry = operation({
+  label: "doer.try",
+  depends: { caller, cfg, host: host.required, paseo: paseo.required, text, placesNow, startSays, ws, meta, secondTree, doerTrees, farPlace, farMission, doerCame, cameAgain, placeBack, siteHere, siteOn, modelOuts, wsFind, reviewerModel, rolePick },
   run: async (d, { input: { m, brief, f, why, far, port, second }, clock }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort; second?: boolean }>): Promise<"cold" | void> => {
     const key = `${m.p}/${m.s}`, h = d.host.get(), day = (ms: number): string => d.text.iso(ms).slice(0, 10), now = clock.currentTimeMillis();
     const hand: Hand = f.reviewer !== undefined ? "reviewer" : "doer", reads = hand === "reviewer";
-    if (brief.trim() === "") d.startSays.run({ input: { key, brief, live: [] } });
-    // one start of a mission at a time (the lock of mission start): the doer count is read and the doer made under it
-    const free = await d.lock.run({ input: m });
     let on: Site | undefined;
     try {
     const { P, A, all, lines, page, book, at, came, open, checkRegistration, theirs } = await d.placesNow.run({ input: { m, hand, far, why, verb: "start", ...(port !== undefined ? { port } : {}) } });
@@ -854,7 +851,7 @@ export const doerStart = operation({
       let said = "";
       const word = first && (!once || err instanceof BeforeCreate || (err instanceof Error && err.cause instanceof BeforeCreate)) ? "none" : await Promise.resolve(P.creation?.(p.request, w)).then((c) => { said = c?.error ?? ""; return wordOf(c); }, () => "runs" as const);
       // the program did not come up in Paseo's time, and this key, sent once, made none: the same start once more, as a
-      // start of its own (cmdDoer)
+      // start of its own (doerStart)
       const cold = word === "none" && first && !second && isCold(said);
       h.err(cold ? `mission: ${coldSays(`the ${hand} of ${key}`, said)}\n` : `Error: ${err instanceof Error ? err.message : String(err)}\n`);
       // a list that does not read is no list without it: the place stays
@@ -873,7 +870,22 @@ export const doerStart = operation({
     if (!reads) h.say(doerLine(live, id, day(now), extra, page, lines));
     // Paseo's client makes no subscription for an agent it starts (only its create_agent tool subscribes the caller)
     h.say(hearSays(hand, id));
-    } finally { await free().finally(() => on?.close()); }
+    } finally { await on?.close(); }
+  },
+});
+
+/** One start, under the lock of mission start: the doer count is read and the doer made under it. A try that ends "cold"
+ *  (its place free again) is followed, under the same lock so that no retire gets in, by a second that is a start like any
+ *  other, with its own key and id; never by a third. */
+export const doerStart = operation({
+  label: "doer.start",
+  depends: { lock, startSays, doerTry },
+  run: async (d, { input }: Operation.Ctx<{ m: Mission; brief: string; f: Record<string, string>; why: string; far: Far | null; port?: PaseoPort }>): Promise<void> => {
+    const { m, brief } = input;
+    if (brief.trim() === "") d.startSays.run({ input: { key: `${m.p}/${m.s}`, brief, live: [] } });
+    const free = await d.lock.run({ input: m });
+    try { if (await d.doerTry.run({ input }) === "cold") await d.doerTry.run({ input: { ...input, second: true } }); }
+    finally { await free(); }
   },
 });
 
@@ -1182,9 +1194,7 @@ export const cmdDoer = operation({
     const no = managementRefusal(remoteSlots(d.host.get().read(d.cfg.ledgerDir + "/.doer-tokens.json", true),key), sub, f.id);
     if (no) throw new Die(no);
     const why = f.why ?? (sub === "stop" && said !== "" ? said : "by the lead"), on = port !== undefined ? { port } : {};
-    const start = { m, brief: said, f, why, far, ...on };
-    // "cold": its place is free again, so the second is a start like any other, with its own key and id; never a third
-    if (sub === "start") { if (await d.doerStart.run({ input: start }) === "cold") await d.doerStart.run({ input: { ...start, second: true } }); }
+    if (sub === "start") await d.doerStart.run({ input: { m, brief: said, f, why, far, ...on } });
     else if (sub === "stop") await d.doerStop.run({ input: { m, id: f.id ?? "", why, far, ...on } });
     else if (sub === "adopt") await d.doerAdopt.run({ input: { m, f, why: said, far, ...on } });
     else if (sub === "close") await d.strayClose.run({ input: { m, id: f.id ?? "", why: said, far } });
