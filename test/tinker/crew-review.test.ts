@@ -44,7 +44,7 @@ test("a reviewer's place whose creation ended with no word on its agent is freed
   await w.start();
   const [p] = w.places(), stop = () => w.app(LEAD, ["doer", "stop", KEY, "--id", p!.agentId.slice(0, 7)]);
   w.port.creation = async () => ({ phase: "failed", agentId: null, error: "interrupted", failedStage: null, outcomeUnknown: true });
-  expect((await w.start()).err).toContain("is starting now");
+  expect((await w.start()).err).toContain("Free it with mission doer stop " + KEY + " --id " + p!.agentId.slice(0, 7) + ", then run the same start again");
   expect(w.places().map((x) => [x.request, x.agentId, x.state])).toEqual([[p!.request, p!.agentId, "starting"]]);
   const freed = await stop();
   expect(freed.out).toContain("the place of reviewer " + p!.agentId.slice(0, 7) + " of " + KEY + " is free: its start failed, and Paseo does not know whether an agent was made");

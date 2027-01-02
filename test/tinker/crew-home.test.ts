@@ -196,7 +196,9 @@ test("a creation that Paseo ended without knowing whether it made an agent keeps
     w.creations.set(p!.request, { phase: "failed", agentId: null, error: "interrupted", failedStage: null, outcomeUnknown: true });
     // an ordinary retry keeps the place and sends nothing
     const sent = w.sent;
-    expect((await go("start", KEY, "build")).code).toBe(1);
+    // and names the stop that frees it: "run again in a minute" would never end
+    const again = await go("start", KEY, "build");
+    expect([again.code, again.err]).toEqual([1, "mission: the start of doer <id> of " + KEY + " failed, and Paseo does not know whether an agent was made: its place is kept, and no second one is started. Free it with mission doer stop " + KEY + " --id <id>, then run the same start again\n"]);
     expect([w.places(), w.sent]).toEqual([[p!], sent]);
     // the list read after Paseo's word fails: the place stays
     const word = w.creations.get.bind(w.creations);

@@ -463,8 +463,12 @@ export const placesNow = operation({
     const leads = far ? [far.lead] : leadsIn(A, key);
     const theirs = (): PortAgent[] => (hand === "reviewer" ? reviewersBy(listed(), lines) : doers()), lost = mend(book, at, theirs(), d.doerTrees.run({ input: lines }), leads);
     if (lost !== "") throw new Die(`${lost}. Nothing was ${verb}ed. Look first: mission status ${key}. Then run the same ${verb} again`);
-    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads, (p, came) => { if (came) d.cameAgain.run({ input: { m, hand, id: p.agentId, extra: p.reason } }); else d.noneCame.run({ input: { m, hand, p } }); });
-    if (left.busy) throw new Die(`${hand} ${left.open?.agentId.slice(0, 7)} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);
+    const noWord = new Set<string>();
+    const left = await settle(book, at, theirs(), async (p) => P.creation?.(p.request, p.workspaceId).then((c) => { if (c?.phase === "failed" && c.outcomeUnknown) noWord.add(p.agentId); return c; }).catch((e: unknown) => { throw new Die(`Paseo did not say what became of ${hand} ${p.agentId.slice(0, 7)} of ${key} (${e instanceof Error ? e.message : String(e)}): its place is kept. ${again}`); }), async () => { A = await list(); return theirs(); }, leads, (p, came) => { if (came) d.cameAgain.run({ input: { m, hand, id: p.agentId, extra: p.reason } }); else d.noneCame.run({ input: { m, hand, p } }); });
+    // Paseo ended that creation without saying whether it made an agent: waiting does not help, the stop by its id does
+    const id = left.open?.agentId.slice(0, 7);
+    if (left.busy && noWord.has(left.open?.agentId ?? "")) throw new Die(`the start of ${hand} ${id} of ${key} failed, and Paseo does not know whether an agent was made: its place is kept, and no second one is started. Free it with mission doer stop ${key} --id ${id}, then run the same ${verb} again`);
+    if (left.busy) throw new Die(`${hand} ${id} of ${key} is starting now. ${again} in a minute${verb === "start" ? ": it makes no second one" : ""}`);
     for (const p of left.gone) d.treeNamed.run({ input: { m, p, came: false } });
     if (left.gone.length > 0) lines = d.readLedger.run({ input: d.lfile.run({ input: m }) });
     const came: { x: PortAgent; p: Place; i: number; label: string; said: string }[] = [], all = listed();
