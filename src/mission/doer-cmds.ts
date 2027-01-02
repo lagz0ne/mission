@@ -876,8 +876,12 @@ export const placeEnd = operation({
     const key = `${m.p}/${m.s}`, book = d.crewOf.run({ input: { ...m, hand } }), hit = id === "" ? [] : book.read().filter((p) => p.state !== "live" && p.serverId === at && p.agentId.startsWith(id));
     let p = hit[0];
     if (p === undefined || hit.length !== 1 || A.some((a) => a.id === p?.agentId)) return false;
-    const word = p.state === "starting" ? wordOf(await P.creation?.(p.request, p.workspaceId)) : "none";
-    if (word === "runs") throw new Die(`${hand} ${id} of ${key} is starting now. Stop it in a minute`);
+    const said = p.state === "starting" ? await P.creation?.(p.request, p.workspaceId) : undefined;
+    const word = p.state === "starting" ? wordOf(said) : "none";
+    // Paseo ended its record without saying whether it made an agent: no start goes on with it, and this stop, by its id,
+    // is what gives the place back, once the list read after that word does not have the agent
+    const lost = said?.phase === "failed" && said.outcomeUnknown;
+    if (word === "runs" && !lost) throw new Die(`${hand} ${id} of ${key} is starting now. Stop it in a minute`);
     // it may have come between that list and the word: then it is stopped as any other
     if (p.state === "starting" && (await relist()).some((a) => a.id === p?.agentId)) return false;
     if (p.state === "making") {
@@ -885,7 +889,7 @@ export const placeEnd = operation({
       if (had !== undefined && had !== "bare") { await s.on.P.setWorkspaceMetadata(had.id, { doerTree: { key, branch: p.branch } }); p = { ...p, dir: had.dir }; }
     }
     d.placeBack.run({ input: { m, hand, p, made: word === "over" } });
-    d.host.get().say(`the place of ${hand} ${p.agentId.slice(0, 7)} of ${key} is free: its start was not finished${p.dir !== "" ? `; ${hand} worktree kept: ${p.dir} on ${p.branch}` : ""}`);
+    d.host.get().say(`the place of ${hand} ${p.agentId.slice(0, 7)} of ${key} is free: ${lost ? "its start failed, and Paseo does not know whether an agent was made" : "its start was not finished"}${p.dir !== "" ? `; ${hand} worktree kept: ${p.dir} on ${p.branch}` : ""}`);
     return true;
   },
 });

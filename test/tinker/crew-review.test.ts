@@ -38,6 +38,23 @@ const git = (cwd: string, ...args: string[]): string => {
 };
 interface Said { code: number; out: string; err: string }
 
+test("a reviewer's place whose creation ended with no word on its agent is freed by the stop by id, and by nothing else", async () => {
+  const w = world(), run = w.port.run, creation = w.port.creation!;
+  w.port.run = async () => { throw new Error("the answer was lost"); };
+  await w.start();
+  const [p] = w.places(), stop = () => w.app(LEAD, ["doer", "stop", KEY, "--id", p!.agentId.slice(0, 7)]);
+  w.port.creation = async () => ({ phase: "failed", agentId: null, error: "interrupted", failedStage: null, outcomeUnknown: true });
+  expect((await w.start()).err).toContain("is starting now");
+  expect(w.places().map((x) => [x.request, x.agentId, x.state])).toEqual([[p!.request, p!.agentId, "starting"]]);
+  const freed = await stop();
+  expect(freed.out).toContain("the place of reviewer " + p!.agentId.slice(0, 7) + " of " + KEY + " is free: its start failed, and Paseo does not know whether an agent was made");
+  expect(w.places()).toEqual([]);
+  w.port.run = run;
+  w.port.creation = creation;
+  expect((await w.start()).code).toBe(0);
+  expect(w.runs.at(-1).birth.key).not.toBe(p!.request);
+});
+
 function world(reviewer: unknown = { model: "claude/fable", effort: "high", mode: "auto" }) {
   const dir = mkdtempSync(join(tmpdir(), "crew-review-")), proj = join(dir, "proj"), wt = join(dir, "one-wt"), ledgers = join(dir, "ledgers"), ph = join(dir, "ph"), ledger = join(ledgers, "proj", "one.jsonl");
   roots.push(dir);

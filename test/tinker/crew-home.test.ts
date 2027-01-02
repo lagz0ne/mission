@@ -183,6 +183,40 @@ test("a retry that fails before the create keeps the place of a lost request: th
   expect(said[0]).toEqual(said[1]!);
 });
 
+test("a creation that Paseo ended without knowing whether it made an agent keeps its place, and only the stop by its id frees it", async () => {
+  const said: Said[][] = [];
+  for (const by of BY) {
+    const w = world(), go = async (...a: string[]): Promise<Said> => w.same(await w[by](["doer", ...a]));
+    w.how = "lost request";
+    await go("start", KEY, "build");
+    const [p] = w.places(), stop = ["stop", KEY, "--id", p!.agentId.slice(0, 7)];
+    // still being made: protected, by the stop too
+    w.creations.set(p!.request, { phase: "creating", agentId: null, error: null, failedStage: null, outcomeUnknown: false });
+    expect((await go(...stop)).err).toContain("is starting now. Stop it in a minute");
+    w.creations.set(p!.request, { phase: "failed", agentId: null, error: "interrupted", failedStage: null, outcomeUnknown: true });
+    // an ordinary retry keeps the place and sends nothing
+    const sent = w.sent;
+    expect((await go("start", KEY, "build")).code).toBe(1);
+    expect([w.places(), w.sent]).toEqual([[p!], sent]);
+    // the list read after Paseo's word fails: the place stays
+    const word = w.creations.get.bind(w.creations);
+    w.creations.get = (key) => { w.list = false; return word(key); };
+    expect((await go(...stop)).code).toBe(1);
+    expect(w.places()).toEqual([p!]);
+    w.creations.get = word;
+    w.list = true;
+    const freed = await go(...stop);
+    expect(freed).toMatchObject({ code: 0, err: "" });
+    expect(freed.out).toContain("is free: its start failed, and Paseo does not know whether an agent was made");
+    expect([w.places(), w.sent]).toEqual([[], sent]);
+    w.mend();
+    expect((await go("start", KEY, "build")).code).toBe(0);
+    expect(w.births.at(-1)!.key).not.toBe(p!.request);
+    said.push([freed]);
+  }
+  expect(said[0]).toEqual(said[1]!);
+});
+
 test("a first try that fails before the create frees its place, and so does a retry once the daemon says none was made", async () => {
   for (const by of BY) {
     const w = world(), go = async (): Promise<Said> => w.same(await w[by](["doer", "start", KEY, "build"]));
