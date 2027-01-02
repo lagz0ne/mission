@@ -64,7 +64,8 @@ export const doerArgs = operation({
       if (!allowed.includes(x)) throw new Die(`unknown: ${x}`);
       if (x === "--reviewer") { f.reviewer = ""; continue; }
       if (v === undefined || (PLACE_FLAGS.includes(x) && v.startsWith("--"))) throw new Die(`give a value after ${x}`);
-      f[x.slice(2)] = v;
+      // an empty model (an empty shell variable) is no model: not given, everywhere
+      if (x !== "--model" || v !== "") f[x.slice(2)] = v;
       i++;
     }
     const place = asked(f);

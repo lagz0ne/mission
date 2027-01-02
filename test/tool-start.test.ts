@@ -413,6 +413,15 @@ for (const [name, argv, roles, reads] of [
   }
 });
 
+// an empty variable in a script: --model "" is no model, at the pick as everywhere else (--doer-model "" is refused at the ask)
+test("an empty --model counts as not given: the account with room is picked on the daemon that holds the lead", async () => {
+  const w = world(ways), b = beside(w);
+  const env = { HOME: w.dir, MISSION_CONFIG: join(w.dir, "config.json"), MISSION_SOCKET: "off", PASEO_HOME: join(w.dir, "paseo"), ...b.env };
+  expect((await checkout(env, ["start", "p/a"], b.open)).isError).toBe(false);
+  const r = await checkout(env, [...START_DOER, "--model", ""], b.open);
+  expect([r.isError, b.runs()]).toEqual([false, [0, [full, full]]]);
+});
+
 test("a doer start with --model picks no account, so a failed workspaces read before it does not stop it", async () => {
   for (const failure of [unanswered, rejected]) for (const n of [1, 2]) {
     const w = world(ways), b = beside(w);
